@@ -7,6 +7,7 @@ import {
   logisticsFor,
   setStrawFate,
 } from '../../engine/harvest-logistics.ts';
+import { handHarvestLabourRequirementForCrop } from '../../engine/scheduler/capacity.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -53,20 +54,39 @@ export const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = [
             const crewId = stringArgAny(input, 'crewId', 'crew_id');
             const startDay = numberArg(input, 'startDay', state.clock.day);
             const days = numberArg(input, 'days', 1);
+            const cropId = stringArgAny(input, 'cropId', 'crop_id');
+            const acres = numberArg(input, 'acres', 1);
+            const requirement =
+              cropId.length === 0
+                ? null
+                : handHarvestLabourRequirementForCrop(cropId, acres);
             const result = bookCustomCrew(
               state,
               crewId,
               startDay,
               days,
               state.clock,
+              requirement,
+              acres,
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    costCents: result.data.costCents,
+                    ...(requirement === null ? {} : { requirement }),
+                  },
                 }
-              : { state: result.state, code: result.code, data: { crewId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: {
+                    crewId,
+                    ...(requirement === null ? {} : { requirement }),
+                  },
+                };
           }
           case 'straw': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');

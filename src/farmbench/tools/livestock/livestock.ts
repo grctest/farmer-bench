@@ -1,7 +1,76 @@
 /** Defines agent tools for inspecting and managing livestock herds. */
 
-import type { OrderedToolDefinition } from '../registry-types.ts';
+import { CALIBRATED_DAIRY } from '../../engine/calibrated-livestock.ts';
+import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
+import {
+  SPECIES_RATIONS,
+  TMR_COMPONENTS,
+} from '../../engine/livestock-ration.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
+import type {
+  OrderedToolDefinition,
+  ToolInvocationContext,
+  ToolInvocationResult,
+} from '../registry-types.ts';
 import { buyLivestock, manageLivestock } from './registry-livestock.ts';
+
+/**
+ * Provider-visible pre-purchase guide for the dairy cycle. Purpose: an agent
+ * can discover TMR components, lifecycle timing and hard prerequisites from a
+ * single read before committing capital. Owner: livestock tools. Sync: the
+ * ration/cycle values come from the same engine constants the tick enforces;
+ * the live forecast comes from the shared weather authority.
+ */
+function livestockGuide(
+  state: FarmState,
+  _args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const animal = context?.catalog?.animals.animals.find(
+    (candidate) => candidate.id === 'dairy_cow',
+  );
+  const ration = SPECIES_RATIONS['dairy_cow'];
+  const forecast = weatherForRunDay({
+    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  });
+  return {
+    state,
+    code: 'OK',
+    data: {
+      speciesId: 'dairy_cow',
+      catalogUnits: animal?.units ?? '6-40',
+      catalogCycle: animal?.cycle ?? null,
+      ration: {
+        required: ration?.required ?? [],
+        substitutes: ration?.substitutes ?? [],
+        tmrComponents: TMR_COMPONENTS,
+      },
+      cycle: {
+        gestationDays: BREEDING_WINDOWS['cow']?.gestationDays ?? 283,
+        lactationDays: CALIBRATED_DAIRY.lactationDays,
+        dryPeriodDays: CALIBRATED_DAIRY.dryPeriodDays,
+        dryOffDay:
+          CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays,
+        peakYieldLbPerDay: CALIBRATED_DAIRY.peakYieldLbPerDay,
+      },
+      forecast: { tMaxC: forecast.tMaxC, tMinC: forecast.tMinC },
+      prerequisites: [
+        'buy_livestock with 6-40 dairy_cow head',
+        'milking_parlor machine or serviced robotic milker before collect',
+        'working water_system structure',
+        'sized bulk-tank cooler (manage_dairy action=service_cooler)',
+      ],
+      canonicalReads: [
+        'get_herd_status',
+        'manage_dairy action=get_dairy_status',
+      ],
+    },
+  };
+}
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared livestock tool entries constant used across livestock calculations. */
@@ -14,7 +83,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Livestock enterprise management; requires livestock ownership. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk), water, collect (product, unit, inventoryLotId), treat (product, doseMlPerHead, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity), standstill_status, depopulate (reason), minerals, colostrum, breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Rejections name the enabling tool.',
+        'Livestock enterprise management; requires livestock ownership. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk), water, collect (product, unit, inventoryLotId), treat (product, doseMlPerHead, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity), standstill_status, depopulate (reason), minerals, colostrum, breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Sheep-only aliases: famacha_score (FEC parasite check), scrapie_tag (persists an animalTag). Rejections name the enabling tool.',
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       invoke: (state, args, context) => manageLivestock(state, args, context),
@@ -28,8 +97,22 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy',
       phase: 'M/A/E',
       description:
-        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
+        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
       invoke: (state, args, context) => buyLivestock(state, args, context),
+    },
+  },
+
+  {
+    order: 81.15,
+    tool: {
+      name: 'get_livestock_guide',
+      domain: 'livestock',
+      action: 'guide',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.',
+      invoke: (state, args, context) => livestockGuide(state, args, context),
     },
   },
 

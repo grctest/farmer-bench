@@ -5,6 +5,7 @@
  * Owner: engine/finance/. Sync: runs third/fourth in the Night order.
  */
 import { applyEffects } from '../effects.ts';
+import { applyStructureConditionWrite } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
@@ -21,10 +22,12 @@ export function structuresWearNight(
   }
   return {
     ...state,
-    structures: state.structures.map((structure) => ({
-      ...structure,
-      condition: Math.max(0, Math.round((structure.condition - 0.5) * 10) / 10),
-    })),
+    structures: state.structures.map((structure) =>
+      applyStructureConditionWrite(
+        structure,
+        Math.max(0, Math.round((structure.condition - 0.5) * 10) / 10),
+      ),
+    ),
   };
 }
 

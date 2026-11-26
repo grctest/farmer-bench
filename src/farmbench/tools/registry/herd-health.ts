@@ -1,5 +1,6 @@
 /** Tools for preventive herd-health schedules and diagnostics. */
 // @lat: [[livestock-systems#Preventive herd health]]
+import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import {
   dueHealthTasks,
   healthProgrammeCoverage,
@@ -7,6 +8,7 @@ import {
   runHealthDiagnostic,
   scheduleHealthProgramme,
 } from '../../engine/herd-health-programme.ts';
+import { workerAvailable } from '../../engine/labor.ts';
 import { routineOperatorSkill } from '../../engine/routine-husbandry.ts';
 import {
   asRecord,
@@ -65,6 +67,27 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_TASK', data: { herdId, kind } };
         }
         const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+        const namedWorker =
+          operatorId.length > 0 && operatorId !== ORG_OWNER_ID
+            ? state.labour?.workers.find((worker) => worker.id === operatorId)
+            : undefined;
+        if (
+          namedWorker !== undefined &&
+          (!workerAvailable(namedWorker, namedWorker.shiftHours) ||
+            state.workerSeams?.find((seam) => seam.workerId === operatorId)
+              ?.specialty !== 'stockperson')
+        ) {
+          return {
+            state,
+            code: 'OPERATOR_NOT_QUALIFIED',
+            data: {
+              operatorId,
+              herdId,
+              kind,
+              enablingTool: 'manage_workforce',
+            },
+          };
+        }
         const skill = routineOperatorSkill(state, operatorId);
         const ignoredArgs =
           input['operatorSkill'] === undefined ? [] : ['operatorSkill'];
@@ -77,7 +100,12 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
           skill,
           state.clock,
           seed,
-          { allowEarly: input['allowEarly'] === true },
+          {
+            allowEarly: input['allowEarly'] === true,
+            ...(namedWorker?.certifications === undefined
+              ? {}
+              : { certifications: namedWorker.certifications }),
+          },
         );
         return result.ok
           ? {

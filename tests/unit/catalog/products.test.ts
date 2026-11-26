@@ -58,7 +58,7 @@ describe('input product catalog', () => {
     expect(nitrogen?.price_index).toBe('fertilizer');
 
     const diesel = catalog.products.find((product) => product.id === 'diesel');
-    expect(diesel?.base_price).toEqual({ amount_cents: 118, unit: 'L' });
+    expect(diesel?.base_price).toEqual({ amount_cents: 120, unit: 'L' });
     expect(diesel?.price_index).toBe('diesel');
     expect(diesel?.quote_adjustments).toEqual([
       { id: 'yard-delivery-fee', amount_cents: 15, unit: 'L' },

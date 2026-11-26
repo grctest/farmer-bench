@@ -9,6 +9,7 @@ import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState } from './state/types.ts';
+import type { IrrigationEventState } from './state/water-state.ts';
 import { frostProtectionOutcome } from './water-rights.ts';
 import { dailyWeather } from './weather.ts';
 
@@ -27,6 +28,8 @@ export const FROST_PROTECTION_COST_CENTS = 18_000;
 /** Uniformity gain from one service, percentage points. */
 export const PIVOT_SERVICE_GAIN = 8;
 export const TROUGH_HEATER_COST_CENTS = 3_500;
+/** Paid ice-breaking labour when a stock-water round finds a frozen trough. */
+export const STOCK_WATER_ICE_BREAKING_CENTS = 600;
 
 /** One armed frost protection for the next night. */
 export interface FrostArmRecord {
@@ -63,12 +66,24 @@ declare module './state/types.ts' {
   }
 }
 
+declare module './state/herd-state.ts' {
+  interface HerdState {
+    /** Last day a clearing stock-water round made the trough drinkable. */
+    readonly stockWaterClearDay?: number;
+  }
+}
+
 /** Result of a water operation. */
 export type WaterOpsResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        readonly clear?: boolean;
+        readonly frozenFraction?: number;
+      };
     }
   | {
       readonly ok: false;
@@ -88,11 +103,110 @@ export function waterOpsFor(state: FarmState): WaterOpsState {
   );
 }
 
+/**
+ * Stamps one completed field water round on the land-water seam.
+ * Purpose: gives a foreman `water_round` chore a real, inspectable land-water
+ * effect instead of a ticket-only chore. It is an oversight round, so no water
+ * right, pumping energy or cash is booked; a pumped application still goes
+ * through `applyIrrigateCompletion`.
+ * Owner: engine/water-operations.ts. Sync: event id is unique per field/day and
+ * the retained history stays bounded like water-rights irrigation events.
+ */
+export function recordWateringRound(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): WaterOpsResult {
+  if (!state.fields.some((field) => field.id === fieldId)) {
+    return { ok: false, state, code: 'UNKNOWN_FIELD' };
+  }
+  const water = state.water ?? {
+    rights: [],
+    wells: [],
+    irrigationEvents: [],
+  };
+  const id = `WATER-ROUND-${clock.yearIndex}-${clock.day}-${fieldId}`;
+  if ((water.irrigationEvents ?? []).some((event) => event.id === id)) {
+    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  }
+  const event: IrrigationEventState = {
+    id,
+    fieldId,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    volumeMl: 0,
+    energyKwh: 0,
+    costCents: 0,
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      water: {
+        ...water,
+        irrigationEvents: [...(water.irrigationEvents ?? []), event].slice(-24),
+        lastIrrigationYearIndex: clock.yearIndex,
+        lastIrrigationDay: clock.day,
+      },
+    },
+    data: { id, costCents: 0 },
+  };
+}
+
 function withOps(state: FarmState, ops: WaterOpsState): FarmState {
   return {
     ...state,
     extendedSystems: { ...state.extendedSystems, waterOps: ops },
   };
+}
+
+/** Usable farmstead stock water for one herd on one run day. */
+export interface WaterSystemStatus {
+  readonly supplyL: number;
+  readonly condition: number;
+  readonly freezeFraction: number;
+  readonly heaterEffective: boolean;
+  readonly failed: boolean;
+}
+
+/**
+ * State-derived stock-water status: the farmstead structure gates supply, the
+ * paid heater seam disables freeze, and weather supplies the temperature.
+ * Purpose: both the watering tool gate and the herd tick must read one source
+ * of truth so a failed or frozen system actually stops stock water. Owner:
+ * engine/water-operations. Sync: a state without a `water_system` structure
+ * keeps the legacy raw-reserve behaviour; condition 0 means no usable supply.
+ */
+export function waterSystemStatus(
+  state: FarmState,
+  herd: {
+    readonly id: string;
+    readonly waterReserveL?: number;
+    readonly waterQuality?: { readonly heated?: boolean } | undefined;
+    readonly stockWaterClearDay?: number;
+  },
+  seed: string,
+  day: number,
+): WaterSystemStatus {
+  const structure = state.structures.find((item) => item.id === 'water_system');
+  const heaterEffective =
+    waterOpsFor(state).heatedTroughs.includes(herd.id) ||
+    herd.waterQuality?.heated === true ||
+    herd.stockWaterClearDay === day;
+  const freezeFraction = waterFreezeFraction(
+    dailyWeather(seed, day).tMinC,
+    heaterEffective,
+  );
+  const condition = structure?.condition ?? 100;
+  const failed = structure !== undefined && condition <= 0;
+  const reserve = Math.max(0, herd.waterReserveL ?? 0);
+  const supplyL =
+    structure === undefined
+      ? reserve
+      : failed
+        ? 0
+        : Math.round(reserve * (1 - freezeFraction) * 100) / 100;
+  return { supplyL, condition, freezeFraction, heaterEffective, failed };
 }
 
 function pay(
@@ -261,21 +375,62 @@ export function checkStockWater(
   const weather = dailyWeather(seed, clock.day);
   const heated = ops.heatedTroughs.includes(herdId);
   const frozen = waterFreezeFraction(weather.tMinC, heated);
+  const clear = frozen < 0.25;
   const record: StockWaterRecord = {
     id: `TROUGH-${clock.yearIndex}-${clock.day}-${herdId}`,
     herdId,
     day: clock.day,
     frozenFraction: frozen,
     heated,
-    clear: frozen < 0.25,
+    clear,
   };
+  const paid =
+    clear || state.finance.cashCents < STOCK_WATER_ICE_BREAKING_CENTS
+      ? state
+      : pay(
+          state,
+          clock,
+          STOCK_WATER_ICE_BREAKING_CENTS,
+          `Ice-breaking stock-water round: ${herdId}`,
+          'utilities',
+        );
+  const notices =
+    clear || paid === state
+      ? state.notices
+      : [
+          ...state.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-STOCK-WATER-FROZEN-${clock.yearIndex}-${clock.day}-${herdId}`,
+              state.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'STOCK_WATER_FROZEN',
+            message: `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking charged, use heat_trough or thaw`,
+          },
+        ];
   return {
     ok: true,
-    state: withOps(state, {
-      ...ops,
-      troughChecks: [...ops.troughChecks, record].slice(-24),
-    }),
-    data: { id: record.id, costCents: 0 },
+    state: {
+      ...withOps(paid, {
+        ...ops,
+        troughChecks: [...ops.troughChecks, record].slice(-24),
+      }),
+      notices,
+      livestock: paid.livestock.map((item) =>
+        item.id === herdId && clear
+          ? { ...item, stockWaterClearDay: clock.day }
+          : item,
+      ),
+    },
+    data: {
+      id: record.id,
+      costCents: !clear && paid !== state ? STOCK_WATER_ICE_BREAKING_CENTS : 0,
+      clear,
+      frozenFraction: frozen,
+    },
   };
 }
 

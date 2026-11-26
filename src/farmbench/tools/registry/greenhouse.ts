@@ -1,17 +1,22 @@
 /** Agent tool for greenhouse climate control and under-cover IPM. */
 // @lat: [[crops#Greenhouse climate and IPM]]
 import {
+  BENEFICIAL_PROFILES,
   type BeneficialId,
+  cropRelevantPestIds,
   isBeneficialId,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import {
+  disableGreenhouseClimate,
   enableGreenhouseClimate,
   greenhouseAlerts,
   greenhouseDiseaseFactorForDay,
   greenhouseFor,
   releaseGreenhouseBeneficials,
+  STICKY_PEST_ALERT_THRESHOLD,
   scoutGreenhouse,
+  serviceGreenhouseClimate,
   setGreenhouseClimate,
 } from '../../engine/greenhouse-climate.ts';
 import { protectedCoverAcres } from '../../engine/protected-cultivation.ts';
@@ -35,7 +40,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_greenhouse',
       phase: 'M/A/E',
       description:
-        'Protected cultivation: enable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, or read climate status. Unmanaged structures keep the flat frost buffer.',
+        'Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, service a faulted controller, or read climate status. Unmanaged structures keep the flat frost buffer.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -51,6 +56,28 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
             const result = enableGreenhouseClimate(state, fieldId, state.clock);
             return result.ok
               ? { state: result.state, code: 'OK' as const, data: { fieldId } }
+              : { state, code: result.code, data: { fieldId } };
+          }
+          case 'disable': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = disableGreenhouseClimate(state, fieldId);
+            return result.ok
+              ? { state: result.state, code: 'OK' as const, data: { fieldId } }
+              : { state, code: result.code, data: { fieldId } };
+          }
+          case 'service': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = serviceGreenhouseClimate(
+              state,
+              fieldId,
+              state.clock,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { fieldId, costCents: result.data.costCents },
+                }
               : { state, code: result.code, data: { fieldId } };
           }
           case 'climate': {
@@ -93,10 +120,42 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'beneficials': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-            const requested = stringArgAny(input, 'beneficialId', 'beneficial');
+            const field = state.fields.find((item) => item.id === fieldId);
+            if (field === undefined) {
+              return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+            }
+            if (field.cropStand === undefined) {
+              return { state, code: 'NO_ACTIVE_CROP', data: { fieldId } };
+            }
+            const requested = stringArgAny(
+              input,
+              'beneficialId',
+              'beneficial',
+              'beneficial_id',
+            );
+            if (requested.length > 0 && !isBeneficialId(requested)) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { fieldId, requested },
+              };
+            }
             const beneficialId: BeneficialId = isBeneficialId(requested)
               ? requested
               : 'lady_beetle';
+            const relevantPests = new Set(
+              cropRelevantPestIds(field.cropStand.cropId),
+            );
+            const targetsRelevantPest = BENEFICIAL_PROFILES[
+              beneficialId
+            ].targetPestIds.some((pestId) => relevantPests.has(pestId));
+            if (!targetsRelevantPest) {
+              return {
+                state,
+                code: 'INCOMPATIBLE_BENEFICIAL',
+                data: { fieldId, beneficialId },
+              };
+            }
             const paid = releaseBeneficials(
               state,
               fieldId,
@@ -134,6 +193,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                       degreeHours: climate?.degreeHours ?? 0,
                       stickyCount: climate?.stickyCount ?? 0,
                       beneficialReleases: climate?.beneficialReleases ?? 0,
+                      fault: climate?.fault ?? null,
                       diseaseFactor:
                         climate === undefined
                           ? 1
@@ -142,6 +202,16 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                               state.clock.day,
                               climate,
                             ),
+                      nextTool:
+                        climate !== undefined &&
+                        climate.fault !== undefined &&
+                        state.clock.yearIndex * 365 + state.clock.day <=
+                          climate.fault.untilDay
+                          ? 'manage_greenhouse action=service'
+                          : (climate?.stickyCount ?? 0) >=
+                              STICKY_PEST_ALERT_THRESHOLD
+                            ? 'manage_greenhouse action=beneficials'
+                            : 'manage_greenhouse action=climate',
                     };
                   }),
                 alerts: greenhouseAlerts(state).map((alert) => alert.id),

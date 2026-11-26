@@ -1,2 +1,2 @@
-v6:356db69a1d0458e29f1b39e3c05e617935518741
-{"path":"src/farmbench/tools/registry/delegation.ts","symbols":[{"name":"delegationToolEntries","kind":"const","startLine":25,"endLine":342,"signature":"const delegationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.6670149999990826,"hashMs":0.03803700000207755,"cacheReadMs":2.306605000001582,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.8730290000021341}}
+v6:e4a8c5fabde925f70b2d7bbe04c86eed7a7c0371
+{"path":"src/farmbench/tools/registry/delegation.ts","symbols":[{"name":"delegationToolEntries","kind":"const","startLine":25,"endLine":374,"signature":"const delegationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3264760000020033,"hashMs":0.030322000002342975,"cacheReadMs":2.314062000001286,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.9054069999983767}}

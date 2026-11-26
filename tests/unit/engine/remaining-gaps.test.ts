@@ -166,6 +166,10 @@ describe('remaining gap items', () => {
     const damaged = runTick(
       {
         ...seeded,
+        structures: structures.map((structure) => ({
+          ...structure,
+          infrastructureAssetId: 'BIN-FAILED',
+        })),
         extendedSystems: {
           ...seeded.extendedSystems,
           infrastructure: {
@@ -189,6 +193,7 @@ describe('remaining gap items', () => {
     );
     expect(failedStorageSpoilageFactor(seeded)).toBe(1);
     expect(failedStorageSpoilageFactor(damaged)).toBeGreaterThan(1);
+    expect(failedStorageSpoilageFactor(damaged, 'BIN-1')).toBeGreaterThan(1);
     expect(damaged.inventory[0]?.quantity ?? 0).toBeLessThan(
       clean.inventory[0]?.quantity ?? 0,
     );

@@ -23,6 +23,7 @@
         "cover_mix"
       ],
       "delivery_slots": ["morning", "afternoon"],
+      "buyer_contact_id": "elevator-staff",
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -32,8 +33,18 @@
       "id": "coop_contract",
       "name": "Cooperative marketing contract",
       "channel_type": "coop",
-      "crop_ids": ["corn", "soybean", "winter_wheat", "sugar_beet"],
+      "crop_ids": [
+        "corn",
+        "soybean",
+        "winter_wheat",
+        "sugar_beet",
+        "sunflower",
+        "canola",
+        "dry_bean"
+      ],
       "delivery_slots": ["morning"],
+      "price_premium_pct": 2,
+      "daily_capacity_units": 4000,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -62,7 +73,8 @@
         "soybean",
         "dry_bean",
         "alfalfa",
-        "cover_mix"
+        "cover_mix",
+        "canola"
       ],
       "delivery_slots": ["afternoon"],
       "price_premium_pct": 22,
@@ -87,7 +99,8 @@
         "pumpkin",
         "sunflower",
         "dry_bean",
-        "alfalfa"
+        "alfalfa",
+        "canola"
       ],
       "delivery_slots": ["morning", "afternoon"],
       "price_premium_pct": 8,

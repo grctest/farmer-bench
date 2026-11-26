@@ -30,6 +30,8 @@ const EFFECT_GROWTH = new Set<string>(
 const EFFECT_VERIFY = new Set<string>(
   FOUNDATION_EFFECT_WHITELISTS.verifyChecks as readonly string[],
 );
+/** Engine/test-only CDL exemption radius ceiling, below the catalog authority. */
+const SEAM_CDL_EXEMPT_MILES_MAX = 149;
 
 // @lat: [[invariants#Invariants#Foundation and extra]]
 /** Runs every optional foundation-seam structural check. */
@@ -40,6 +42,7 @@ export function assertFoundationSeams(state: FarmState): void {
   assertMachineSeams(state);
   assertWaterSeams(state);
   assertWorkerSeams(state.workerSeams);
+  assertLabourWorkers(state.labour?.workers);
   assertApiarySeams(state.apiarySeams, state);
   assertTaskSeams(state);
   assertAuctionSeams(state.machineAuctions);
@@ -114,7 +117,14 @@ function assertFieldSeams(state: FarmState): void {
           (field.proteinInputs.soilNSupplyLbAc !== undefined &&
             !nonNegativeFinite(field.proteinInputs.soilNSupplyLbAc)) ||
           (field.proteinInputs.proteinPct !== undefined &&
-            !inRange(field.proteinInputs.proteinPct, 0, 100)))) ||
+            !inRange(field.proteinInputs.proteinPct, 0, 100)) ||
+          (field.proteinInputs.passes !== undefined &&
+            (!Array.isArray(field.proteinInputs.passes) ||
+              field.proteinInputs.passes.some(
+                (pass) =>
+                  !nonNegativeFinite(pass.rateLbAc) ||
+                  !GROWTH_STAGES.has(pass.timing),
+              ))))) ||
       (field.frostRiskFlag !== undefined &&
         typeof field.frostRiskFlag !== 'boolean') ||
       !optionalDate(field.winterisedYearIndex, field.winterisedDay) ||
@@ -132,7 +142,10 @@ function assertInventorySeams(state: FarmState): void {
   for (const lot of state.inventory) {
     if (
       (lot.seedLotId !== undefined && !boundedId(lot.seedLotId)) ||
-      (lot.qualityGrade !== undefined && !GRADES.has(lot.qualityGrade))
+      (lot.qualityGrade !== undefined && !GRADES.has(lot.qualityGrade)) ||
+      (lot.donRiskPct !== undefined && !inRange(lot.donRiskPct, 0, 100)) ||
+      (lot.fusariumRejected !== undefined &&
+        typeof lot.fusariumRejected !== 'boolean')
     ) {
       throw new TypeError(`inventory lot ${lot.id} has invalid seam grades`);
     }
@@ -321,6 +334,12 @@ function assertMachineSeams(state: FarmState): void {
         machine.fuelTankL > machine.fuelCapacityL + 1e-9) ||
       (machine.winterDiesel !== undefined &&
         typeof machine.winterDiesel !== 'boolean') ||
+      (machine.grainTankBu !== undefined &&
+        !nonNegativeFinite(machine.grainTankBu)) ||
+      (machine.grainTankCapacityBu !== undefined &&
+        (!nonNegativeFinite(machine.grainTankCapacityBu) ||
+          (machine.grainTankBu !== undefined &&
+            machine.grainTankBu > machine.grainTankCapacityBu + 1e-9))) ||
       (machine.combineSettings !== undefined &&
         ((machine.combineSettings.cylinderConcaveMm !== undefined &&
           !inRange(
@@ -382,6 +401,56 @@ function assertWaterSeams(state: FarmState): void {
   }
 }
 
+/**
+ * Validates persisted hired-worker records, not just their seams.
+ * Purpose: corruption introduced outside `hire_worker` (duplicate ids or an
+ * out-of-range wage/shift/skill/fatigue) must fail the next tick instead of
+ * silently persisting. Owner: invariants-foundation.ts, called from the hub.
+ * Sync: keep the ranges aligned with `hire_worker` validation and the
+ * `WorkerState` pay/fatigue writers in engine/labor.ts.
+ */
+export function assertLabourWorkers(
+  workers:
+    | readonly {
+        readonly id: string;
+        readonly employed: boolean;
+        readonly skill: number;
+        readonly shiftHours: number;
+        readonly hourlyWageCents: number;
+        readonly fatigue: number;
+        readonly payAccruedCents: number;
+      }[]
+    | undefined,
+): void {
+  if (workers === undefined) return;
+  const ids = new Set<string>();
+  for (const worker of workers) {
+    if (
+      !boundedId(worker.id) ||
+      ids.has(worker.id) ||
+      typeof worker.employed !== 'boolean' ||
+      !inRange(worker.skill, 0.3, 2) ||
+      !(
+        Number.isFinite(worker.shiftHours) &&
+        worker.shiftHours > 0 &&
+        worker.shiftHours <= 12
+      ) ||
+      !(
+        Number.isSafeInteger(worker.hourlyWageCents) &&
+        worker.hourlyWageCents >= 0
+      ) ||
+      !inRange(worker.fatigue, 0, 100) ||
+      !(
+        Number.isSafeInteger(worker.payAccruedCents) &&
+        worker.payAccruedCents >= 0
+      )
+    ) {
+      throw new TypeError(`labour worker ${worker.id} is invalid`);
+    }
+    ids.add(worker.id);
+  }
+}
+
 /** Assert worker seams. */
 function assertWorkerSeams(
   seams: readonly WorkerSeamState[] | undefined,
@@ -412,7 +481,7 @@ function assertWorkerSeams(
       (seam.escalationContact !== undefined &&
         !boundedId(seam.escalationContact)) ||
       (seam.cdlExemptMiles !== undefined &&
-        !nonNegativeFinite(seam.cdlExemptMiles)) ||
+        !inRange(seam.cdlExemptMiles, 0, SEAM_CDL_EXEMPT_MILES_MAX)) ||
       (seam.performanceScore !== undefined &&
         !inRange(seam.performanceScore, 0, 1)) ||
       (seam.reviewThreshold !== undefined &&
@@ -433,7 +502,17 @@ function assertWorkerSeams(
         )) ||
       (seam.warningCount !== undefined &&
         !(Number.isSafeInteger(seam.warningCount) && seam.warningCount >= 0)) ||
-      (seam.lastScoredTaskId !== undefined && !boundedId(seam.lastScoredTaskId))
+      (seam.lastScoredTaskId !== undefined &&
+        !boundedId(seam.lastScoredTaskId)) ||
+      (seam.lastScoredHaulId !== undefined &&
+        !boundedId(seam.lastScoredHaulId)) ||
+      (seam.haulReview !== undefined &&
+        (!boundedId(seam.haulReview.orderId) ||
+          !boundedId(seam.haulReview.reviewerId) ||
+          (seam.haulReview.outcome !== 'ok' &&
+            seam.haulReview.outcome !== 'bad') ||
+          !Number.isSafeInteger(seam.haulReview.day) ||
+          !Number.isSafeInteger(seam.haulReview.yearIndex)))
     ) {
       throw new TypeError(`worker seam ${seam.workerId} is invalid`);
     }

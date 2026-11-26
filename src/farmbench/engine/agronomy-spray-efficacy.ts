@@ -19,5 +19,15 @@ export function sprayEfficacyForField(
       ? recentSpray.effectData.productId
       : undefined;
   if (productId === undefined) return 1;
-  return sprayEfficacyMultiplier(state, productId, fieldId, completedClock);
+  const base = sprayEfficacyMultiplier(
+    state,
+    productId,
+    fieldId,
+    completedClock,
+  );
+  if (recentSpray?.effectData?.kind !== 'spray_field') return base;
+  const overapplyPct = recentSpray.effectData.overapplyPct ?? 0;
+  const overlapPct = recentSpray.effectData.overlapPct ?? 0;
+  const haircut = Math.min(0.5, Math.max(0, overapplyPct + overlapPct));
+  return base * (1 - haircut);
 }

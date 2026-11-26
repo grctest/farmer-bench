@@ -1,0 +1,461 @@
+/** Acceptance regressions for the subsoiler findings (SUB-01..SUB-14). */
+
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
+import {
+  breakdownHazard,
+  dieselQuoteCentsPerL,
+} from '../../../src/farmbench/engine/machinery.ts';
+import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
+import { soilGradingQualityFactor } from '../../../src/farmbench/engine/soil-grading.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+
+const catalog = await loadCatalogBundle();
+
+type State = ReturnType<typeof buildStartingState>;
+type ToolResult = {
+  readonly state: State;
+  readonly code: string;
+  readonly data: unknown;
+};
+
+function baseState(): State {
+  return buildStartingState(catalog);
+}
+
+function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
+  return result.data as Record<string, unknown>;
+}
+
+function invoke(name: string, state: State, args: unknown): ToolResult {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`${name} missing`);
+  return tool.invoke(state, args, { catalog }) as ToolResult;
+}
+
+function source(relativePath: string): string {
+  return readFileSync(
+    new URL(`../../../src/farmbench/${relativePath}`, import.meta.url),
+    'utf8',
+  );
+}
+
+function machineFor(state: State, equipmentId: string) {
+  const found = state.machinery.machines.find(
+    (candidate) => candidate.equipmentId === equipmentId,
+  );
+  if (found === undefined) throw new Error(`missing ${equipmentId}`);
+  return found;
+}
+
+function withSubsoiler(state: State): State {
+  return {
+    ...state,
+    machinery: {
+      machines: [
+        ...state.machinery.machines,
+        {
+          machineId: 'M-SUB',
+          equipmentId: 'subsoiler',
+          condition: 100,
+          engineHours: 0,
+          lastServiceEngineHours: 0,
+          maintenanceScheduled: false,
+          resaleValueCents: 2_000_000,
+          fullConditionValueCents: 9_000_000,
+        },
+      ],
+    },
+  };
+}
+
+describe('SUB-01 catalog-derived work-order capacity', () => {
+  test('positive: a bound 3 m subsoiler keeps catalog acres/hour and ignores caller geometry', () => {
+    const state = baseState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const result = createOperationWorkOrder(
+      state,
+      'till',
+      {
+        fieldId: field.id,
+        attachmentId: 'subsoiler',
+        implementWidthM: 60,
+        speedKmh: 60,
+      },
+      undefined,
+      { equipment: catalog.equipment },
+    );
+    expect(result.code).toBe('OK');
+    const expected = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 3, speedKmh: 5, baseEfficiency: 0.8 },
+    ).areaRateAcH;
+    expect(dataOf(result)['areaRateAcH']).toBeCloseTo(expected, 6);
+    expect(dataOf(result)['ignoredArgs']).toEqual(
+      expect.arrayContaining(['implementWidthM', 'speedKmh']),
+    );
+  });
+
+  test('negative: the public start_work_order tool also passes the capacity catalog', () => {
+    expect(source('tools/registry/scheduler.ts')).toContain(
+      'createOperationWorkOrder(state, operation, args, undefined, {',
+    );
+  });
+});
+
+describe('SUB-02 / SUB-11 validated deep-tillage seam', () => {
+  test('positive: a 45 cm pass stamps shank reach and spacing', () => {
+    const state = baseState();
+    const result = createOperationWorkOrder(state, 'till', {
+      fieldId: state.fields[0]?.id ?? '',
+      deepDepthCm: 45,
+      shankSpacingCm: 30,
+    });
+    expect(result.code).toBe('OK');
+    expect(result.state.workOrders.at(-1)?.effectData).toMatchObject({
+      kind: 'deep_till',
+      workingDepthCm: 45,
+      shankSpacingCm: 30,
+    });
+  });
+
+  test('negative: an impossible depth is rejected without appending an order', () => {
+    const state = baseState();
+    const result = createOperationWorkOrder(state, 'till', {
+      fieldId: state.fields[0]?.id ?? '',
+      deepDepthCm: 200,
+    });
+    expect(result.code).toBe('INVALID_TILL_SETTINGS');
+    expect(result.state.workOrders.length).toBe(state.workOrders.length);
+  });
+
+  test('positive: a deep rip lowers deep compaction and extends rooting depth', () => {
+    const deep = createOperationWorkOrder(baseState(), 'till', {
+      fieldId: baseState().fields[0]?.id ?? '',
+      deepDepthCm: 45,
+      shankSpacingCm: 30,
+    });
+    const shallow = createOperationWorkOrder(baseState(), 'till', {
+      fieldId: baseState().fields[0]?.id ?? '',
+      deepDepthCm: 10,
+      shankSpacingCm: 30,
+    });
+    const seed = (orderState: State): State => ({
+      ...orderState,
+      fields: orderState.fields.map((field) => ({
+        ...field,
+        compaction: 0.8,
+        deepCompaction: 0.8,
+        rootingDepthCm: 60,
+      })),
+    });
+    const deepOrder = deep.state.workOrders.at(-1);
+    const shallowOrder = shallow.state.workOrders.at(-1);
+    if (deepOrder === undefined || shallowOrder === undefined) {
+      throw new Error('missing till order');
+    }
+    const clock = baseState().clock;
+    const afterDeep = applyFieldOperationCompletion(
+      seed(deep.state),
+      deepOrder,
+      clock,
+    );
+    const afterShallow = applyFieldOperationCompletion(
+      seed(shallow.state),
+      shallowOrder,
+      clock,
+    );
+    expect(afterDeep.fields[0]?.deepCompaction).toBeLessThan(
+      afterShallow.fields[0]?.deepCompaction ?? 1,
+    );
+    expect(afterDeep.fields[0]?.rootingDepthCm).toBeGreaterThan(
+      afterShallow.fields[0]?.rootingDepthCm ?? 0,
+    );
+  });
+
+  test('negative: deep compaction changes harvest grading, an undug field does not', () => {
+    const loose = soilGradingQualityFactor({
+      soilClass: undefined,
+      compaction: 0.2,
+      deepCompaction: 0.1,
+      rootingDepthCm: 120,
+      stoneLoad: undefined,
+    });
+    const compacted = soilGradingQualityFactor({
+      soilClass: undefined,
+      compaction: 0.2,
+      deepCompaction: 0.8,
+      rootingDepthCm: 60,
+      stoneLoad: undefined,
+    });
+    expect(loose).toBeGreaterThan(compacted);
+  });
+});
+
+describe('SUB-03 / SUB-04 implement power and attachment gates', () => {
+  test('negative: an underpowered tractor cannot bind the subsoiler', () => {
+    const state = withSubsoiler(baseState());
+    const created = createOperationWorkOrder(state, 'till', {
+      fieldId: state.fields[0]?.id ?? '',
+      attachmentId: 'subsoiler',
+    });
+    const order = created.state.workOrders.at(-1);
+    if (order === undefined) throw new Error('missing till order');
+    const weak = {
+      ...machineFor(state, 'utility_tractor_75'),
+      condition: 100,
+      engineHours: 100,
+      lastServiceEngineHours: 100,
+      fuelTankL: 100,
+      winterDiesel: true,
+      attachmentId: 'subsoiler',
+    };
+    const verdict = machineCapabilityVerdict(created.state, order, weak, {
+      machines: catalog.equipment.machines,
+    });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(verdict.data.reason).toContain('150 hp');
+  });
+
+  test('positive: a 150 hp tractor with the subsoiler binds', () => {
+    const state = withSubsoiler(baseState());
+    const created = createOperationWorkOrder(state, 'till', {
+      fieldId: state.fields[0]?.id ?? '',
+      attachmentId: 'subsoiler',
+    });
+    const order = created.state.workOrders.at(-1);
+    if (order === undefined) throw new Error('missing till order');
+    const capable = {
+      ...machineFor(state, 'row_crop_tractor_150'),
+      condition: 100,
+      engineHours: 100,
+      lastServiceEngineHours: 100,
+      fuelTankL: 200,
+      winterDiesel: true,
+      attachmentId: 'subsoiler',
+    };
+    expect(
+      machineCapabilityVerdict(created.state, order, capable, {
+        machines: catalog.equipment.machines,
+      }).ok,
+    ).toBe(true);
+  });
+
+  test('negative: activation without an attached implement is refused', () => {
+    const state = withSubsoiler(baseState());
+    const created = createOperationWorkOrder(state, 'till', {
+      fieldId: state.fields[0]?.id ?? '',
+    });
+    const order = created.state.workOrders.at(-1);
+    if (order === undefined) throw new Error('missing till order');
+    const tractor = {
+      ...machineFor(state, 'row_crop_tractor_150'),
+      condition: 100,
+      engineHours: 100,
+      lastServiceEngineHours: 100,
+      fuelTankL: 200,
+      winterDiesel: true,
+    };
+    const bound = {
+      ...created.state,
+      machinery: {
+        machines: created.state.machinery.machines.map((machine) =>
+          machine.machineId === tractor.machineId ? tractor : machine,
+        ),
+      },
+    };
+    const result = invoke('activate_work_order', bound, {
+      id: order.id,
+      machineId: tractor.machineId,
+      operatorId: 'W-owner',
+    });
+    expect(result.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(String(dataOf(result)['reason'])).toContain('attachment required');
+  });
+});
+
+describe('SUB-05 on-board fuel tank authority', () => {
+  test('negative: refuelling the unfueled subsoiler fails closed', () => {
+    const state = withSubsoiler(baseState());
+    const before = state.machinery.machines.find(
+      (m) => m.machineId === 'M-SUB',
+    );
+    const result = invoke('refuel', state, { machineId: 'M-SUB', litres: 50 });
+    expect(['NO_FUEL_TANK', 'POWER_UNIT_REQUIRED']).toContain(result.code);
+    expect(
+      result.state.machinery.machines.find((m) => m.machineId === 'M-SUB')
+        ?.fuelTankL,
+    ).toBe(before?.fuelTankL);
+  });
+
+  test('positive: a catalog-fueled tractor still refuels', () => {
+    const state = withSubsoiler(baseState());
+    const tractor = machineFor(state, 'row_crop_tractor_150');
+    const drained: State = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === tractor.machineId
+            ? { ...machine, fuelTankL: 0 }
+            : machine,
+        ),
+      },
+    };
+    const result = invoke('refuel', drained, {
+      machineId: tractor.machineId,
+      litres: 20,
+    });
+    expect(result.code).toBe('OK');
+  });
+});
+
+describe('SUB-06 lease persistence and sale guards', () => {
+  test('positive: a lease stamps its term and cannot be sold', () => {
+    const state = baseState();
+    const leased = invoke('lease_machine', state, {
+      equipmentId: 'subsoiler',
+      machineId: 'M-SUB-LEASE',
+    });
+    expect(leased.code).toBe('OK');
+    const unit = leased.state.machinery.machines.find(
+      (m) => m.machineId === 'M-SUB-LEASE',
+    );
+    expect(unit?.leased).toBe(true);
+    expect(unit?.leaseExpiryDay).toBeGreaterThan(0);
+    const sale = invoke('sell_machine', leased.state, {
+      machineId: 'M-SUB-LEASE',
+    });
+    expect(sale.code).toBe('LEASED_MACHINE');
+  });
+});
+
+describe('SUB-07 service cadence gate', () => {
+  test('negative: service on a fresh machine is refused', () => {
+    const state = baseState();
+    const tractor = machineFor(state, 'utility_tractor_75');
+    const fresh = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((m) =>
+          m.machineId === tractor.machineId
+            ? {
+                ...m,
+                engineHours: 10,
+                lastServiceEngineHours: 0,
+                odometerKm: 0,
+                maintenanceScheduled: false,
+              }
+            : m,
+        ),
+      },
+    };
+    const rejected = invoke('schedule_maintenance', fresh, {
+      machineId: tractor.machineId,
+    });
+    expect(rejected.code).toBe('SERVICE_NOT_DUE');
+    expect(rejected.state).toBe(fresh);
+  });
+
+  test('positive: service at the 100 h interval is accepted', () => {
+    const state = baseState();
+    const tractor = machineFor(state, 'utility_tractor_75');
+    const due = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((m) =>
+          m.machineId === tractor.machineId
+            ? { ...m, engineHours: 150, lastServiceEngineHours: 0 }
+            : m,
+        ),
+      },
+    };
+    expect(
+      invoke('schedule_maintenance', due, { machineId: tractor.machineId })
+        .code,
+    ).toBe('OK');
+  });
+});
+
+describe('SUB-08 yard repair crew gate', () => {
+  test('negative: a low-skill owner cannot take the yard discount', () => {
+    const state = baseState();
+    const tractor = state.machinery.machines[0];
+    if (tractor === undefined) throw new Error('missing machine');
+    const lowSkill: State = {
+      ...state,
+      labour: {
+        workers: [
+          {
+            id: 'W-owner',
+            role: 'owner',
+            skill: 0.4,
+            hourlyWageCents: 0,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+        wagesPayableCents: 0,
+      },
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-SUB-PARTS',
+          productId: 'spare-parts',
+          quantity: 1,
+          unit: 'count',
+          valueCents: 1000,
+        },
+      ],
+    };
+    const result = invoke('repair_machine', lowSkill, {
+      machineId: tractor.machineId,
+      vendor: 'yard',
+      conditionGain: 10,
+    });
+    expect(['INSUFFICIENT_SKILL', 'OPERATOR_EXHAUSTED']).toContain(result.code);
+    expect(result.state).toBe(lowSkill);
+  });
+});
+
+describe('SUB-12 / SUB-13 documentation drift', () => {
+  test('positive: the diesel quote authority documents its fallback in machinery.ts', () => {
+    const machinery = source('engine/machinery.ts');
+    expect(machinery).toContain('export function dieselQuoteCentsPerL');
+    expect(machinery).toContain('120c/L is the published fallback');
+    expect(source('engine/fuel-pricing.ts')).not.toContain(
+      'export function dieselQuoteCentsPerL',
+    );
+    expect(dieselQuoteCentsPerL({ yearIndex: 1, day: 100 })).toBeGreaterThan(0);
+  });
+
+  test('negative: the standalone breakdown hazard respects its 0.25 cap', () => {
+    const machine = machineFor(baseState(), 'utility_tractor_75');
+    expect(
+      breakdownHazard({ ...machine, condition: 0, engineHours: 1000 }, 1000),
+    ).toBeLessThanOrEqual(0.25);
+    expect(source('engine/machinery.ts')).toContain('combined cap');
+  });
+});
+
+describe('SUB-14 machinery notice enabling tools', () => {
+  test('positive: published machinery notices name their next tool', () => {
+    expect(noticeEnablingTool('FUEL_RESERVE_LOW')).toBe('refuel');
+    expect(noticeEnablingTool('MACHINE_COLD_EXPOSURE')).toBe('lay_up_machine');
+    expect(noticeEnablingTool('MACHINE_LAID_UP')).toBe('unlay_machine');
+    expect(noticeEnablingTool('REPAIR_COMPLETED')).toBe('activate_work_order');
+  });
+
+  test('negative: an unknown code stays passive', () => {
+    expect(noticeEnablingTool('NOT_A_PUBLISHED_CODE')).toBeUndefined();
+  });
+});

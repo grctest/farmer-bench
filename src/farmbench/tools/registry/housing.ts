@@ -31,8 +31,11 @@ import {
 } from '../../engine/housing.ts';
 import { auPerHeadForSpecies } from '../../engine/housing-grazing.ts';
 import {
+  barnCapacityLossHead,
   FAILED_BARN_CAPACITY_LOSS_HEAD,
   failedInfrastructureCount,
+  HOUSING_SQ_FT_PER_HEAD,
+  structureProvidesService,
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dailyForageAllowanceKgPerHead } from '../../engine/livestock-nutrition.ts';
@@ -43,6 +46,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
@@ -125,6 +129,7 @@ function invokeHerdGuide(state: FarmState): ToolInvocationResult {
 function invokeCreateHousing(
   state: FarmState,
   args: unknown,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const id =
@@ -149,11 +154,49 @@ function invokeCreateHousing(
       },
     };
   }
-  const capacityHead = numberArg(
-    input,
-    'capacityHead',
-    numberArg(input, 'capacity', Number.NaN),
+  const facilityId = stringArg(input, 'facilityId');
+  const facility =
+    facilityId.length > 0
+      ? context?.catalog?.animals.manure_facilities.find(
+          (candidate) => candidate.id === facilityId,
+        )
+      : undefined;
+  if (facilityId.length > 0 && facility === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { facilityId } };
+  }
+  // A catalog facility owns its design capacity: a caller capacityHead is
+  // ignored so a 600-head CFO barn cannot be stocked as 700 head.
+  const requestedCapacityHead =
+    facility?.design_head_capacity ??
+    numberArg(input, 'capacityHead', numberArg(input, 'capacity', Number.NaN));
+  // A caller cannot stock more head than the barn's published floor area
+  // holds. Catalog facility designs own their capacity; only caller-supplied
+  // housing is capped, and a failed barn offers no usable indoor space.
+  const barn = state.structures.find(
+    (structure) =>
+      structure.id === 'barn' && structure.capacityUnit === 'sq_ft',
   );
+  let capacityHead = requestedCapacityHead;
+  if (barn !== undefined && facility === undefined) {
+    const sqFtCapacity = Math.max(
+      0,
+      Math.floor(barn.capacity / HOUSING_SQ_FT_PER_HEAD),
+    );
+    if (!structureProvidesService(barn)) {
+      return {
+        state,
+        code: HOUSING_FULL,
+        data: {
+          housingId: id,
+          capacityHead: 0,
+          nominalCapacityHead: requestedCapacityHead,
+          failedBarns: 1,
+          enablingTool: 'repair_structure',
+        },
+      };
+    }
+    capacityHead = Math.min(requestedCapacityHead, sqFtCapacity);
+  }
   const condition = numberArg(input, 'condition', 80);
   const existing = (state.housings ?? []).some((housing) => housing.id === id);
   if (existing) {
@@ -168,6 +211,13 @@ function invokeCreateHousing(
     kind: kindValue,
     capacityHead,
     condition,
+    ...(facility === undefined
+      ? {}
+      : {
+          facilityId: facility.id,
+          isCfo: facility.is_cfo,
+          auFactor: facility.au_factor,
+        }),
     ...(input['areaAcres'] === undefined && input['area_acres'] === undefined
       ? {}
       : {
@@ -202,7 +252,13 @@ function invokeCreateHousing(
   return {
     state: { ...state, housings: [...(state.housings ?? []), candidate] },
     code: 'OK',
-    data: { housingId: id, kind: candidate.kind, capacityHead, condition },
+    data: {
+      housingId: id,
+      kind: candidate.kind,
+      capacityHead,
+      condition,
+      facilityId: facility?.id ?? null,
+    },
   };
 }
 
@@ -262,7 +318,13 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
       : (occupancy.get(housing.id) ?? 0);
   // Failed barns reduce usable capacity; the gate still reports HOUSING_FULL
   // with the reduced figure so the agent can see why the move was refused.
-  const failedBarns = failedInfrastructureCount(state, 'barn');
+  // The opening barn lives in `state.structures`; registered infrastructure
+  // barns are a second seam. `Math.max` applies the published 20-head loss to
+  // either seam without charging one physical barn twice.
+  const failedBarns = Math.max(
+    failedInfrastructureCount(state, 'barn'),
+    barnCapacityLossHead(state),
+  );
   const usableHousing: HousingState = {
     ...housing,
     capacityHead: Math.max(
@@ -691,7 +753,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.',
-      invoke: (state, args) => invokeCreateHousing(state, args),
+      invoke: (state, args, context) =>
+        invokeCreateHousing(state, args, context),
     },
   },
   {

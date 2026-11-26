@@ -43,7 +43,7 @@
   },
   "nitrogen_credit_lb_ac": null,
   "base_price": {
-    "amount_cents": 20000,
+    "amount_cents": 15000,
     "unit": "t",
     "basis": "spot_reference"
   },

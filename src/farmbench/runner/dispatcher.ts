@@ -8,6 +8,7 @@ import {
   type HarnessFault,
   harnessFaultFrom,
 } from '../core/errors.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   isInteractivePhase,
@@ -61,6 +62,8 @@ import {
 } from '../tools/registry.ts';
 import {
   asRecord,
+  isReadOnlyTool,
+  isToolAvailableInPhase,
   normalizeToolArgKeys,
   type ToolInvocationResult,
   type ToolStatus,
@@ -162,7 +165,7 @@ const OWNER_EXPOSURE_TOOL_KINDS: Readonly<Record<string, OwnerExposureKind>> = {
 };
 
 /** Derives one owner-exposure record from a completed hazardous tool call. */
-function ownerExposureForTool(
+export function ownerExposureForTool(
   state: FarmState,
   name: string,
   args: unknown,
@@ -184,8 +187,12 @@ function ownerExposureForTool(
     ppeHazardFactor(state) < 1 ||
     input['ppe'] === true ||
     input['guarded'] === true;
+  const base = `EXPOSURE-${name}-${state.clock.yearIndex}-${state.clock.day}`;
   return {
-    id: `EXPOSURE-${name}-${state.clock.yearIndex}-${state.clock.day}`,
+    id: uniqueNoticeId(
+      base,
+      state.extendedSystems?.ownerExposure?.events ?? [],
+    ),
     kind,
     guarded,
     sourceId: name,
@@ -963,7 +970,23 @@ export function invokeToolCore(
     return result;
   }
 
-  const rejectionRead = tool.readOnly === true || name.startsWith('get_');
+  if (!isToolAvailableInPhase(tool, phase)) {
+    const result = rejectedToolEnvelope(
+      session,
+      'PHASE_NOT_ALLOWED',
+      {
+        tool: name,
+        phase,
+        declaredPhase: tool.phase,
+        enablingTool: 'advance_one_day',
+      },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  const rejectionRead = isReadOnlyTool(tool);
   if (
     !externalLaborAllowed(session.run.state) &&
     EXTERNAL_LABOR_GATED_TOOLS.has(name)
@@ -1015,8 +1038,7 @@ export function invokeToolCore(
   if (
     phase !== 'reflection' &&
     !isInteractivePhase(clockPhase) &&
-    tool.readOnly !== true &&
-    !name.startsWith('get_') &&
+    !rejectionRead &&
     name !== 'end_phase' &&
     name !== 'end_day'
   ) {

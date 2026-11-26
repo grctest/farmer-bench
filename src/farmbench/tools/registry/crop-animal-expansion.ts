@@ -6,6 +6,7 @@ import {
   createFishHarvestWorkOrder,
   FINGERLING_COST_CENTS,
   FISH_FEED_CENTS_PER_FINGERLING,
+  FISH_GRADE_MULTIPLIER,
   FISH_GROWTH_DAYS,
   FISH_LB_PER_FINGERLING,
   fishPondStatus,
@@ -13,11 +14,16 @@ import {
   harvestFishPond,
   MAX_FINGERLINGS_PER_ACRE,
   POND_CAPITAL_CENTS_PER_ACRE,
+  POND_WATER_L_PER_ACRE_DAY,
   sellFish,
   shearWool,
   stockFishPond,
 } from '../../engine/animal-enterprises.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import {
+  POND_SEASON_END_DAY,
+  POND_SEASON_START_DAY,
+} from '../../engine/lifecycle-chains.ts';
 import {
   buildPostharvestLine,
   isPostharvestLineId,
@@ -392,6 +398,42 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
       },
     },
     {
+      order: 149.5,
+      tool: {
+        name: 'create_fish_harvest_work_order',
+        domain: 'livestock',
+        action: 'create_fish_harvest_work_order',
+        phase: 'M/A/E',
+        description:
+          'Book a proposed fish-harvest work order for a pond. Activate it with a machine and qualified operator before harvesting.',
+        invoke: (state, args) => {
+          const created = createFishHarvestWorkOrder(
+            state,
+            stringArgAny(asRecord(args), 'pondId'),
+            state.clock,
+          );
+          return created.ok
+            ? {
+                state: created.state,
+                code: 'QUEUED',
+                data: {
+                  workOrderId: created.workOrderId,
+                  workOrderStatus: 'proposed',
+                  enablingTool: 'activate_work_order',
+                },
+              }
+            : {
+                state,
+                code: created.code,
+                data:
+                  created.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: created.enablingTool },
+              };
+        },
+      },
+    },
+    {
       order: 150,
       tool: {
         name: 'stock_fish_pond',
@@ -562,6 +604,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               ...fishProvisionalPrice(),
               centsPerLb: fishProvisionalPrice().centsPerLb,
               maxFingerlingsPerAcre: MAX_FINGERLINGS_PER_ACRE,
+              waterLPerAcreDay: POND_WATER_L_PER_ACRE_DAY,
+              seasonStartDay: POND_SEASON_START_DAY,
+              seasonEndDay: POND_SEASON_END_DAY,
+              gradeMultipliers: FISH_GRADE_MULTIPLIER,
+              rationOptions: ['plan', 'under', 'over'],
             },
           },
         }),
@@ -577,10 +624,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         description:
           'Feed, water and inspect a stocked pond. Care raises recorded health and buffers nightly mortality.',
         invoke: (state, args) => {
+          const rawRation = stringArgAny(asRecord(args), 'ration');
+          const ration: 'plan' | 'under' | 'over' =
+            rawRation === 'under' || rawRation === 'over' ? rawRation : 'plan';
           const result = careForFishPond(
             state,
             stringArgAny(asRecord(args), 'pondId'),
             state.clock,
+            ration,
           );
           return result.ok
             ? {
@@ -690,6 +741,22 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             context,
           );
           if (created.code !== 'OK') return created;
+          const createdData = asRecord(created.data);
+          const workOrderId =
+            typeof createdData['workOrderId'] === 'string'
+              ? createdData['workOrderId']
+              : null;
+          const workOrderStatus =
+            typeof createdData['workOrderStatus'] === 'string'
+              ? createdData['workOrderStatus']
+              : 'unknown';
+          if (workOrderStatus !== 'active' && workOrderStatus !== 'reserved') {
+            return {
+              state: created.state,
+              code: 'PLANTING_NOT_BOUND',
+              data: { batchId, workOrderId, workOrderStatus },
+            };
+          }
           const used = useTransplantBatch(
             created.state,
             fieldId,
@@ -704,6 +771,8 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             data: {
               batchId,
               cropId: batch.cropId,
+              workOrderId,
+              workOrderStatus,
               profiles: TRANSPLANT_CROPS,
             },
           };

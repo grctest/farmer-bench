@@ -1,0 +1,106 @@
+/** Validates crop-insurance policy and claim bookkeeping in farm state.
+ *
+ * Purpose: gives the shared invariant hub an insurance-aware gate so corrupt
+ * claim years, negative money or paid claims without a covered notice fail at
+ * the phase boundary instead of after settlement. Owner: engine/state.
+ * Sync: mirrors the optional claim fields on InsurancePolicy; adding a claim
+ * field requires a matching rule here and a `// @lat:` backlink in the hub.
+ */
+
+import type { FarmState } from './types.ts';
+
+/** Rejects insurance state that cannot have arisen from the claim workflow. */
+export function assertInsuranceState(state: FarmState): void {
+  const policies = state.insurance?.policies ?? [];
+  const policyIds = new Set<string>();
+  for (const policy of policies) {
+    if (
+      typeof policy.policyId !== 'string' ||
+      policy.policyId.length === 0 ||
+      policyIds.has(policy.policyId)
+    ) {
+      throw new TypeError('insurance policy ids must be unique and non-empty');
+    }
+    policyIds.add(policy.policyId);
+    if (!Number.isSafeInteger(policy.premiumCents) || policy.premiumCents < 0) {
+      throw new TypeError(
+        `insurance policy ${policy.policyId} has an invalid premium`,
+      );
+    }
+    if (
+      policy.settledCents !== undefined &&
+      (!Number.isSafeInteger(policy.settledCents) || policy.settledCents < 0)
+    ) {
+      throw new TypeError(
+        `insurance policy ${policy.policyId} has an invalid settled amount`,
+      );
+    }
+    if (policy.claimYearIndex !== undefined) {
+      if (
+        !Number.isSafeInteger(policy.claimYearIndex) ||
+        policy.claimYearIndex < 0 ||
+        policy.claimYearIndex > state.clock.yearIndex
+      ) {
+        throw new TypeError(
+          `insurance policy ${policy.policyId} has a future claim year`,
+        );
+      }
+    }
+    const hasLossDay = policy.claimLossDay !== undefined;
+    const hasReportedDay = policy.claimReportedDay !== undefined;
+    if (hasLossDay !== hasReportedDay) {
+      throw new TypeError(
+        `insurance policy ${policy.policyId} has an incomplete claim clock`,
+      );
+    }
+    if (hasLossDay && hasReportedDay) {
+      if (
+        !Number.isSafeInteger(policy.claimLossDay) ||
+        !Number.isSafeInteger(policy.claimReportedDay) ||
+        (policy.claimLossDay as number) < 1 ||
+        (policy.claimLossDay as number) > 365 ||
+        (policy.claimReportedDay as number) < 1 ||
+        (policy.claimReportedDay as number) > 365 ||
+        (policy.claimReportedDay as number) < (policy.claimLossDay as number)
+      ) {
+        throw new TypeError(
+          `insurance policy ${policy.policyId} has an invalid claim clock`,
+        );
+      }
+    }
+    if (policy.adjusterHoldUntilDay !== undefined) {
+      if (
+        !Number.isSafeInteger(policy.adjusterHoldUntilDay) ||
+        policy.adjusterHoldUntilDay < (policy.claimReportedDay ?? 1) ||
+        policy.adjusterHoldUntilDay > 372
+      ) {
+        throw new TypeError(
+          `insurance policy ${policy.policyId} has an invalid adjuster hold`,
+        );
+      }
+    }
+    if (policy.settledYear !== undefined) {
+      if (
+        !Number.isSafeInteger(policy.settledYear) ||
+        policy.settledYear < 0 ||
+        policy.settledYear > state.clock.yearIndex
+      ) {
+        throw new TypeError(
+          `insurance policy ${policy.policyId} has an invalid settled year`,
+        );
+      }
+    }
+    if ((policy.settledCents ?? 0) > 0) {
+      if (
+        policy.settledYear === undefined ||
+        policy.claimNoticeMet !== true ||
+        policy.claimDocumentsComplete !== true ||
+        policy.claimYearIndex !== policy.settledYear
+      ) {
+        throw new TypeError(
+          `insurance policy ${policy.policyId} was paid without a covered claim`,
+        );
+      }
+    }
+  }
+}

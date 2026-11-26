@@ -665,6 +665,13 @@ export type WeedStage = 'small' | 'medium' | 'large';
 export const WEED_STAGE_SMALL_MAX = 0.25;
 /** Shared weed stage medium max constant used across application constraints calculations. */
 export const WEED_STAGE_MEDIUM_MAX = 0.5;
+/**
+ * Smallest standing seedbank that justifies a priced cultivation pass.
+ * Purpose: a clean field cannot be charged 800¢/acre for a no-op weeding run.
+ * Owner: weed agronomy. Sync: the activation gate and the stage ladder both
+ * read the 0..1 seedbank index, so this floor stays below `WEED_STAGE_SMALL_MAX`.
+ */
+export const MIN_WEED_SEEDBANK_FOR_PASS = 0.1;
 
 /** Crops planted in rows where a row hoe can run (provisional). */
 export const ROW_CROP_IDS: ReadonlySet<string> = new Set([
@@ -766,6 +773,116 @@ export function weedToolDecision(input: {
     efficacy: 0.7,
     detail: `${input.tool} is off-label for ${input.stage} weeds but still runs`,
   };
+}
+
+/** Persisted machine fields a weed implement resolution may consult. */
+export interface WeedToolMachineView {
+  readonly machineId: string;
+  readonly equipmentId?: string;
+  readonly attachmentId?: string;
+  readonly configure?: { readonly attachmentId?: string };
+}
+
+/** Order fields a weed implement resolution may consult. */
+export interface WeedToolOrderView {
+  readonly machineId?: string | null;
+  readonly configuredAttachmentId?: string;
+  readonly attachmentEquipmentId?: string;
+}
+
+/** Fleet view needed to resolve the implement behind a weed order. */
+export interface WeedToolStateView {
+  readonly machinery: { readonly machines: readonly WeedToolMachineView[] };
+}
+
+/**
+ * Resolves the mechanical weed tool from persisted bindings. Purpose: the
+ * activation gate and the completion settlement must agree on one implement —
+ * a caller-supplied `tool`/`configuredAttachmentId` string that names no owned
+ * machine cannot upgrade a weeder into a hoe. Owner: engine/application-constraints;
+ * the owned fleet and the stamped attachment are the authority, never the raw
+ * argument. Sync: keep the id spellings (`row_hoe`, `mechanical_weeder`) aligned
+ * with catalog equipment ids; a non-hoe implement resolves to the weeder ladder.
+ */
+export function weedToolForOrder(
+  state: WeedToolStateView,
+  order: WeedToolOrderView,
+): 'weeder' | 'hoe' {
+  const machines = state.machinery.machines;
+  const boundMachine =
+    order.machineId == null
+      ? undefined
+      : machines.find((machine) => machine.machineId === order.machineId);
+  const owned = (id: string | undefined): WeedToolMachineView | undefined =>
+    id === undefined || id.length === 0
+      ? undefined
+      : machines.find(
+          (machine) => machine.machineId === id || machine.equipmentId === id,
+        );
+  const implement =
+    owned(order.attachmentEquipmentId) ??
+    owned(boundMachine?.attachmentId) ??
+    owned(boundMachine?.configure?.attachmentId) ??
+    owned(order.configuredAttachmentId) ??
+    boundMachine;
+  const equipmentId = implement?.equipmentId?.toLowerCase() ?? '';
+  return equipmentId.includes('hoe') && !equipmentId.includes('weeder')
+    ? 'hoe'
+    : 'weeder';
+}
+
+/** Persisted timing inputs that make a mechanical weed pass riskier. */
+export interface WeedPassTiming {
+  readonly cropStage?: string;
+  readonly rowSpacingM?: number;
+  readonly operatorSkill?: number;
+}
+
+/** Bounded timing/skill outcome for one mechanical weed pass. */
+export interface WeedPassOutcome {
+  readonly efficacyFactor: number;
+  readonly injuryPct: number;
+  readonly lateCanopy: boolean;
+  readonly lowSkill: boolean;
+}
+
+const LATE_CANOPY_STAGES: ReadonlySet<string> = new Set([
+  'flowering',
+  'grain_fill',
+  'mature',
+]);
+
+/**
+ * Canopy- and skill-sensitive outcome for a mechanical weed pass. Purpose: a
+ * late hoe pass through a closed canopy or an unskilled operator must cost
+ * efficacy and book stand damage instead of settling as a perfect free pass.
+ * Owner: engine/application-constraints; all inputs are persisted field/crew
+ * state, never caller economics. Sync: keep the efficacy factor and injury
+ * bounded so a single pass cannot zero the seedbank or destroy the stand.
+ */
+export function weedPassTimingOutcome(input: WeedPassTiming): WeedPassOutcome {
+  const lateCanopy =
+    input.cropStage !== undefined && LATE_CANOPY_STAGES.has(input.cropStage);
+  const lowSkill =
+    input.operatorSkill !== undefined &&
+    Number.isFinite(input.operatorSkill) &&
+    input.operatorSkill < 0.5;
+  const tightRows =
+    input.rowSpacingM !== undefined &&
+    Number.isFinite(input.rowSpacingM) &&
+    input.rowSpacingM < 0.3;
+  const efficacyFactor = lateCanopy
+    ? lowSkill
+      ? 0.6
+      : 0.75
+    : lowSkill
+      ? 0.85
+      : 1;
+  const injuryPct = Math.min(
+    0.15,
+    (lateCanopy ? 0.06 : 0) + (lowSkill ? 0.05 : 0) + (tightRows ? 0.04 : 0),
+  );
+  return { efficacyFactor, injuryPct, lateCanopy, lowSkill };
 }
 
 /** Mechanical seedbank multiplier after a pass at the given efficacy. */

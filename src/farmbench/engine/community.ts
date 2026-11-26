@@ -13,14 +13,19 @@ import { eventMagnitude } from './events-breadth.ts';
 import {
   apiarySaleBlocked,
   finishedGoodSaleBlock,
+  lotConsumptionBlock,
   matchingWithdrawalActive,
+  residueTestRequired,
 } from './food-safety.ts';
 import { adjustReputation } from './reputation.ts';
 import type {
+  DonationRecord,
   FarmState,
+  FoodBankIntakeState,
   NeighbourKind,
   NeighbourState,
 } from './state/types.ts';
+import { FOOD_BANK_DAILY_INTAKE_CAP_UNITS } from './state/types.ts';
 import { wildlifeCropDamageComplaint } from './wildlife.ts';
 
 /** Upper bound on auto-filed wildlife crop-damage complaints per night. */
@@ -74,6 +79,32 @@ export const COMMUNITY_MAX_STANDING = 100;
 /** Shared community default standing constant used across community calculations. */
 export const COMMUNITY_DEFAULT_STANDING = 50;
 
+/**
+ * Published neighbour kinds allowed to receive donations.
+ * Purpose: the outlet is a food bank (and the local town), never a farm buyer,
+ * co-op or water body; an explicit allow-list keeps that boundary state-derived.
+ * Owner: engine/community. Sync: values must stay inside `NeighbourKind`.
+ */
+export const DONATION_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
+  'food_bank',
+  'town',
+];
+
+/** Donation-channel class derived from a neighbour's catalog kind. */
+export type DonationCounterpartyClass =
+  | 'food_bank'
+  | 'community'
+  | 'ineligible';
+
+/** Classifies a neighbour for the donation outlet without trusting a caller label. */
+export function counterpartyKindForNeighbour(
+  neighbour: NeighbourState,
+): DonationCounterpartyClass {
+  if (neighbour.kind === 'food_bank') return 'food_bank';
+  if (neighbour.kind === 'town') return 'community';
+  return 'ineligible';
+}
+
 /** Kinds that a complaint can target. */
 export const COMMUNITY_COMPLAINT_KINDS: readonly CommunityComplaintKind[] = [
   'drift',
@@ -126,13 +157,31 @@ function complaintEventId(kind: CommunityComplaintKind): string {
   }
 }
 
-/** Standing debit for one complaint, scaled by its published magnitude band. */
+/** Published complaint-magnitude band shared by caller and night causal signals. */
+export const COMPLAINT_MAGNITUDE_MIN = 0.5;
+export const COMPLAINT_MAGNITUDE_MAX = 1.5;
+
+/** Clamps a caller or night complaint magnitude into the published band. */
+export function clampComplaintMagnitude(magnitude: number): number {
+  if (!Number.isFinite(magnitude)) return 1;
+  return Math.min(
+    COMPLAINT_MAGNITUDE_MAX,
+    Math.max(COMPLAINT_MAGNITUDE_MIN, magnitude),
+  );
+}
+
+/**
+ * Standing debit for one complaint, scaled by its published magnitude band.
+ * Purpose: one bounded debit is the only way a complaint may move standing.
+ * Owner: community engine. Sync: magnitude band must match night causal
+ * signals so caller-filed and night-filed complaints cannot diverge.
+ */
 export function complaintStandingDelta(
   kind: CommunityComplaintKind,
   magnitude = 1,
 ): number {
   const band = eventMagnitude(complaintEventId(kind), 'medium');
-  const scale = Number.isFinite(magnitude) && magnitude > 0 ? magnitude : 1;
+  const scale = clampComplaintMagnitude(magnitude);
   return -Math.max(1, Math.round(12 * band * scale));
 }
 
@@ -187,6 +236,61 @@ export function neighboursForCrop(
   );
 }
 
+/** Returns the persisted food-bank intake seam, or null when none is open. */
+export function foodBankIntakeOf(state: {
+  readonly extendedSystems?: { readonly foodBank?: FoodBankIntakeState };
+}): FoodBankIntakeState | null {
+  return state.extendedSystems?.foodBank ?? null;
+}
+
+// @lat: [[community-welfare#Community and welfare#Community standing#Food-bank donation outlet]]
+/**
+ * Derives a replay-stable transfer id from clock, neighbour and source lot.
+ * Purpose: varying `quantity`/`amount` must not mint a second standing gain for
+ * the same donor/day/source. Owner: engine/community. Sync: never accept a
+ * caller id; `sourceId` is the resolved inventory lot id or `'cash'`.
+ */
+export function deriveDonationTransferId(
+  state: FarmState,
+  neighbourId: string,
+  sourceId: string,
+): string {
+  return `donation-${state.clock.yearIndex}-${state.clock.day}-${neighbourId}-${sourceId}`;
+}
+
+/** Resolves a donation lot by explicit id, falling back to a product match. */
+export function resolveDonationLot(
+  state: FarmState,
+  productId: string,
+  lotId?: string,
+): FarmState['inventory'][number] | undefined {
+  if (lotId !== undefined && lotId.length > 0) {
+    return state.inventory.find((lot) => lot.id === lotId);
+  }
+  return state.inventory.find((lot) => lot.productId === productId);
+}
+
+/**
+ * Opens or resets the daily food-bank intake window.
+ * Purpose: a Night pass restores the published cap so the next crop day gets a
+ * fresh allowance. Owner: engine/community. Sync: cap comes from the published
+ * state constant; a previously persisted neutralizer and receipts are kept.
+ */
+export function resetFoodBankIntake(
+  state: FarmState,
+  clock: SimClock,
+): FoodBankIntakeState {
+  const previous = foodBankIntakeOf(state);
+  return {
+    dailyCapUnits: FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
+    remainingUnits: FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
+    resetYearIndex: clock.yearIndex,
+    resetDay: clock.day,
+    donationStandingPoints: previous?.donationStandingPoints ?? {},
+    donations: previous?.donations ?? [],
+  };
+}
+
 /** Average standing across all neighbours (neutral when none exist). */
 export function averageCommunityStanding(state: {
   readonly neighbours?: readonly NeighbourState[];
@@ -204,16 +308,22 @@ export function averageCommunityStanding(state: {
 export type NeighbourSaleBlockCode =
   | 'HONEY_WITHDRAWAL_ACTIVE'
   | 'WITHDRAWAL_ACTIVE'
-  | 'TRACEABILITY_INCOMPLETE';
+  | 'TRACEABILITY_INCOMPLETE'
+  | 'RESIDUE_HOLD_ACTIVE'
+  | 'UNSOUND_LOT';
 
 /**
- * Authoritative apiary sale gate for neighbour trades. The withdrawal clock
- * comes from food-safety and traceability from the chain audit; neither is a
- * caller-supplied flag. Call this before any cash or inventory moves on a sell.
+ * Authoritative food-safety gate for neighbour trades and food-bank donations.
+ * Purpose: honey and finished goods keep their withdrawal/chain-audit gate,
+ * while any resolved lot also faces state-derived hold, residue, grade and
+ * traceability checks. Owner: engine/community. Sync: pass the actual inventory
+ * lot so a caller cannot swap in a sound label for a held or condemned lot.
  */
 export function neighbourSaleBlock(
   state: FarmState,
   productId: string,
+  lot?: FarmState['inventory'][number],
+  seed?: string,
 ): {
   readonly code: NeighbourSaleBlockCode;
   readonly enablingTool: string;
@@ -236,7 +346,13 @@ export function neighbourSaleBlock(
   // Finished dairy/livestock goods use the same authoritative withdrawal and
   // traceability gate as every other finished-good outlet. Raw animal products
   // stay sellable and are priced by the seeded residue test instead.
-  if (!productId.startsWith('processed_')) return null;
+  if (!productId.startsWith('processed_')) {
+    if (lot === undefined) return null;
+    return lotConsumptionBlock(lot, state.clock, {
+      ...(seed === undefined ? {} : { seed }),
+      requireTraceability: residueTestRequired(productId),
+    });
+  }
   const block = finishedGoodSaleBlock({
     productId,
     withdrawalActive: matchingWithdrawalActive(
@@ -262,8 +378,38 @@ export function neighbourSaleBlock(
 /** Summarises the community for observation tools. */
 export function communityReport(state: {
   readonly neighbours?: readonly NeighbourState[];
+  readonly extendedSystems?: {
+    readonly communityEquipmentLoans?: readonly {
+      readonly id: string;
+      readonly machineId: string;
+      readonly neighbourId: string;
+      readonly direction: 'lend' | 'borrow';
+      readonly condition: number;
+      readonly dueDay: number;
+      readonly yearIndex: number;
+      readonly status: 'on_loan' | 'returned';
+    }[];
+    readonly foodBank?: FoodBankIntakeState;
+  };
 }): {
   readonly averageStanding: number;
+  readonly donations: readonly DonationRecord[];
+  readonly intake: {
+    readonly dailyCapUnits: number;
+    readonly remainingUnits: number;
+    readonly resetYearIndex: number;
+    readonly resetDay: number;
+  } | null;
+  readonly equipmentLoans: readonly {
+    readonly id: string;
+    readonly machineId: string;
+    readonly neighbourId: string;
+    readonly direction: 'lend' | 'borrow';
+    readonly condition: number;
+    readonly dueDay: number;
+    readonly yearIndex: number;
+    readonly status: 'on_loan' | 'returned';
+  }[];
   readonly band: CommunityStandingBand;
   readonly neighbours: readonly {
     readonly id: string;
@@ -278,9 +424,21 @@ export function communityReport(state: {
     readonly waterBody: boolean;
   }[];
 } {
+  const intake = state.extendedSystems?.foodBank;
   return {
     averageStanding: averageCommunityStanding(state),
     band: communityStandingBand(averageCommunityStanding(state)),
+    donations: intake?.donations ?? [],
+    intake:
+      intake === undefined
+        ? null
+        : {
+            dailyCapUnits: intake.dailyCapUnits,
+            remainingUnits: intake.remainingUnits,
+            resetYearIndex: intake.resetYearIndex,
+            resetDay: intake.resetDay,
+          },
+    equipmentLoans: state.extendedSystems?.communityEquipmentLoans ?? [],
     neighbours: (state.neighbours ?? []).map((neighbour) => ({
       id: neighbour.id,
       name: neighbour.name,
@@ -376,6 +534,36 @@ export const NEIGHBOUR_BEARING_DEG: Readonly<
   Record<NeighbourState['bearing'], number>
 > = { north: 0, east: 90, south: 180, west: 270 };
 
+/** Published max distance (km) for a farm neighbour to be spray-adjacent. */
+export const DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM = 1.5;
+
+/**
+ * Whether a neighbour is exposed to spray drift from the farm.
+ * Purpose: makes an adjacent farm growing the sprayed crop a real drift party,
+ * not only beekeepers, water bodies and flagged sensitive crops.
+ * Owner: community engine. Sync: distance and crop match are the only gates;
+ * the drag/deposition geometry is owned by weather/crop-interventions.
+ */
+export function neighbourIsDriftExposed(
+  neighbour: NeighbourState,
+  sprayedCropId?: string,
+): boolean {
+  if (
+    neighbour.kind === 'beekeeper' ||
+    neighbour.kind === 'water_body' ||
+    neighbour.waterBody ||
+    neighbour.sensitiveCrop ||
+    neighbour.kind === 'town'
+  ) {
+    return true;
+  }
+  return (
+    neighbour.kind === 'farm' &&
+    neighbour.distanceKm <= DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM &&
+    (sprayedCropId === undefined || neighbour.cropId === sprayedCropId)
+  );
+}
+
 /** Continuous drift risk over wind speed, direction and neighbour geometry. */
 export function driftComplaintRisk(
   state: { readonly neighbours?: readonly NeighbourState[] },
@@ -383,6 +571,7 @@ export function driftComplaintRisk(
     readonly windMs?: number;
     readonly windDirectionDeg?: number;
   },
+  sprayedCropId?: string,
 ): number {
   const neighbours = state.neighbours ?? [];
   if (neighbours.length === 0) return 0;
@@ -393,6 +582,7 @@ export function driftComplaintRisk(
   const windFactor = Math.max(0, Math.min(1.5, windMs / 5));
   let risk = 0;
   for (const neighbour of neighbours) {
+    if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) continue;
     const sensitivity =
       neighbour.kind === 'water_body' || neighbour.waterBody
         ? 1
@@ -400,8 +590,7 @@ export function driftComplaintRisk(
           ? 0.9
           : neighbour.kind === 'town'
             ? 0.5
-            : 0;
-    if (sensitivity === 0) continue;
+            : 0.7;
     const proximity = 1 / (1 + neighbour.distanceKm * neighbour.distanceKm);
     let alignment = 1;
     if (downwindDeg !== null) {
@@ -694,12 +883,14 @@ export function complaintChain(state: {
     readonly yearIndex?: number;
     readonly code?: string;
     readonly message?: string;
+    readonly neighbourId?: string;
   }[];
 }): readonly {
   readonly id: string;
   readonly code: string;
   readonly kind: CommunityComplaintKind;
   readonly source: 'event' | 'causal' | 'wildlife' | 'security' | 'spray';
+  readonly neighbourId?: string;
   readonly day: number;
   readonly yearIndex: number;
   readonly standingDelta: number;
@@ -742,6 +933,9 @@ export function complaintChain(state: {
         code,
         kind,
         source,
+        ...(notice.neighbourId === undefined
+          ? {}
+          : { neighbourId: notice.neighbourId }),
         day: notice.day ?? 0,
         yearIndex: notice.yearIndex ?? 0,
         standingDelta: complaintStandingDelta(kind),
@@ -759,17 +953,23 @@ export function communityObservationBlock(state: {
     readonly code?: string;
     readonly message?: string;
   }[];
+  readonly extendedSystems?: { readonly foodBank?: FoodBankIntakeState };
 }): {
   readonly averageStanding: number;
   readonly band: CommunityStandingBand;
   readonly complaintChain: ReturnType<typeof complaintChain>;
   readonly neighbourCount: number;
+  readonly donationCount: number;
+  readonly intakeRemainingUnits: number | null;
 } {
+  const intake = state.extendedSystems?.foodBank;
   return {
     averageStanding: averageCommunityStanding(state),
     band: communityStandingBand(averageCommunityStanding(state)),
     complaintChain: complaintChain(state),
     neighbourCount: (state.neighbours ?? []).length,
+    donationCount: intake?.donations.length ?? 0,
+    intakeRemainingUnits: intake?.remainingUnits ?? null,
   };
 }
 
@@ -813,6 +1013,7 @@ function applyWildlifeNightComplaints<
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'CROP_DAMAGE_COMPLAINT',
+          neighbourId: target.id,
           message: `${target.name} filed a crop_damage complaint about ${signal.fieldId} (pressure ${Math.round(signal.pressure * 100)}%)`,
         },
       ],
@@ -844,6 +1045,7 @@ function applySecurityNightComplaints<
     ) {
       continue;
     }
+    const target = complaintTargetForKind(updated, 'trespass');
     updated = signal.investigated
       ? applySecurityAlarmInvestigationEffect(updated, clock)
       : applySecurityAlarmCommunityEffect(updated, signal, clock);
@@ -857,6 +1059,7 @@ function applySecurityNightComplaints<
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'SECURITY_ALARM_COMPLAINT',
+          neighbourId: target?.id,
           message: signal.investigated
             ? `Investigated alarm ${signal.alarmId}; neighbours' confidence restored`
             : `Open alarm ${signal.alarmId} prompted a neighbour trespass complaint`,
@@ -924,6 +1127,7 @@ export function applyCommunityComplaintEvents<
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMMUNITY_COMPLAINT',
+          neighbourId: target.id,
           message: `${target.name} filed a ${kind} complaint (magnitude ${magnitude})`,
         },
       ],
@@ -959,6 +1163,7 @@ export function applyCommunityComplaintEvents<
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: `COMPLAINT_${signal.kind.toUpperCase()}`,
+            neighbourId: target.id,
             message: `${target.name} filed a causal ${signal.kind} complaint (magnitude ${signal.magnitude ?? 1})`,
           },
         ],

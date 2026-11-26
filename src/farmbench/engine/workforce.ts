@@ -16,6 +16,7 @@ import {
   recordCareTask,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
+import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -80,6 +81,43 @@ export const MAX_STANDING_DUTIES = 16;
 export const MAX_DUTY_COMPLETIONS = 64;
 export const MAX_DUTY_INTERVAL_DAYS = 30;
 
+/**
+ * Minimum skill for each care task on the standing-duty and husbandry paths.
+ * Purpose: the published 0.5 specialty floor and lower routine-care bar gate
+ * the operator actually doing livestock work, not just the specialty label.
+ * Owner: engine/workforce.ts. Sync: keys are `CareTask` values; a missing entry
+ * defaults to the 0.3 general-care floor.
+ */
+export const SKILL_REQUIRED_FOR_CARE_TASK: Readonly<
+  Partial<Record<CareTask, number>>
+> = {
+  vaccinate: 0.5,
+  deworm: 0.5,
+  foot_trim: 0.5,
+  shear: 0.5,
+  vet: 0.5,
+};
+
+/** General-care skill floor applied when a task has no published higher bar. */
+export const GENERAL_CARE_MIN_SKILL = 0.3;
+
+/**
+ * Earned production specialty required for health-sensitive care tasks.
+ * Purpose: a stockperson qualification carries a real advantage on invasive
+ * and inspection work instead of being cosmetic on the duty path.
+ * Owner: engine/workforce.ts. Sync: values must stay `WORKER_SPECIALTIES` keys.
+ */
+export const SPECIALTY_FOR_CARE_TASK: Readonly<
+  Partial<Record<CareTask, string>>
+> = {
+  vaccinate: 'stockperson',
+  deworm: 'stockperson',
+  foot_trim: 'stockperson',
+  vet: 'stockperson',
+  inspect: 'stockperson',
+  shear: 'stockperson',
+};
+
 /** One standing duty assignment. */
 export interface StandingDutyRecord {
   readonly id: string;
@@ -108,10 +146,31 @@ export interface StandingDutiesState {
   readonly completions: readonly DutyCompletionRecord[];
 }
 
+/**
+ * One spray standing duty: a hand reserved on a day cadence for crop
+ * protection. Purpose: a spray hand can be rostered without pretending the
+ * care-task ledger performed an application. Owner: engine/workforce; sync:
+ * the interval is in crop-year days and the stamp uses absolute day ordinals.
+ */
+export interface SprayStandingDutyRecord {
+  readonly id: string;
+  readonly fieldId?: string | undefined;
+  readonly assignees: readonly string[];
+  readonly intervalDays: number;
+  readonly lastDoneYearIndex: number;
+  readonly lastDoneDay: number;
+}
+
+/** Optional spray-specific standing-duty seam. */
+export interface SprayStandingDutiesState {
+  readonly duties: readonly SprayStandingDutyRecord[];
+}
+
 /** Augmentation: rosters are optional and canonically omitted. */
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly standingDuties?: StandingDutiesState;
+    readonly sprayStandingDuties?: SprayStandingDutiesState;
   }
 }
 
@@ -127,10 +186,14 @@ export type WorkforceResult =
       readonly state: FarmState;
       readonly code: string;
       readonly data?: {
-        readonly costCents: number;
-        readonly passProbability: number;
-        readonly attempts: number;
-        readonly nextAttemptDay: number;
+        readonly costCents?: number;
+        readonly passProbability?: number;
+        readonly attempts?: number;
+        readonly nextAttemptDay?: number;
+        readonly nextAttemptYearIndex?: number;
+        readonly certification?: string;
+        readonly enablingTool?: string;
+        readonly workerId?: string;
       };
     };
 
@@ -155,6 +218,55 @@ function withStandingDuties(
 /** Finds one worker by id. */
 function workerById(state: FarmState, workerId: string) {
   return state.labour?.workers.find((worker) => worker.id === workerId);
+}
+
+/**
+ * Reason a named hand cannot perform one care task, or undefined when eligible.
+ * Purpose: one authority for skill, specialty and availability so rostering,
+ * manual rounds and the Night rotation cannot disagree about qualifications.
+ * Owner: engine/workforce.ts. Sync: skill and specialty come from the published
+ * care-task maps; availability comes from `workerAvailable`.
+ */
+function careTaskBlocker(
+  state: FarmState,
+  task: CareTask,
+  workerId: string,
+): { readonly code: string; readonly enablingTool: string } | undefined {
+  const worker = workerById(state, workerId);
+  if (worker === undefined) {
+    return { code: 'UNKNOWN_WORKER', enablingTool: 'hire_worker' };
+  }
+  if (
+    worker.skill <
+    (SKILL_REQUIRED_FOR_CARE_TASK[task] ?? GENERAL_CARE_MIN_SKILL)
+  ) {
+    return { code: 'SKILL_TOO_LOW', enablingTool: 'train_worker' };
+  }
+  const needed = SPECIALTY_FOR_CARE_TASK[task];
+  if (needed !== undefined) {
+    const assigned = state.workerSeams?.find(
+      (seam) => seam.workerId === workerId,
+    )?.specialty;
+    if (assigned !== needed) {
+      return { code: 'SPECIALTY_REQUIRED', enablingTool: 'manage_workforce' };
+    }
+  }
+  if (!workerAvailable(worker, CARE_TASK_SPECS[task].hours)) {
+    return { code: 'OPERATOR_EXHAUSTED', enablingTool: 'rest_worker' };
+  }
+  return undefined;
+}
+
+/** Builds a collision-free completion id against the current completion set. */
+function nextDutyCompletionId(
+  clock: SimClock,
+  dutyId: string,
+  completions: readonly { readonly id: string }[],
+): string {
+  return uniqueNoticeId(
+    `DUTYLOG-${clock.yearIndex}-${clock.day}-${dutyId}`,
+    completions,
+  );
 }
 
 /** Posts a balanced cost to one expense account and cash. */
@@ -202,6 +314,17 @@ export function setStandingDuty(
   if (assignees.some((id) => workerById(state, id) === undefined)) {
     return { ok: false, state, code: 'UNKNOWN_WORKER' };
   }
+  for (const id of assignees) {
+    const blocker = careTaskBlocker(state, task, id);
+    if (blocker !== undefined) {
+      return {
+        ok: false,
+        state,
+        code: blocker.code,
+        data: { enablingTool: blocker.enablingTool, workerId: id },
+      };
+    }
+  }
   if (
     herdId !== undefined &&
     !state.livestock.some((herd) => herd.id === herdId)
@@ -242,6 +365,113 @@ export function setStandingDuty(
   };
 }
 
+/**
+ * Books a spray standing duty for qualified hands on a fixed day cadence.
+ * Purpose: reserve crop-protection labour without running the care-task ledger;
+ * activation consults the same stamp so a rostered hand cannot double-book.
+ * Owner: engine/workforce. Sync: specialty and skill come from the published
+ * `WORKER_SPECIALTIES` floor; ids are unique per field.
+ */
+export function setSprayStandingDuty(
+  state: FarmState,
+  assignees: readonly string[],
+  intervalDays: number,
+  clock: SimClock,
+  fieldId?: string,
+): WorkforceResult {
+  if (assignees.length === 0) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (
+    !Number.isFinite(intervalDays) ||
+    intervalDays < 1 ||
+    intervalDays > MAX_DUTY_INTERVAL_DAYS
+  ) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (
+    fieldId !== undefined &&
+    !state.fields.some((field) => field.id === fieldId)
+  ) {
+    return { ok: false, state, code: 'UNKNOWN_ID' };
+  }
+  for (const workerId of assignees) {
+    const worker = workerById(state, workerId);
+    if (worker === undefined) {
+      return { ok: false, state, code: 'UNKNOWN_WORKER' };
+    }
+    if (
+      worker.skill < WORKER_SPECIALTIES.spray_hand.minSkill ||
+      state.workerSeams?.find((seam) => seam.workerId === workerId)
+        ?.specialty !== 'spray_hand'
+    ) {
+      return {
+        ok: false,
+        state,
+        code: 'SPECIALTY_REQUIRED',
+        data: { enablingTool: 'manage_workforce', workerId },
+      };
+    }
+    if (!workerAvailable(worker, CARE_TASK_SPECS.feed.hours)) {
+      return {
+        ok: false,
+        state,
+        code: 'OPERATOR_EXHAUSTED',
+        data: { enablingTool: 'rest_worker', workerId },
+      };
+    }
+  }
+  const current = state.extendedSystems?.sprayStandingDuties;
+  const duties = current === undefined ? [] : [...current.duties];
+  const id = `SPRAY-DUTY-${fieldId ?? 'farm'}`;
+  const record: SprayStandingDutyRecord = {
+    id,
+    ...(fieldId === undefined ? {} : { fieldId }),
+    assignees: [...assignees],
+    intervalDays: Math.floor(intervalDays),
+    lastDoneYearIndex: clock.yearIndex,
+    lastDoneDay: clock.day,
+  };
+  const existing = duties.findIndex((duty) => duty.id === id);
+  if (existing >= 0) duties[existing] = record;
+  else {
+    if (duties.length >= MAX_STANDING_DUTIES) {
+      return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+    }
+    duties.push(record);
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        sprayStandingDuties: { duties },
+      },
+    },
+    data: { id, costCents: 0 },
+  };
+}
+
+/**
+ * True while a hired hand is reserved by a spray standing duty.
+ * Purpose: one predicate for activation and the scheduler so a rostered spray
+ * hand cannot bind a second order in the same duty window.
+ */
+export function workerCommittedToSprayDuty(
+  state: FarmState,
+  workerId: string,
+): boolean {
+  const duties = state.extendedSystems?.sprayStandingDuties?.duties ?? [];
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  return duties.some(
+    (duty) =>
+      duty.assignees.includes(workerId) &&
+      now - (duty.lastDoneYearIndex * 365 + duty.lastDoneDay) <
+        duty.intervalDays,
+  );
+}
+
 /** Completes one duty manually, attributing it to a named worker. */
 export function runDutyRound(
   state: FarmState,
@@ -255,6 +485,15 @@ export function runDutyRound(
   if (duty === undefined) return { ok: false, state, code: 'NOT_FOUND' };
   if (!duty.assignees.includes(workerId))
     return { ok: false, state, code: 'UNKNOWN_WORKER' };
+  const blocker = careTaskBlocker(state, duty.task, workerId);
+  if (blocker !== undefined) {
+    return {
+      ok: false,
+      state,
+      code: blocker.code,
+      data: { enablingTool: blocker.enablingTool, workerId },
+    };
+  }
   const spec = CARE_TASK_SPECS[duty.task];
   if (state.finance.cashCents < spec.costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
@@ -269,7 +508,7 @@ export function runDutyRound(
   if (duty.herdId !== undefined) {
     next = recordCareTask(next, duty.herdId, duty.task, clock);
   }
-  const id = `DUTYLOG-${clock.yearIndex}-${clock.day}-${current?.completions.length ?? 0}`;
+  const id = nextDutyCompletionId(clock, duty.id, current?.completions ?? []);
   const completions = [
     ...(current?.completions ?? []),
     {
@@ -299,14 +538,111 @@ export function runDutyRound(
  * duties never stamp the care ledger, so the existing neglect checks see
  * the gap instead of a silent success.
  */
+/**
+ * Night attendance for spray rosters: the duty window advances and a missed
+ * round docks reliability and morale, but no crop chemistry is applied.
+ */
+export function advanceSprayStandingDuties(
+  state: FarmState,
+  seed: string,
+): FarmState {
+  const roster = state.extendedSystems?.sprayStandingDuties;
+  if (roster === undefined || roster.duties.length === 0) return state;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  let next = state;
+  const duties = roster.duties.map((duty, index) => {
+    const last = duty.lastDoneYearIndex * 365 + duty.lastDoneDay;
+    if (now - last < duty.intervalDays) return duty;
+    const workerId = duty.assignees[index % duty.assignees.length];
+    if (workerId === undefined) return duty;
+    const status = rollTaskAttendance({
+      seed,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      workerId,
+      taskSeq: index + 1,
+      noShowProb: noShowProbFor(next, workerId),
+    });
+    if (status === 'no_show' || status === 'late') {
+      const seam = next.workerSeams?.find(
+        (entry) => entry.workerId === workerId,
+      );
+      next = upsertWorkerSeam(next, {
+        workerId,
+        ...(seam ?? {}),
+        incidentCount: (seam?.incidentCount ?? 0) + 1,
+        reliabilityScore: Math.max(
+          0,
+          Math.round(
+            ((seam?.reliabilityScore ?? 0.85) -
+              (status === 'no_show' ? 0.05 : 0.02)) *
+              1000,
+          ) / 1000,
+        ),
+      });
+      next = {
+        ...next,
+        labour: {
+          workers: (next.labour?.workers ?? []).map((worker) =>
+            worker.id === workerId
+              ? {
+                  ...worker,
+                  morale: Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      Math.round(
+                        (worker.morale ?? 75) - (status === 'no_show' ? 5 : 2),
+                      ),
+                    ),
+                  ),
+                }
+              : worker,
+          ),
+          wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-SPRAY-DUTY-${status.toUpperCase()}-${state.clock.yearIndex}-${state.clock.day}-${workerId}`,
+              next.notices,
+            ),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: status === 'no_show' ? 'DUTY_NO_SHOW' : 'DUTY_LATE',
+            message: `spray duty ${status} for ${workerId}; reliability and morale reduced`,
+          },
+        ],
+      };
+    }
+    return {
+      ...duty,
+      lastDoneYearIndex: state.clock.yearIndex,
+      lastDoneDay: state.clock.day,
+    };
+  });
+  return {
+    ...next,
+    extendedSystems: {
+      ...next.extendedSystems,
+      sprayStandingDuties: { duties },
+    },
+  };
+}
+
 export function advanceStandingDuties(
   state: FarmState,
   seed: string,
 ): FarmState {
-  const current = standingDutiesFor(state);
-  if (current === undefined || current.duties.length === 0) return state;
+  const withSprayDuties = advanceSprayStandingDuties(state, seed);
+  const current = standingDutiesFor(withSprayDuties);
+  if (current === undefined || current.duties.length === 0) {
+    return withSprayDuties;
+  }
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  let next = state;
+  let next = withSprayDuties;
   const duties = [...current.duties];
   let completions = [...current.completions];
   for (let index = 0; index < duties.length; index += 1) {
@@ -314,10 +650,52 @@ export function advanceStandingDuties(
     if (duty === undefined) continue;
     const last = duty.lastDoneYearIndex * 365 + duty.lastDoneDay;
     if (now - last < duty.intervalDays) continue;
+    // Rotate on this duty's own completion history, not the global list: an
+    // unrelated duty's round must not shift who is due on this roster.
+    const dutyCompletionCount = completions.filter(
+      (completion) => completion.dutyId === duty.id,
+    ).length;
     const workerId =
-      duty.assignees[completions.length % duty.assignees.length] ??
+      duty.assignees[dutyCompletionCount % duty.assignees.length] ??
       duty.assignees[0];
     if (workerId === undefined) continue;
+    const blocker = careTaskBlocker(next, duty.task, workerId);
+    if (blocker !== undefined) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-DUTY-UNAVAILABLE-${state.clock.yearIndex}-${state.clock.day}-${workerId}-${duty.id}`,
+              next.notices,
+            ),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: 'DUTY_UNAVAILABLE',
+            message: `${duty.task} duty skipped for ${workerId}: ${blocker.code} (${blocker.enablingTool})`,
+          },
+        ],
+      };
+      completions = [
+        ...completions,
+        {
+          id: nextDutyCompletionId(state.clock, duty.id, completions),
+          dutyId: duty.id,
+          workerId,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          status: 'no_show' as const,
+        },
+      ].slice(-MAX_DUTY_COMPLETIONS);
+      duties[index] = {
+        ...duty,
+        lastDoneYearIndex: state.clock.yearIndex,
+        lastDoneDay: state.clock.day,
+      };
+      continue;
+    }
     const status = rollTaskAttendance({
       seed,
       yearIndex: state.clock.yearIndex,
@@ -400,7 +778,7 @@ export function advanceStandingDuties(
     completions = [
       ...completions,
       {
-        id: `DUTYLOG-${state.clock.yearIndex}-${state.clock.day}-${duty.id}`,
+        id: nextDutyCompletionId(state.clock, duty.id, completions),
         dutyId: duty.id,
         workerId,
         yearIndex: state.clock.yearIndex,
@@ -417,12 +795,13 @@ export function advanceStandingDuties(
   return withStandingDuties(next, { duties, completions });
 }
 
-/** Standing duties overdue by their interval. */
+/** Standing duties overdue by their interval, with the next enabling tool. */
 export function standingDutyAlerts(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
 }[] {
   const current = standingDutiesFor(state);
   if (current === undefined) return [];
@@ -438,6 +817,7 @@ export function standingDutyAlerts(state: FarmState): readonly {
       kind: 'event' as const,
       message: `Standing ${duty.task} duty overdue`,
       severity: 'medium' as const,
+      enablingTool: 'manage_workforce',
     }));
 }
 
@@ -487,6 +867,52 @@ export function crewHoursAfterReserve(
   return Math.max(0, crewHours - reserveHoursForState(state));
 }
 
+/**
+ * Daily crew hours committed to rostered standing duties.
+ * Purpose: a roster is a real capacity claim, so capacity readouts must show
+ * the hours it will consume before the agent books more work. Owner:
+ * engine/workforce.ts. Sync: derived from `CARE_TASK_SPECS[task].hours`,
+ * assignee count and interval; an empty roster reserves nothing.
+ */
+export function dutyHoursReservedForState(state: FarmState): number {
+  const duties = state.extendedSystems?.standingDuties?.duties ?? [];
+  const total = duties.reduce((sum, duty) => {
+    const hours = CARE_TASK_SPECS[duty.task]?.hours ?? 0;
+    const interval = Math.max(1, duty.intervalDays);
+    return sum + (hours * duty.assignees.length) / interval;
+  }, 0);
+  return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
+}
+
+/** Hours one worker actually completed on standing duties on a given day. */
+export function dutyHoursForWorkerOnDay(
+  state: FarmState,
+  workerId: string,
+  yearIndex: number,
+  day: number,
+): number {
+  const roster = state.extendedSystems?.standingDuties;
+  if (roster === undefined) return 0;
+  const total = roster.completions
+    .filter(
+      (entry) =>
+        entry.workerId === workerId &&
+        entry.yearIndex === yearIndex &&
+        entry.day === day &&
+        entry.status !== 'no_show',
+    )
+    .reduce((sum, entry) => {
+      const duty = roster.duties.find(
+        (candidate) => candidate.id === entry.dutyId,
+      );
+      return (
+        sum +
+        (duty === undefined ? 0 : (CARE_TASK_SPECS[duty.task]?.hours ?? 0))
+      );
+    }, 0);
+  return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
+}
+
 /** True when a delegated job's cash cost fits the manager's authority. */
 export function withinSpendAuthority(
   state: FarmState,
@@ -509,6 +935,8 @@ export function setWorkerSpecialty(
 ): WorkforceResult {
   const worker = workerById(state, workerId);
   if (worker === undefined) return { ok: false, state, code: 'UNKNOWN_WORKER' };
+  if (!worker.employed)
+    return { ok: false, state, code: 'WORKER_NOT_EMPLOYED' };
   if (!isWorkerSpecialtyId(specialty))
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   if (worker.skill < WORKER_SPECIALTIES[specialty].minSkill) {
@@ -541,11 +969,35 @@ export function attemptCertification(
   if (worker.certifications?.includes(certification as 'sprayer_applicator')) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   }
-  const attempts =
-    state.workerSeams?.find((seam) => seam.workerId === workerId)
-      ?.certAttempts ?? 0;
+  const seamBefore = state.workerSeams?.find(
+    (seam) => seam.workerId === workerId,
+  );
+  const attempts = seamBefore?.certAttempts ?? 0;
   if (attempts >= MAX_CERT_ATTEMPTS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  // The published retry cooldown is a real gate: a failed exam stamps the
+  // next legal day on the worker seam, so an early retry is refused before any
+  // fee is charged. Absolute-day ordinals keep the rule across year boundaries.
+  if (seamBefore?.nextAttemptDay !== undefined) {
+    const nextYearIndex =
+      seamBefore.nextAttemptYearIndex ?? state.clock.yearIndex;
+    const nextOrdinal = nextYearIndex * 365 + seamBefore.nextAttemptDay;
+    const nowOrdinal = clock.yearIndex * 365 + clock.day;
+    if (nowOrdinal < nextOrdinal) {
+      return {
+        ok: false,
+        state,
+        code: 'CERT_RETRY_COOLDOWN',
+        data: {
+          workerId,
+          certification,
+          attempts,
+          nextAttemptDay: seamBefore.nextAttemptDay,
+          nextAttemptYearIndex: nextYearIndex,
+        },
+      };
+    }
   }
   if (state.finance.cashCents < CERT_EXAM_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
@@ -593,15 +1045,25 @@ export function attemptCertification(
     attempts,
   );
   if (!passed) {
+    const nextAttemptDay = clock.day + CERT_RETRY_COOLDOWN_DAYS;
+    const nextAttemptYearIndex = clock.yearIndex;
+    const cooldownState = upsertWorkerSeam(counted, {
+      workerId,
+      ...(seam ?? {}),
+      certAttempts: attempts + 1,
+      nextAttemptDay,
+      nextAttemptYearIndex,
+    });
     return {
       ok: false,
-      state: counted,
+      state: cooldownState,
       code: 'CERT_EXAM_FAILED',
       data: {
         costCents: CERT_EXAM_COST_CENTS,
         passProbability,
         attempts: attempts + 1,
-        nextAttemptDay: clock.day + CERT_RETRY_COOLDOWN_DAYS,
+        nextAttemptDay,
+        nextAttemptYearIndex,
       },
     };
   }
@@ -638,15 +1100,17 @@ export function attemptCertification(
   };
 }
 
-/** Worker ids published for certification exams. */
+/** Paid, seeded exam credentials a hired hand can earn. */
 export const CERT_EXAM_IDS = [
   'sprayer_applicator',
   'wps_handler',
   'cdl',
   'equipment_training',
+  'livestock_safety',
+  'vet_assistant',
 ] as const;
 
-/** Skill/performance multiplier applied to skill-sensitive care settlement. */
+/** Skill/performance/fatigue multiplier applied to skill-sensitive settlement. */
 export function workerSkillFactor(
   state: FarmState,
   workerId: string | null,
@@ -657,5 +1121,13 @@ export function workerSkillFactor(
   const seam = state.workerSeams?.find((item) => item.workerId === workerId);
   const performance = seam?.performanceScore ?? 0.85;
   const skillBonus = Math.min(0.1, Math.max(0, worker.skill - 0.5) * 0.1);
-  return Math.round((0.9 + performance * 0.1 + skillBonus) * 1000) / 1000;
+  // A tired hand grades the same standing crop worse than a rested one. The
+  // debit starts at the published exhaustion-warning band and is capped so a
+  // fully fatigued operator still settles a positive lot value.
+  const fatigueDebit = Math.min(0.2, Math.max(0, worker.fatigue - 50) / 200);
+  return (
+    Math.round(
+      (0.9 + performance * 0.1 + skillBonus) * (1 - fatigueDebit) * 1000,
+    ) / 1000
+  );
 }

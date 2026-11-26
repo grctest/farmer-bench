@@ -2,6 +2,7 @@
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { advisorAdvice } from '../../engine/advisories.ts';
+import { dealerEquipmentRecommendation } from '../../engine/equipment-advice.ts';
 import {
   adjustedRiskRate,
   adviceObservation,
@@ -14,9 +15,15 @@ import {
   weatherSensorMultiplier,
 } from '../../engine/info-sensors.ts';
 import {
+  type AdviceRead,
+  activeAdviceReads,
   addInfoDays,
+  adviceReadId,
+  type InfoDate,
   type InfoEconomyExtension,
+  infoNotExpired,
   offsetInfoDays,
+  recordAdviceRead,
 } from '../../engine/info-state.ts';
 import {
   adviceSubscriptionMultiplier,
@@ -25,11 +32,31 @@ import {
 } from '../../engine/info-subscriptions.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  ADVICE_TOPICS,
+  adviceOwnerHoursToday,
+  adviceRequestKey,
+  adviceSaleDecision,
+  adviceTopicTruth,
+  chargeAdviceHours,
+  isAdviceTopic,
+  MAX_PENDING_ADVICE,
+  makePendingAdviceRequest,
+  resetAdviceVisitsForYear,
+} from '../../engine/market-advice.ts';
+import {
   createMarketState,
   marketCrop,
   marketPrice,
 } from '../../engine/markets.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  dailyWeather,
+  forecastWeatherWithConfidence,
+  frostHarvestGate,
+  tightenForecastInterval,
+  type WeatherForecast,
+} from '../../engine/weather.ts';
+import { workWindowGate } from '../../engine/work-windows.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -40,6 +67,136 @@ import {
 /** Published number of days an advice read stays current after purchase. */
 export const ADVICE_FRESHNESS_DAYS = 3;
 
+/** Weather topics grounded in engine weather truth, never in a cash scalar. */
+const WEATHER_ADVICE_TOPICS = [
+  'weather',
+  'heat',
+  'cold',
+  'storm',
+  'frost',
+] as const;
+type WeatherAdviceTopic = (typeof WEATHER_ADVICE_TOPICS)[number];
+
+/** True when the topic is a weather-service topic with an engine truth source. */
+function isWeatherAdviceTopic(value: string): value is WeatherAdviceTopic {
+  return (WEATHER_ADVICE_TOPICS as readonly string[]).includes(value);
+}
+
+/** Published heat trigger for the paid heat read, in Celsius. */
+const ADVICE_HEAT_TRIGGER_C = 32;
+
+/** Engine-derived weather truth plus topic-specific published fields. */
+interface WeatherAdviceGround {
+  readonly truth: number;
+  readonly forecast?: WeatherForecast;
+  readonly topicData: Record<string, unknown>;
+}
+
+/**
+ * Derives weather-topic truth from seeded weather and cached work windows.
+ * Purpose: the paid weather source reports a real forecast/index/alert rather
+ * than a masked cash balance. Owner: this tool; sync: forecast fields mirror
+ * `get_weather_forecast` so a subscriber's band is comparable to the free read.
+ */
+function weatherAdviceGround(
+  state: FarmState,
+  seed: string,
+  topic: WeatherAdviceTopic,
+): WeatherAdviceGround {
+  const day = state.clock.day;
+  if (topic === 'storm') {
+    const gate = workWindowGate(state, 'outdoor');
+    const storm = gate.code === 'LIGHTNING_WINDOW';
+    return {
+      truth: storm ? 1 : 0,
+      topicData: {
+        storm,
+        workWindowCode: gate.code,
+        enablingTool: gate.enablingTool,
+      },
+    };
+  }
+  if (topic === 'heat') {
+    const hot = dailyWeather(seed, day).tMaxC;
+    return {
+      truth: hot,
+      topicData: { heatIndex: hot, heatRisk: hot >= ADVICE_HEAT_TRIGGER_C },
+    };
+  }
+  const targetDay = Math.min(365, day + 1);
+  const forecast = forecastWeatherWithConfidence(
+    seed,
+    targetDay,
+    targetDay - day,
+    day,
+  );
+  const minTempC = forecast.point.tMinC;
+  if (topic === 'frost') {
+    const cropId =
+      state.fields.find((field) => field.cropStand !== undefined)?.cropStand
+        ?.cropId ?? '';
+    const gate = frostHarvestGate({ cropId, forecastMinC: minTempC });
+    return {
+      truth: minTempC,
+      forecast,
+      topicData: {
+        frostGate: gate.gated,
+        frostRequiresOverride: gate.requiresOverride,
+        frostQualityRisk: gate.qualityRisk,
+        cropId,
+      },
+    };
+  }
+  return { truth: minTempC, forecast, topicData: {} };
+}
+
+/** Tightens a published forecast by the paid fidelity chain. */
+function publishedForecast(
+  forecast: WeatherForecast,
+  fidelity: number,
+): WeatherForecast {
+  if (fidelity >= 1) return forecast;
+  const tighten = (interval: Parameters<typeof tightenForecastInterval>[0]) =>
+    tightenForecastInterval(interval, fidelity);
+  const tightenBounded = (
+    interval: Parameters<typeof tightenForecastInterval>[0],
+  ) => tightenForecastInterval(interval, fidelity, 0);
+  return {
+    ...forecast,
+    confidence: {
+      tMinC: tighten(forecast.confidence.tMinC),
+      tMaxC: tighten(forecast.confidence.tMaxC),
+      precipMm: tightenBounded(forecast.confidence.precipMm),
+      et0Mm: tightenBounded(forecast.confidence.et0Mm),
+      solarMj: tightenBounded(forecast.confidence.solarMj),
+      windMs: tightenBounded(forecast.confidence.windMs),
+      relativeHumidityPct: tightenBounded(
+        forecast.confidence.relativeHumidityPct,
+      ),
+    },
+  };
+}
+
+/** Returns a retained advice read that is past its published expiry. */
+function staleRead(
+  info: InfoEconomyExtension,
+  readId: string,
+  current: InfoDate,
+): AdviceRead | undefined {
+  if (readId.length === 0) return undefined;
+  const read = info.adviceReads?.find((entry) => entry.id === readId);
+  if (read === undefined) return undefined;
+  return infoNotExpired(
+    {
+      expiresYearIndex: read.expiresAt.yearIndex,
+      expiresDay: read.expiresAt.day,
+    },
+    current,
+  )
+    ? undefined
+    : read;
+}
+
 /** Shared info advice tool entries constant used across info advice calculations. */
 export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -49,11 +206,16 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_advice',
       phase: '*',
+      // A paid read charges cash and owner time despite its `get_` name.
+      readOnly: false,
       description:
-        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, arrive with the published lag, and carry a noisy observation whose precision improves with matching sensors and subscriptions.',
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
+        const topic = stringArgAny(input, 'topic') || 'price';
+        const signalRef = stringArgAny(input, 'signalRef');
+        const readRef = stringArgAny(input, 'adviceReadId', 'read_id');
         const info = (state.extendedSystems?.infoNetwork ?? {
           rumours: 0,
         }) as NonNullable<
@@ -64,6 +226,63 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
         };
+        const expired = staleRead(info, readRef, current);
+        if (expired !== undefined) {
+          return {
+            state,
+            code: 'STALE_ADVICE',
+            data: {
+              adviceReadId: expired.id,
+              expiresAt: expired.expiresAt,
+              enablingTool: 'get_advice',
+            },
+          };
+        }
+        if (signalRef.length > 0) {
+          const resolution = adviceSaleDecision(state, signalRef, current);
+          if (!resolution.ok) {
+            return {
+              state,
+              code: resolution.code,
+              data: { signalRef, reason: resolution.reason },
+            };
+          }
+          const signal = resolution.signal;
+          return {
+            state,
+            code: 'OK',
+            data: {
+              sourceId: signal.sourceId,
+              topic: signal.topic,
+              signalRef: signal.signalRef,
+              value: signal.observation.value,
+              errorBand: signal.observation.errorBand,
+              observedAt: signal.observedAt,
+              expiresAt: {
+                yearIndex: signal.expiresYearIndex,
+                day: signal.expiresDay,
+              },
+              standingBand: signal.standingBand,
+            },
+          };
+        }
+        const marketTopic = isAdviceTopic(topic);
+        const equipmentTopic = topic === 'equipment';
+        if (!marketTopic && !isWeatherAdviceTopic(topic) && !equipmentTopic) {
+          return {
+            state,
+            code: 'INVALID_TOPIC',
+            data: {
+              sourceId,
+              topic,
+              supported: [
+                ...ADVICE_TOPICS,
+                ...WEATHER_ADVICE_TOPICS,
+                'equipment',
+              ],
+            },
+          };
+        }
         const sources = PUBLISHED_ADVICE_SOURCES.map((source) => ({
           id: source.id,
           kind: source.kind,
@@ -97,6 +316,8 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
               freshnessDays: ADVICE_FRESHNESS_DAYS,
               sources,
+              adviceReads: activeAdviceReads(info.adviceReads, current),
+              enablingTool: 'get_advice',
             },
           };
         }
@@ -116,6 +337,16 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           info.subscriptionRecords,
           current,
         );
+        const requestKey = marketTopic
+          ? adviceRequestKey(source.id, topic, current)
+          : `advice:${source.id}:${topic}:${current.yearIndex}:${current.day}`;
+        if ((info.adviceRequestKeys ?? []).includes(requestKey)) {
+          return {
+            state,
+            code: 'DUPLICATE_ADVICE_REQUEST',
+            data: { sourceId: source.id, topic, requestKey },
+          };
+        }
         if (state.finance.cashCents < visitCostCents) {
           return {
             state,
@@ -126,8 +357,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const workedHoursToday =
-          state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+        const workedHoursToday = adviceOwnerHoursToday(state);
         if (workedHoursToday + source.ownerHours > 16) {
           return {
             state,
@@ -139,36 +369,48 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const topic = stringArgAny(input, 'topic') || 'price';
-        const market = state.market ?? createMarketState();
-        const truth =
-          topic === 'price'
-            ? marketPrice(market, marketCrop('corn'))
-            : topic === 'yield'
-              ? state.fields.reduce(
-                  (total, field) =>
-                    total +
-                    (field.cropStand?.cumulativeQuality ?? 0) * field.acres,
-                  0,
-                )
-              : state.finance.cashCents / 100;
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const weather = isWeatherAdviceTopic(topic)
+          ? weatherAdviceGround(state, seed, topic)
+          : null;
+        const market = state.market ?? createMarketState();
+        const catalogMachines = context?.catalog?.equipment.machines ?? [];
+        const grounded = isAdviceTopic(topic)
+          ? adviceTopicTruth(state, topic)
+          : null;
+        const truth =
+          weather !== null
+            ? weather.truth
+            : topic === 'price'
+              ? marketPrice(market, marketCrop('corn'))
+              : topic === 'yield'
+                ? state.fields.reduce(
+                    (total, field) =>
+                      total +
+                      (field.cropStand?.cumulativeQuality ?? 0) * field.acres,
+                    0,
+                  )
+                : equipmentTopic
+                  ? (catalogMachines[0]?.purchase_price_cents ?? 0) / 100
+                  : (grounded?.truth ?? 0);
         const lagDays = advisedLagDays(
           source.lagDays,
           info.subscriptionRecords,
           current,
+          source.id,
         );
         const sensorMultiplier =
-          topic === 'price'
-            ? marketSensorMultiplier(info.sensors, current)
-            : topic === 'weather'
-              ? weatherSensorMultiplier(info.sensors, current)
+          weather !== null
+            ? weatherSensorMultiplier(info.sensors, current)
+            : topic === 'price'
+              ? marketSensorMultiplier(info.sensors, current)
               : 1;
         const subscriptionMultiplier = adviceSubscriptionMultiplier(
           info.subscriptionRecords,
           source.kind,
           current,
+          source.id,
         );
         // Every published fidelity signal reaches the actual read: sensor and
         // subscription hardware, the source's published accuracy/bias/conflict
@@ -183,6 +425,15 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               adjustedRiskRate(1, info.knowledgeFlags ?? []),
           ),
         );
+        const recommendation = equipmentTopic
+          ? dealerEquipmentRecommendation({
+              sourceId: source.id,
+              bias: source.bias,
+              accuracy: source.accuracy,
+              fidelity: fidelityMultiplier,
+              machines: catalogMachines,
+            })
+          : null;
         const stalenessMultiplier = 1 + lagDays * 0.15;
         const noise =
           (uniform(
@@ -201,7 +452,32 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             1) *
           fidelityMultiplier *
           stalenessMultiplier;
-        const observation = adviceObservation(source.id, truth, noise);
+        const observation = adviceObservation(
+          source.id,
+          truth,
+          noise,
+          fidelityMultiplier,
+        );
+        const forecast = weather?.forecast;
+        const published =
+          forecast === undefined
+            ? null
+            : publishedForecast(forecast, fidelityMultiplier);
+        const observedAt = offsetInfoDays(current, -lagDays);
+        const expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS);
+        const read: AdviceRead = {
+          id: adviceReadId({ seed, current, sourceId: source.id, topic }),
+          sourceId: source.id,
+          topic,
+          value: observation.value,
+          errorBand: observation.errorBand,
+          observedAt,
+          expiresAt,
+          ...(weather === null || weather.forecast === undefined
+            ? {}
+            : { minTempC: weather.forecast.point.tMinC }),
+          ...(recommendation === null ? {} : { recommendation }),
+        };
         const ledger =
           visitCostCents <= 0
             ? state.ledger
@@ -222,31 +498,54 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 ],
               );
-        const wellbeing = state.extendedSystems?.wellbeing;
-        return {
-          state: {
+        const pending = marketTopic
+          ? makePendingAdviceRequest({
+              state,
+              sourceId: source.id,
+              topic,
+              noise,
+              fidelity: fidelityMultiplier,
+              costCents: visitCostCents,
+              lagDays,
+              current,
+            })
+          : null;
+        const visitCounter = resetAdviceVisitsForYear(info, current.yearIndex);
+        const charged = chargeAdviceHours(
+          {
             ...state,
             ledger,
             finance: {
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
+          },
+          source.ownerHours,
+        );
+        return {
+          state: {
+            ...charged,
             extendedSystems: {
-              ...state.extendedSystems,
-              ...(wellbeing === undefined
-                ? {}
-                : {
-                    wellbeing: {
-                      ...wellbeing,
-                      workedHoursToday:
-                        (wellbeing.workedHoursToday ?? 0) + source.ownerHours,
-                    },
-                  }),
+              ...charged.extendedSystems,
               infoNetwork: {
                 ...info,
                 rumours: info.rumours,
                 knowledgeFlags: info.knowledgeFlags ?? [],
-                adviceVisits: (info.adviceVisits ?? 0) + 1,
+                adviceVisits: visitCounter.adviceVisits + 1,
+                lastAdviceYearIndex: visitCounter.lastAdviceYearIndex,
+                adviceOwnerHoursToday:
+                  adviceOwnerHoursToday(state) + source.ownerHours,
+                adviceRequestKeys: [
+                  ...(info.adviceRequestKeys ?? []),
+                  ...(pending === null ? [] : [requestKey]),
+                ].slice(-MAX_PENDING_ADVICE),
+                pendingAdviceRequests: [
+                  ...(info.pendingAdviceRequests ?? []),
+                  ...(pending === null ? [] : [pending]),
+                ].slice(-MAX_PENDING_ADVICE),
+                adviceReads: recordAdviceRead(info.adviceReads, read),
+                lastForecastYearIndex: current.yearIndex,
+                lastForecastDay: current.day,
               },
             },
           },
@@ -257,16 +556,36 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             topic,
             costCents: visitCostCents,
             publishedCostCents: source.costCents,
+            subscriptionWaiver: visitCostCents === 0,
             ownerHours: source.ownerHours,
             lagDays,
             publishedLagDays: source.lagDays,
-            observedAt: offsetInfoDays(current, -lagDays),
-            expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
+            observedAt,
+            ...(pending === null
+              ? {}
+              : {
+                  dueAt: pending.dueAt,
+                  signalRef: pending.signalRef,
+                  provisional: true,
+                }),
+            adviceReadId: read.id,
+            expiresAt,
             freshnessDays: ADVICE_FRESHNESS_DAYS,
             accuracy: source.accuracy,
             bias: source.bias,
             conflictOfInterest: source.sellsRecommendation,
+            ...(recommendation === null
+              ? {}
+              : { recommendation, enablingTool: 'buy_machine' }),
             observationFidelity: Math.round(fidelityMultiplier * 1000) / 1000,
+            ...(grounded?.subjectId === undefined
+              ? {}
+              : { subjectId: grounded.subjectId }),
+            ...(grounded?.standingBand === undefined
+              ? {}
+              : { standingBand: grounded.standingBand }),
+            ...(weather === null ? {} : weather.topicData),
+            ...(published === null ? {} : { forecast: published }),
             observation,
           },
         };

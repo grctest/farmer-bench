@@ -16,8 +16,12 @@ import {
 } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { WORKING_DOG_CAP } from './livestock-constants.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
-import { guardianWalkReduction } from './species-husbandry.ts';
+import {
+  guardianWalkReduction,
+  withoutGuardianWalkStamp,
+} from './species-husbandry.ts';
 import type {
   FarmState,
   HerdPredationState,
@@ -63,7 +67,15 @@ export const PREDATOR_PROFILES = {
 /** One predator id. */
 export type PredatorId = keyof typeof PREDATOR_PROFILES;
 
-/** Published controls with cost, efficacy and legal constraints. */
+/**
+ * Published controls with cost, efficacy and legal constraints.
+ * Purpose: the priced, installable non-animal protection menu read by the
+ * risk product and the predation tool. A guardian dog is NOT on this menu: it
+ * is a one-time capital animal bought via `buy_livestock` (catalog price) and
+ * linked through `assign_guardian`, so there is no second installation charge
+ * and no paid no-op control. Owner: predation domain; Sync: ids here are the
+ * valid `controlId` values; efficacy feeds `controlEfficacy`.
+ */
 export const PREDATOR_CONTROLS = {
   electric_fence: {
     label: 'Electric fence',
@@ -75,12 +87,6 @@ export const PREDATOR_CONTROLS = {
     label: 'Night penning',
     costCents: 8_000,
     efficacy: 0.45,
-    needsPermit: false,
-  },
-  guardian_dog: {
-    label: 'Guardian animal',
-    costCents: 60_000,
-    efficacy: 0.55,
     needsPermit: false,
   },
   lighting: {
@@ -103,6 +109,12 @@ export type PredatorControlId = keyof typeof PREDATOR_CONTROLS;
 /** Bounds on retained records. */
 export const MAX_PREDATION_EVENTS = 24;
 export const MAX_PREDATOR_CONTROLS = 8;
+/**
+ * Maximum guardian dog herds one protected herd may reference. Purpose: keeps
+ * the cross-herd reduction bounded and aligned with the catalog working-dog
+ * cap. Owner: predation domain; Sync: single-sourced from `WORKING_DOG_CAP`.
+ */
+export const MAX_GUARDIAN_HERDS = WORKING_DOG_CAP;
 
 /** Baseline nightly pest pressure before controls. */
 export const BASE_PEST_COUNT = 4;
@@ -245,6 +257,89 @@ export function registerPredation(
   };
 }
 
+/**
+ * Combines the live, worked guardian dogs referenced by a protected herd.
+ * Purpose: the cross-herd seam the Night risk product consumes, so a dog's
+ * deterrence lands on the guarded enterprise instead of its own herd.
+ * Owner: predation domain; Sync: only guardian_dog herds with head, health and
+ * a fresh walk contribute; the combined reduction stays in [0, 0.55..] via
+ * the same noise-style product used for controls.
+ */
+export function assignedGuardianReduction(
+  state: FarmState,
+  herd: HerdState,
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  const ids = herd.predation?.guardianHerdIds ?? [];
+  let reduction = 0;
+  let used = 0;
+  for (const id of ids) {
+    if (used >= MAX_GUARDIAN_HERDS) break;
+    const dog = state.livestock.find((item) => item.id === id);
+    if (dog === undefined) continue;
+    if (dog.speciesId !== 'guardian_dog' && dog.speciesId !== 'dog') continue;
+    const contribution = Math.max(
+      0,
+      Math.min(1, guardianWalkReduction(dog, clock)),
+    );
+    if (contribution <= 0) continue;
+    reduction = 1 - (1 - reduction) * (1 - contribution);
+    used += 1;
+  }
+  return Math.round(reduction * 1000) / 1000;
+}
+
+/**
+ * Links a live, worked guardian dog to a protected herd.
+ * Purpose: the only writer of `guardianHerdIds`, validating the dog is really
+ * a guardian animal that is still alive, fit and freshly walked before its
+ * deterrence can change another herd's risk. Owner: predation domain; Sync:
+ * references are bounded by `MAX_GUARDIAN_HERDS` and de-duplicated; a stale or
+ * dead dog is rejected without any state or ledger mutation.
+ */
+export function assignGuardian(
+  state: FarmState,
+  herdId: string,
+  guardianHerdId: string,
+  clock: SimClock,
+): PredationResult {
+  const herd = state.livestock.find((item) => item.id === herdId);
+  const dog = state.livestock.find((item) => item.id === guardianHerdId);
+  if (herd === undefined || dog === undefined) {
+    return { ok: false, state, code: 'UNKNOWN_HERD' };
+  }
+  if (herd.predation === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  if (dog.speciesId !== 'guardian_dog' && dog.speciesId !== 'dog') {
+    return { ok: false, state, code: 'NOT_A_GUARDIAN_DOG' };
+  }
+  if (dog.head <= 0) {
+    return { ok: false, state, code: 'GUARDIAN_NOT_LIVE' };
+  }
+  if ((dog.healthPct ?? 100) < 70) {
+    return { ok: false, state, code: 'GUARDIAN_UNHEALTHY' };
+  }
+  if (guardianWalkReduction(dog, clock) <= 0) {
+    return { ok: false, state, code: 'GUARDIAN_WALK_STALE' };
+  }
+  const current = herd.predation.guardianHerdIds ?? [];
+  if (current.includes(guardianHerdId)) {
+    return { ok: true, state, data: { id: guardianHerdId, costCents: 0 } };
+  }
+  if (current.length >= MAX_GUARDIAN_HERDS) {
+    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  return {
+    ok: true,
+    state: withPredation(state, herdId, {
+      ...herd.predation,
+      guardianHerdIds: [...current, guardianHerdId],
+    }),
+    data: { id: guardianHerdId, costCents: 0 },
+  };
+}
+
 /** Effective control efficacy, decaying with age and condition. */
 function controlEfficacy(
   control: HerdPredationState['controls'][number],
@@ -260,11 +355,17 @@ function controlEfficacy(
   return profile.efficacy * condition * Math.max(0.3, 1 - age / 730);
 }
 
-/** Seasonal, seeded nightly kill probability after controls. */
+/**
+ * Seasonal, seeded nightly kill probability after controls and guardians.
+ * Purpose: the single risk authority read by the Night draw and the agent view.
+ * Owner: predation domain; Sync: `state` supplies the assigned guardian herds;
+ * an omitted state keeps the legacy single-herd calculation for pure callers.
+ */
 export function predationRisk(
   seed: string,
   herd: HerdState,
   clock: SimClock,
+  state?: FarmState,
 ): { predatorId: PredatorId; probability: number } {
   const ids = Object.keys(PREDATOR_PROFILES) as PredatorId[];
   let risk = 0;
@@ -292,9 +393,9 @@ export function predationRisk(
       chosen = predatorId;
     }
   }
-  // The guardian dog is governed by the freshness-backed walk helper rather
-  // than by install age alone: an unwalked or stale dog does not keep its full
-  // published deterrence. Other controls keep their existing decay curve.
+  // Legacy `guardian_dog` controls (from before the buy+assign path) are
+  // ignored here: the authoritative deterrence comes from live guardian herds
+  // assigned to this one. Other controls keep their existing decay curve.
   const controls = (herd.predation?.controls ?? []).filter(
     (control) => control.controlId !== 'guardian_dog',
   );
@@ -302,7 +403,13 @@ export function predationRisk(
   for (const control of controls) {
     reduction = 1 - (1 - reduction) * (1 - controlEfficacy(control, clock));
   }
-  const guardian = Math.max(0, Math.min(1, guardianWalkReduction(herd, clock)));
+  const guardian = Math.max(
+    0,
+    Math.min(
+      1,
+      state === undefined ? 0 : assignedGuardianReduction(state, herd, clock),
+    ),
+  );
   reduction = 1 - (1 - reduction) * (1 - guardian);
   const method = herd.predation?.disposalMethod;
   const carcasses =
@@ -337,7 +444,7 @@ export function predationRiskView(
   return state.livestock
     .filter((herd) => herd.predation !== undefined)
     .map((herd) => {
-      const risk = predationRisk(seed, herd, state.clock);
+      const risk = predationRisk(seed, herd, state.clock, state);
       const profile = PREDATOR_PROFILES[risk.predatorId];
       return {
         herdId: herd.id,
@@ -347,14 +454,10 @@ export function predationRiskView(
         daysToPeak: profile.peakDay - state.clock.day,
         controls: (herd.predation?.controls ?? []).map((control) => ({
           controlId: control.controlId,
-          efficacyPct: Math.round(
-            (control.controlId === 'guardian_dog'
-              ? guardianWalkReduction(herd, state.clock)
-              : controlEfficacy(control, state.clock)) * 100,
-          ),
+          efficacyPct: Math.round(controlEfficacy(control, state.clock) * 100),
         })),
         guardianWalkEfficacyPct: Math.round(
-          guardianWalkReduction(herd, state.clock) * 100,
+          assignedGuardianReduction(state, herd, state.clock) * 100,
         ),
         uncollectedCarcasses: uncollectedCarcassCount(herd),
       };
@@ -522,7 +625,7 @@ export function advancePredationNight(
     if (current.events.length >= MAX_PREDATION_EVENTS) {
       continue;
     }
-    const risk = predationRisk(seed, herd, clock);
+    const risk = predationRisk(seed, herd, clock, state);
     if (
       !bernoulli(
         risk.probability,
@@ -573,7 +676,16 @@ export function advancePredationNight(
         day: clock.day,
         note: `predation:${risk.predatorId}`,
       });
-      updated = { ...updated, head: Math.max(0, updated.head - head) };
+      const remaining = Math.max(0, updated.head - head);
+      updated = { ...updated, head: remaining };
+      // A walk stamp on an empty guard is invalid: clearing it here makes the
+      // next night's risk rise immediately instead of lingering for 30 days.
+      if (remaining === 0 && updated.predation !== undefined) {
+        updated = {
+          ...updated,
+          predation: withoutGuardianWalkStamp(updated.predation),
+        };
+      }
     }
     if (injury) {
       updated = {

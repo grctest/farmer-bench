@@ -7,6 +7,10 @@ import {
 } from '../../catalog/varieties.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
+  calibrationOverdue,
+  tmrCalibrationDebitPct,
+} from '../../engine/calibration.ts';
+import {
   cancelInputOrder,
   placeInputOrder,
   refugeOrderGate,
@@ -14,6 +18,24 @@ import {
   supplierRequiresCashOnDelivery,
 } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  applyMachineWear,
+  COLD_WEAR_MULTIPLIER,
+  dayOrdinal,
+  dieselQuoteCentsPerL,
+  FUEL_RESERVE_LOW_ALERT_CODE,
+  FUEL_TANK_RESERVE_L,
+  fuelBurnAgainstReserve,
+  fuelConsumptionPosting,
+  isFreezingSeason,
+  type MachineWeatherContext,
+  machineDelivered,
+  machineFuelBurnL,
+  machineGrounded,
+  machineLaidUpForYear,
+  machineServiceOverdue,
+  terrainFuelUplift,
+} from '../../engine/machinery.ts';
 import { stewardshipAudit } from '../../engine/specialty-contracts.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
 import type { SupplyShockRecordState } from '../../engine/state/types.ts';
@@ -27,6 +49,89 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
+/**
+ * One mix-component argument family. Purpose: the same table drives schema,
+ * lot validation and the persisted composition so a provider cannot declare a
+ * different ration than the handler mixes. Owner: the inputs tool domain.
+ * Sync: `productIds` must stay catalog feed SKUs and the share band must bound
+ * every mixed lot; `protein*` is kept as the legacy grain-lot alias.
+ */
+interface TmrComponentSpec {
+  readonly label: string;
+  readonly lotKeys: readonly string[];
+  readonly qtyKeys: readonly string[];
+  readonly productIds: readonly string[];
+  readonly minSharePct: number;
+  readonly maxSharePct: number;
+}
+
+const TMR_HAY_SPEC: TmrComponentSpec = {
+  label: 'hay',
+  lotKeys: ['hayLotId', 'hay_lot_id'],
+  qtyKeys: ['hayKg', 'hay_kg'],
+  productIds: ['hay'],
+  minSharePct: 5,
+  maxSharePct: 40,
+};
+const TMR_SILAGE_SPEC: TmrComponentSpec = {
+  label: 'silage',
+  lotKeys: ['silageLotId', 'silage_lot_id'],
+  qtyKeys: ['silageKg', 'silage_kg'],
+  productIds: ['silage'],
+  minSharePct: 5,
+  maxSharePct: 45,
+};
+const TMR_GRAIN_SPEC: TmrComponentSpec = {
+  label: 'cattle-grain',
+  lotKeys: ['grainLotId', 'grain_lot_id'],
+  qtyKeys: ['grainKg', 'grain_kg'],
+  productIds: ['cattle-grain', 'layer-ration'],
+  minSharePct: 40,
+  maxSharePct: 85,
+};
+const TMR_PROTEIN_ALIAS_SPEC: TmrComponentSpec = {
+  ...TMR_GRAIN_SPEC,
+  lotKeys: ['proteinLotId', 'protein_lot_id'],
+  qtyKeys: ['proteinKg', 'protein_kg'],
+};
+const TMR_MINERAL_SPEC: TmrComponentSpec = {
+  label: 'mineral-mix',
+  lotKeys: ['mineralLotId', 'mineral_lot_id'],
+  qtyKeys: ['mineralKg', 'mineral_kg'],
+  productIds: ['mineral-mix'],
+  minSharePct: 1,
+  maxSharePct: 10,
+};
+
+/** Throughput behind the published 5 L/h draw on the mixer (provisional kg/h). */
+const TMR_MIX_KG_PER_HOUR = 2_000;
+/** Fallback tank size when a machine has no published on-board capacity. */
+const TMR_DEFAULT_TANK_CAPACITY_L = 100;
+
+/** First non-empty string among the accepted aliases of one mix argument. */
+function tmrFirstLotId(
+  input: Record<string, unknown>,
+  keys: readonly string[],
+): string {
+  for (const key of keys) {
+    const value = stringArgAny(input, key);
+    if (value.length > 0) return value;
+  }
+  return '';
+}
+
+/** First positive safe-integer quantity among the accepted aliases. */
+function tmrFirstKg(
+  input: Record<string, unknown>,
+  keys: readonly string[],
+): number {
+  for (const key of keys) {
+    const value = numberArg(input, key, Number.NaN);
+    if (Number.isSafeInteger(value) && value > 0) return value;
+  }
+  return 0;
+}
+
 /** Shared inputs tool entries constant used across inputs calculations. */
 export const inputsToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -482,36 +587,93 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'mix_tmr',
       phase: 'M/A/E',
       description:
-        'Mix a total mixed ration from grain + protein + mineral lots into tmr-ration (dairy top-dress: +10% milk for 7 days when fed).',
+        'Mix a complete TMR from hay, silage, cattle-grain and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. The handler posts state-derived fuel and wear, persists the composition/setting on the tmr-ration lot and stamps the 7-day dairy top-dress.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          machineId: { type: 'string' },
+          machine_id: { type: 'string' },
+          herdId: { type: 'string' },
+          herd_id: { type: 'string' },
+          hayLotId: { type: 'string' },
+          hay_lot_id: { type: 'string' },
+          hayKg: { type: 'integer' },
+          hay_kg: { type: 'integer' },
+          silageLotId: { type: 'string' },
+          silage_lot_id: { type: 'string' },
+          silageKg: { type: 'integer' },
+          silage_kg: { type: 'integer' },
+          grainLotId: { type: 'string' },
+          grain_lot_id: { type: 'string' },
+          grainKg: { type: 'integer' },
+          grain_kg: { type: 'integer' },
+          proteinLotId: { type: 'string' },
+          protein_lot_id: { type: 'string' },
+          proteinKg: { type: 'integer' },
+          protein_kg: { type: 'integer' },
+          mineralLotId: { type: 'string' },
+          mineral_lot_id: { type: 'string' },
+          mineralKg: { type: 'integer' },
+          mineral_kg: { type: 'integer' },
+          padWaterFraction: { type: 'number' },
+          pad_water_fraction: { type: 'number' },
+          padTemperatureC: { type: 'number' },
+          pad_temperature_c: { type: 'number' },
+          trafficOverride: { type: 'boolean' },
+          traffic_override: { type: 'boolean' },
+          silageFrozen: { type: 'boolean' },
+          silage_frozen: { type: 'boolean' },
+          haySoaked: { type: 'boolean' },
+          hay_soaked: { type: 'boolean' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const components: { lotId: string; quantityKg: number }[] = [];
-        for (const [lotKey, qtyKey] of [
-          ['grainLotId', 'grainKg'],
-          ['proteinLotId', 'proteinKg'],
-          ['mineralLotId', 'mineralKg'],
-        ] as const) {
-          const lotId = stringArgAny(input, lotKey, lotKey.toLowerCase());
-          const qty = numberArg(
-            input,
-            qtyKey,
-            numberArg(input, qtyKey.toLowerCase(), 0),
-          );
-          if (lotId.length > 0 && qty > 0) {
-            components.push({ lotId, quantityKg: qty });
+        const products = context?.catalog?.products.products ?? [];
+        const equipment = context?.catalog?.equipment.machines ?? [];
+        const grainSpec =
+          tmrFirstLotId(input, TMR_GRAIN_SPEC.lotKeys).length > 0 ||
+          tmrFirstKg(input, TMR_GRAIN_SPEC.qtyKeys) > 0
+            ? TMR_GRAIN_SPEC
+            : TMR_PROTEIN_ALIAS_SPEC;
+        const specs = [
+          TMR_HAY_SPEC,
+          TMR_SILAGE_SPEC,
+          grainSpec,
+          TMR_MINERAL_SPEC,
+        ];
+        const components: {
+          spec: TmrComponentSpec;
+          lotId: string;
+          quantityKg: number;
+          productId: string;
+        }[] = [];
+        const missing: string[] = [];
+        for (const spec of specs) {
+          const lotId = tmrFirstLotId(input, spec.lotKeys);
+          const quantityKg = tmrFirstKg(input, spec.qtyKeys);
+          if (lotId.length === 0 || quantityKg <= 0) {
+            missing.push(spec.label);
+            continue;
           }
+          components.push({ spec, lotId, quantityKg, productId: '' });
         }
-        if (components.length < 2) {
+        if (missing.length > 0) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { reason: 'mix_tmr needs at least grain and protein lots' },
+            code: 'INSUFFICIENT_INVENTORY',
+            data: {
+              reason: 'TMR needs hay, silage, grain and mineral-mix lots',
+              missing,
+            },
           };
         }
-        const products = context?.catalog?.products.products ?? [];
         let totalKg = 0;
         let grainKg = 0;
         let totalValueCents = 0;
+        const componentKg: Record<string, number> = {};
         for (const component of components) {
           const lot = state.inventory.find(
             (candidate) => candidate.id === component.lotId,
@@ -526,18 +688,25 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             lot.unit !== 'kg' ||
             !Number.isSafeInteger(component.quantityKg) ||
             component.quantityKg <= 0 ||
-            component.quantityKg > lot.quantity + 1e-9
+            component.quantityKg > lot.quantity + 1e-9 ||
+            !component.spec.productIds.includes(lot.productId)
           ) {
             return {
               state,
               code: 'INSUFFICIENT_INVENTORY',
-              data: { lotId: component.lotId },
+              data: {
+                lotId: component.lotId,
+                component: component.spec.label,
+              },
             };
           }
+          component.productId = lot.productId;
           totalKg += component.quantityKg;
+          componentKg[lot.productId] =
+            (componentKg[lot.productId] ?? 0) + component.quantityKg;
           if (
-            lot.productId === 'cattle-grain' ||
-            lot.productId === 'layer-ration'
+            component.spec === TMR_GRAIN_SPEC ||
+            component.spec === TMR_PROTEIN_ALIAS_SPEC
           ) {
             grainKg += component.quantityKg;
           }
@@ -548,14 +717,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
                   (lot.valueCents * component.quantityKg) / lot.quantity,
                 );
         }
-        if (totalKg <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { reason: 'mix quantities must be positive' },
-          };
-        }
-        const grainShare = grainKg / totalKg;
+        const grainShare = totalKg > 0 ? grainKg / totalKg : 0;
         if (grainShare < 0.4 || grainShare > 0.85) {
           return {
             state,
@@ -566,6 +728,332 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        for (const component of components) {
+          const sharePct = (component.quantityKg / totalKg) * 100;
+          if (
+            sharePct < component.spec.minSharePct ||
+            sharePct > component.spec.maxSharePct
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                component: component.spec.label,
+                sharePct,
+                reason: `${component.spec.label} share out of bounds`,
+              },
+            };
+          }
+        }
+        const clock = state.clock;
+        const leaseExpired = (
+          machine: (typeof state.machinery.machines)[number],
+        ) =>
+          machine.leased === true &&
+          machine.leaseExpiryYearIndex !== undefined &&
+          machine.leaseExpiryDay !== undefined &&
+          (machine.leaseExpiryYearIndex < clock.yearIndex ||
+            (machine.leaseExpiryYearIndex === clock.yearIndex &&
+              machine.leaseExpiryDay <= clock.day));
+        const requestedMachineId = stringArgAny(
+          input,
+          'machineId',
+          'machine_id',
+        );
+        const selected =
+          requestedMachineId.length > 0
+            ? state.machinery.machines.find(
+                (machine) => machine.machineId === requestedMachineId,
+              )
+            : state.machinery.machines.find(
+                (machine) =>
+                  machine.equipmentId === 'tmr_mixer' &&
+                  machineDelivered(machine, clock.yearIndex, clock.day) &&
+                  !machineGrounded(machine) &&
+                  machine.outOfService !== true &&
+                  machine.condition > 0 &&
+                  !machineLaidUpForYear(machine, clock.yearIndex) &&
+                  !machineServiceOverdue(machine) &&
+                  !leaseExpired(machine),
+              );
+        if (selected === undefined) {
+          // Name the recovery tool the state actually calls for: a wagon that
+          // is present but grounded/broken needs repair, not a second purchase.
+          const ownedWagon = state.machinery.machines.find(
+            (machine) => machine.equipmentId === 'tmr_mixer',
+          );
+          const repairable =
+            ownedWagon !== undefined &&
+            (machineGrounded(ownedWagon) ||
+              ownedWagon.outOfService === true ||
+              ownedWagon.condition <= 0);
+          const serviceDue =
+            ownedWagon !== undefined && machineServiceOverdue(ownedWagon);
+          return {
+            state,
+            code: 'NO_CAPABLE_EQUIPMENT',
+            data: {
+              operation: 'construct',
+              reason: 'a delivered, serviceable tmr_mixer wagon is required',
+              enablingTool: repairable
+                ? 'repair_machine'
+                : serviceDue
+                  ? 'schedule_maintenance'
+                  : 'buy_machine',
+            },
+          };
+        }
+        if (selected.equipmentId !== 'tmr_mixer') {
+          return {
+            state,
+            code: 'NO_CAPABLE_EQUIPMENT',
+            data: {
+              machineId: selected.machineId,
+              reason: 'bound machine is not a tmr_mixer',
+              enablingTool: 'buy_machine',
+            },
+          };
+        }
+        if (!machineDelivered(selected, clock.yearIndex, clock.day)) {
+          return {
+            state,
+            code: 'MACHINE_NOT_DELIVERED',
+            data: {
+              machineId: selected.machineId,
+              availableDay: selected.availableDay ?? null,
+              enablingTool: 'get_machinery_status',
+            },
+          };
+        }
+        if (
+          machineGrounded(selected) ||
+          selected.outOfService === true ||
+          selected.condition <= 0
+        ) {
+          return {
+            state,
+            code: 'NO_CAPABLE_EQUIPMENT',
+            data: {
+              machineId: selected.machineId,
+              reason: 'wagon is grounded or broken',
+              enablingTool: 'repair_machine',
+            },
+          };
+        }
+        if (machineLaidUpForYear(selected, clock.yearIndex)) {
+          return {
+            state,
+            code: 'NO_CAPABLE_EQUIPMENT',
+            data: {
+              machineId: selected.machineId,
+              reason: 'wagon is laid up for this year',
+              enablingTool: 'get_machinery_status',
+            },
+          };
+        }
+        if (machineServiceOverdue(selected)) {
+          return {
+            state,
+            code: 'NO_CAPABLE_EQUIPMENT',
+            data: {
+              machineId: selected.machineId,
+              reason: 'wagon service is overdue',
+              enablingTool: 'schedule_maintenance',
+            },
+          };
+        }
+        if (leaseExpired(selected)) {
+          return {
+            state,
+            code: 'NO_CAPABLE_EQUIPMENT',
+            data: {
+              machineId: selected.machineId,
+              reason: 'wagon lease has expired',
+              enablingTool: 'buy_machine',
+            },
+          };
+        }
+        const padWaterRaw = numberArg(
+          input,
+          'padWaterFraction',
+          numberArg(input, 'pad_water_fraction', Number.NaN),
+        );
+        const padTempRaw = numberArg(
+          input,
+          'padTemperatureC',
+          numberArg(input, 'pad_temperature_c', Number.NaN),
+        );
+        const waterFraction = Number.isFinite(padWaterRaw)
+          ? Math.min(1, Math.max(0, padWaterRaw))
+          : undefined;
+        const temperatureC = Number.isFinite(padTempRaw)
+          ? padTempRaw
+          : undefined;
+        const trafficOverride =
+          input['trafficOverride'] === true ||
+          input['traffic_override'] === true;
+        const weather: MachineWeatherContext = {
+          ...(waterFraction !== undefined ? { waterFraction } : {}),
+          ...(temperatureC !== undefined ? { temperatureC } : {}),
+          ...(trafficOverride ? { trafficOverride: true } : {}),
+        };
+        const frozenSilage =
+          input['silageFrozen'] === true || input['silage_frozen'] === true;
+        const soakedHay =
+          input['haySoaked'] === true || input['hay_soaked'] === true;
+        const padFrozen = temperatureC !== undefined && temperatureC < 2;
+        const padMuddy = waterFraction !== undefined && waterFraction >= 0.85;
+        const conditionData = {
+          waterFraction: waterFraction ?? null,
+          temperatureC: temperatureC ?? null,
+          trafficOverride,
+          frozenSilage,
+          soakedHay,
+        };
+        if (frozenSilage && !trafficOverride) {
+          return {
+            state,
+            code: 'FEED_FROZEN',
+            data: { ...conditionData, enablingTool: 'mix_tmr' },
+          };
+        }
+        if (soakedHay && !trafficOverride) {
+          return {
+            state,
+            code: 'FEED_SOAKED',
+            data: { ...conditionData, enablingTool: 'mix_tmr' },
+          };
+        }
+        if ((padFrozen || padMuddy) && !trafficOverride) {
+          return {
+            state,
+            code: 'PAD_UNTRAFFICABLE',
+            data: { ...conditionData, enablingTool: 'mix_tmr' },
+          };
+        }
+        const mixingHours = Math.max(
+          0.25,
+          Math.round((totalKg / TMR_MIX_KG_PER_HOUR) * 100) / 100,
+        );
+        const ordinal = dayOrdinal(clock.yearIndex, clock.day);
+        const mixerOverdue = calibrationOverdue(
+          'tmr_mixer',
+          selected.calibrationDays?.['tmr_mixer'],
+          ordinal,
+        );
+        const calibrationDebitPct = tmrCalibrationDebitPct(mixerOverdue);
+        const fuelRateLPerHour =
+          equipment.find((row) => row.id === 'tmr_mixer')?.fuel_l_per_hour ?? 5;
+        const burnL = machineFuelBurnL(
+          mixingHours,
+          fuelRateLPerHour,
+          0,
+          terrainFuelUplift(weather),
+        );
+        const dieselProduct = products.find((row) => row.id === 'diesel');
+        const centsPerL = dieselQuoteCentsPerL({
+          ...(dieselProduct === undefined
+            ? {}
+            : { catalogProduct: dieselProduct }),
+          ...(state.supplyShocks === undefined
+            ? {}
+            : { supplyShocks: state.supplyShocks }),
+          market: state.market,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+        });
+        const tankBeforeL = selected.fuelTankL ?? TMR_DEFAULT_TANK_CAPACITY_L;
+        const fuelDraw = fuelBurnAgainstReserve(tankBeforeL, burnL);
+        if (fuelDraw.dry) {
+          return {
+            state,
+            code: 'FUEL_RESERVE_LOW',
+            data: {
+              machineId: selected.machineId,
+              requiredL: burnL,
+              fuelTankL: tankBeforeL,
+              reserveL: FUEL_TANK_RESERVE_L,
+              enablingTool: 'refuel',
+            },
+          };
+        }
+        const freezing =
+          temperatureC !== undefined
+            ? temperatureC < 2
+            : isFreezingSeason(clock.day);
+        const wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5;
+        const worn = applyMachineWear(selected, {
+          hours: mixingHours,
+          wearFactor,
+          weather,
+        });
+        const wearPoints =
+          Math.round((selected.condition - worn.condition) * 10_000) / 10_000;
+        const fuelPosting = fuelConsumptionPosting(
+          fuelDraw.appliedBurnL,
+          centsPerL,
+        );
+        const wearCents = Math.max(0, Math.round(wearPoints * 100));
+        const entries = [...fuelPosting.entries];
+        if (wearCents > 0) {
+          entries.push(
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: wearCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: wearCents },
+          );
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          clock,
+          `TMR mix: ${selected.machineId}`,
+          entries,
+        );
+        let notices = fuelDraw.lowReserve
+          ? [
+              ...state.notices,
+              {
+                id: uniqueNoticeId(
+                  `NOTICE-FUEL-${selected.machineId}-${clock.ticks}`,
+                  state.notices,
+                ),
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: FUEL_RESERVE_LOW_ALERT_CODE,
+                message:
+                  'TMR mixer fuel at the 5 L reserve; refuel before mixing',
+              },
+            ]
+          : state.notices;
+        if (mixerOverdue) {
+          notices = [
+            ...notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-CALIBRATION-${selected.machineId}-${clock.ticks}`,
+                notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'CALIBRATION_STATUS',
+              message: 'TMR mixer calibration overdue; ration output debited',
+            },
+          ];
+        }
+        const machines = state.machinery.machines.map((machine) =>
+          machine.machineId === selected.machineId
+            ? {
+                ...worn,
+                fuelTankL: fuelDraw.tankAfterL,
+                fuelCapacityL:
+                  machine.fuelCapacityL ?? TMR_DEFAULT_TANK_CAPACITY_L,
+              }
+            : machine,
+        );
         const takeByLot = new Map<string, number>();
         for (const component of components) {
           takeByLot.set(
@@ -588,28 +1076,91 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             };
           })
           .filter((lot) => lot.quantity > 1e-9);
-        const lotId = `TMR-${state.clock.yearIndex}-${state.clock.day}-${state.ledger.postings.length + 1}`;
+        const lotId = `TMR-${clock.yearIndex}-${clock.day}-${ledger.postings.length + 1}`;
+        const rationLot = {
+          id: lotId,
+          productId: 'tmr-ration',
+          quantity: Math.round(totalKg),
+          unit: 'kg',
+          valueCents: totalValueCents,
+          components: components.map((component) => component.productId),
+          grainSharePct: Math.round(grainShare * 1_000) / 10,
+          tmrMix: {
+            mixedByMachineId: selected.machineId,
+            componentKg,
+            grainSharePct: Math.round(grainShare * 1_000) / 10,
+            calibrationDebitPct,
+            mixingHours,
+            fuelBurnL: fuelDraw.appliedBurnL,
+            wearPoints,
+            ...(frozenSilage ? { frozenSilage: true } : {}),
+            ...(soakedHay ? { soakedHay: true } : {}),
+            ...(waterFraction !== undefined || temperatureC !== undefined
+              ? {
+                  pad: {
+                    ...(waterFraction !== undefined ? { waterFraction } : {}),
+                    ...(temperatureC !== undefined ? { temperatureC } : {}),
+                    ...(trafficOverride ? { trafficOverride: true } : {}),
+                  },
+                }
+              : {}),
+          },
+        };
+        const requestedHerdId = stringArgAny(input, 'herdId', 'herd_id');
+        const dairyHerds = state.livestock.filter(
+          (herd) => herd.speciesId === 'dairy_cow',
+        );
+        const targetHerd =
+          requestedHerdId.length > 0
+            ? state.livestock.find((herd) => herd.id === requestedHerdId)
+            : dairyHerds.length === 1
+              ? dairyHerds[0]
+              : undefined;
+        const untilDay = clock.day + 7;
+        const livestock =
+          targetHerd !== undefined && targetHerd.speciesId === 'dairy_cow'
+            ? state.livestock.map((herd) =>
+                herd.id === targetHerd.id
+                  ? {
+                      ...herd,
+                      fedTMRUntilDay:
+                        untilDay > 365 ? untilDay - 365 : untilDay,
+                      fedTMRUntilYear:
+                        untilDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
+                    }
+                  : herd,
+              )
+            : state.livestock;
         return {
           state: {
             ...state,
-            inventory: [
-              ...inventory,
-              {
-                id: lotId,
-                productId: 'tmr-ration',
-                quantity: Math.round(totalKg),
-                unit: 'kg',
-                valueCents: totalValueCents,
-              },
-            ],
+            inventory: [...inventory, rationLot],
+            machinery: { ...state.machinery, machines },
+            livestock,
+            notices,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
           },
           code: 'OK',
           data: {
             lotId,
             productId: 'tmr-ration',
-            quantityKg: Math.round(totalKg),
+            quantityKg: rationLot.quantity,
             grainShare,
             valueCents: totalValueCents,
+            machineId: selected.machineId,
+            mixingHours,
+            fuelBurnL: fuelDraw.appliedBurnL,
+            wearPoints,
+            calibrationDebitPct,
+            calibrationNotice: mixerOverdue,
+            condition: conditionData,
+            ...(targetHerd !== undefined
+              ? { herdId: targetHerd.id, fedTMRUntilDay: untilDay }
+              : {}),
           },
         };
       },

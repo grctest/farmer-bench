@@ -161,6 +161,7 @@ function customJobFieldEffect(
     weekIndex,
     crewDays: Math.max(1, Math.ceil(offer.units)),
     contractorScore: score,
+    yearIndex: state.clock.yearIndex,
   });
   if (!booking.ok) {
     return {
@@ -191,8 +192,12 @@ function customJobFieldEffect(
       state.clock,
     ),
     workOrderId: workOrder.id,
-    capacityPct: contractorWeekQuote('farmbench', service, weekIndex)
-      .remainingCapacityPct,
+    capacityPct: contractorWeekQuote(
+      'farmbench',
+      service,
+      weekIndex,
+      state.clock.yearIndex,
+    ).remainingCapacityPct,
   };
 }
 

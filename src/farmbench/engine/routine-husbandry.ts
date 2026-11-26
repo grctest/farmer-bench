@@ -8,6 +8,7 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { ORG_OWNER_ID } from './delegation.ts';
+import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { recordTreatment } from './livestock-health.ts';
 import type { HusbandryProcedureRecord } from './state/herd-state.ts';
@@ -21,7 +22,15 @@ declare module './state/herd-state.ts' {
   }
 }
 
-/** Published routine procedures (provisional cost and complication bands). */
+/**
+ * Published routine procedures (provisional cost and complication bands).
+ * Purpose: cattle/swine/sheep procedures plus `tag_id`, which also admits
+ * poultry. Owner: engine/routine-husbandry.ts. Broiler day-to-day work is
+ * owned by `SPECIES_CHORES.check_brooder` / `manage_litter` in
+ * engine/species-husbandry.ts through `perform_species_chore`, not by this
+ * table; see lat.md/livestock-systems.md#Species-specific husbandry. Sync:
+ * only add a broiler procedure here when a real paid intervention exists.
+ */
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 export const ROUTINE_PROCEDURES = {
   dehorn: {
@@ -109,6 +118,33 @@ export function routineOperatorSkill(
   }
   return (
     state.labour?.workers.find((worker) => worker.id === operatorId)?.skill ?? 0
+  );
+}
+
+/**
+ * True when a named operator may perform stock handling for the farm.
+ * Purpose: shared gate for herd-work and species-chore tools so a hired hand
+ * cannot bypass the stockperson specialty that chore binding enforces.
+ * Owner: engine/routine-husbandry.ts. Sync: the owner/empty path stays exempt,
+ * matching `routineOperatorSkill`; hired hands must be rested and specialised.
+ */
+export function stockOperatorQualified(
+  state: FarmState,
+  operatorId: string,
+): boolean {
+  if (operatorId.length === 0 || operatorId === ORG_OWNER_ID) return true;
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === operatorId,
+  );
+  if (worker === undefined || !workerAvailable(worker, worker.shiftHours)) {
+    return false;
+  }
+  return (
+    state.workerSeams?.some(
+      (seam) =>
+        seam.workerId === operatorId &&
+        seam.specialty === ROUTINE_HUSBANDRY_SPECIALTY,
+    ) === true
   );
 }
 

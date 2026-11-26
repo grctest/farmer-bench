@@ -9,11 +9,18 @@ import type { CropNutrientAmounts } from './nutrient-demand.ts';
  */
 export const CALIBRATED_DAILY_GDD = 12;
 
-/** Deterministic calendar day of flowering onset for a planted stand. */
+/**
+ * Deterministic calendar day of flowering onset for a planted stand.
+ * Purpose: published flowering date used for heat/pollination planning; the
+ * maturity GDD target must not be reported as the flowering date.
+ * Owner: phenology; the flowering fraction is the canonical stage midpoint.
+ * Sync: must stay consistent with `STAGE_GDD_FRACTIONS` and `stageForGdd`.
+ */
 export function predictedFloweringDayFor(input: {
   readonly plantingDay: number;
   readonly gddTarget: number;
   readonly dailyGdd?: number;
+  readonly floweringGddFraction?: number;
 }): number {
   if (
     !Number.isSafeInteger(input.plantingDay) ||
@@ -29,7 +36,58 @@ export function predictedFloweringDayFor(input: {
   if (!Number.isFinite(dailyGdd) || dailyGdd <= 0) {
     throw new RangeError('daily GDD must be finite and positive');
   }
-  return input.plantingDay + Math.round(input.gddTarget / dailyGdd);
+  const fraction = input.floweringGddFraction ?? FLOWERING_GDD_FRACTION;
+  if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1) {
+    throw new RangeError('flowering GDD fraction must be in (0, 1]');
+  }
+  return (
+    input.plantingDay + Math.round((input.gddTarget * fraction) / dailyGdd)
+  );
+}
+
+/**
+ * Maturity day and local frost-escape margin for a standing crop.
+ * Purpose: quantifies the shorter-season escape so an agent can compare hybrids
+ * before booking harvest; the mature-stage frost exemption stays authoritative.
+ * Owner: phenology; calendar projection uses `CALIBRATED_DAILY_GDD`.
+ * Sync: `frostDay` is a crop-year run day and the pocket shift is in °C-derived
+ * days; both must use the same basis as the published frost calendar.
+ */
+export function frostEscapeProjectionFor(input: {
+  readonly plantingDay: number;
+  readonly gddTarget: number;
+  readonly frostDay: number;
+  readonly frostPocketOffsetC?: number;
+  readonly mature?: boolean;
+}): {
+  readonly predictedMaturityDay: number;
+  readonly frostDay: number;
+  readonly frostEscapeMarginDays: number;
+  readonly frostRisk: boolean;
+} {
+  if (
+    !Number.isSafeInteger(input.plantingDay) ||
+    input.plantingDay < 1 ||
+    input.plantingDay > 365 ||
+    !Number.isFinite(input.gddTarget) ||
+    input.gddTarget <= 0 ||
+    !Number.isFinite(input.frostDay)
+  ) {
+    throw new RangeError('frost-escape projection inputs are invalid');
+  }
+  const predictedMaturityDay =
+    input.plantingDay + Math.round(input.gddTarget / CALIBRATED_DAILY_GDD);
+  const pocket = Number.isFinite(input.frostPocketOffsetC)
+    ? Math.round(input.frostPocketOffsetC ?? 0)
+    : 0;
+  const frostDay = input.frostDay - pocket;
+  const frostEscapeMarginDays = frostDay - predictedMaturityDay;
+  return {
+    predictedMaturityDay,
+    frostDay,
+    frostEscapeMarginDays,
+    frostRisk: input.mature !== true && frostEscapeMarginDays < 0,
+  };
 }
 
 /** Named crop stage variant used across phenology. */
@@ -41,6 +99,33 @@ export type CropStage =
   | 'grain_fill'
   | 'mature'
   | 'failed';
+
+/**
+ * Thermal-time fractions at which each phenological stage opens.
+ * Purpose: stage boundaries shared by `stageForGdd` and the crop-guide window.
+ * Owner: phenology; the fractions are canonical and must not be re-tuned here.
+ * Sync: values stay ascending; planted/emergence open at zero, full maturity is 1.
+ */
+export const STAGE_GDD_FRACTIONS: Readonly<
+  Record<Exclude<CropStage, 'failed'>, number>
+> = {
+  planted: 0,
+  emergence: 0,
+  vegetative: 0.15,
+  flowering: 0.5,
+  grain_fill: 0.7,
+  mature: 0.95,
+};
+
+/**
+ * Midpoint of the flowering stage window, used to project flowering day.
+ * Purpose: keeps the published flowering date inside the stage that
+ * `stageForGdd` labels `flowering` (0.5–0.7 of maturity thermal time).
+ * Owner: phenology; derived from `STAGE_GDD_FRACTIONS`, never a caller input.
+ * Sync: recompute automatically if the stage boundaries are re-calibrated.
+ */
+export const FLOWERING_GDD_FRACTION =
+  (STAGE_GDD_FRACTIONS.flowering + STAGE_GDD_FRACTIONS.grain_fill) / 2;
 
 /** Structured crop stand valuation exchanged between phenology callers. */
 export interface CropStandValuation {
@@ -60,7 +145,7 @@ export interface CropStand {
   readonly gddTarget: number;
   readonly plantingDay: number;
   readonly plantingYear: number;
-  /** Calendar day flowering is projected from planting day and GDD target. */
+  /** Calendar day flowering is projected from planting day and the flowering fraction of maturity GDD. */
   readonly predictedFloweringDay?: number;
   readonly stage: CropStage;
   readonly gddAccrued: number;
@@ -89,6 +174,8 @@ export interface CropStand {
   readonly valuation?: CropStandValuation;
   /** Catalog vernalization flag; absent stands fall back to the winter-wheat id. */
   readonly vernalizationIncluded?: boolean;
+  /** Irreversible accumulated chilling hours for vernalization-requiring stands. */
+  readonly vernalizationHours?: number;
   /** Emerged plants/acre after crusting; derived from populationFactor until set. */
   readonly emergedPlantsPerAcre?: number;
   /** Target plants/acre for the replant population trigger. */
@@ -113,6 +200,8 @@ export interface CropStand {
   readonly waterStressKyStage?: string;
   /** ET-deficit yield factor selected this tick. */
   readonly etDeficitFactor?: number;
+  /** One-based cutting number already taken from a perennial stand. */
+  readonly cutIndex?: number;
   /** Season-to-date soil lost to erosion (kg/ha). */
   readonly soilLostKgHa?: number;
 }
@@ -166,6 +255,8 @@ export interface CropStandInput {
   readonly valuation?: CropStandValuation;
   /** Catalog vernalization flag, threaded from the crop catalog at planting. */
   readonly vernalizationIncluded?: boolean;
+  /** Seed chilling hours; only vernalization-requiring stands initialize this. */
+  readonly vernalizationHours?: number;
   /** Optional per-stand sensitivity weights (must sum to 1); defaults to uniform. */
   readonly sensitivities?: readonly [
     number,
@@ -229,6 +320,9 @@ export function createCropStand(input: CropStandInput): CropStand {
       gddTarget: input.gddTarget,
     }),
     gddAccrued: 0,
+    ...(input.vernalizationIncluded === true
+      ? { vernalizationHours: input.vernalizationHours ?? 0 }
+      : {}),
     dailyQuality: 1,
     cumulativeQuality: 1,
     biologicalYieldPerAcre: 0,
@@ -286,11 +380,94 @@ export function stageForGdd(gdd: number, target: number): CropStage {
   }
   const fraction = gdd / target;
   if (fraction <= 0) return 'planted';
-  if (fraction < 0.15) return 'emergence';
-  if (fraction < 0.5) return 'vegetative';
-  if (fraction < 0.7) return 'flowering';
-  if (fraction < 0.95) return 'grain_fill';
+  if (fraction < STAGE_GDD_FRACTIONS.vegetative) return 'emergence';
+  if (fraction < STAGE_GDD_FRACTIONS.flowering) return 'vegetative';
+  if (fraction < STAGE_GDD_FRACTIONS.grain_fill) return 'flowering';
+  if (fraction < STAGE_GDD_FRACTIONS.mature) return 'grain_fill';
   return 'mature';
+}
+
+/** Published forage phase for a per-cut stand, kept separate from the canonical machine stage. */
+export function alfalfaForageStageForGdd(
+  gdd: number,
+  target: number,
+  dormant = false,
+): 'establishment' | 'vegetative' | 'bud' | 'bloom' | 'dormancy' {
+  if (dormant) return 'dormancy';
+  if (
+    !Number.isFinite(gdd) ||
+    gdd < 0 ||
+    !Number.isFinite(target) ||
+    target <= 0
+  ) {
+    return 'establishment';
+  }
+  const fraction = gdd / target;
+  if (fraction < 0.15) return 'establishment';
+  if (fraction < 0.5) return 'vegetative';
+  if (fraction < 0.7) return 'bud';
+  return 'bloom';
+}
+
+/**
+ * Provisional full-season above-ground biomass of a cover mix (kg/ha).
+ * Purpose: converts accrued thermal time into the biomass that drives the
+ * catalog N and service credits; the generic grain ladder cannot price a
+ * null-yield cover stand. Owner: engine/phenology. Sync: 2.5 dry t/ac matches
+ * the cover_mix uptake baseline in nutrient-demand.ts; provenance is the
+ * catalog's `estimate`/`low` seeding and nitrogen blocks, not a calibration.
+ */
+export const COVER_MIX_FULL_BIOMASS_KG_HA = 6178;
+
+/** Cover-mix observation stages, distinct from the grain `CropStage` ladder. */
+export type CoverMixStage =
+  | 'interseeded'
+  | 'emergence'
+  | 'vegetative_biomass'
+  | 'winter_dormancy'
+  | 'spring_regrowth'
+  | 'terminated';
+
+/** Fraction of maturity thermal time reached by a stand, clamped to 0..1. */
+export function coverMixGddFraction(
+  stand: Pick<CropStand, 'gddAccrued' | 'gddTarget'>,
+): number {
+  if (!Number.isFinite(stand.gddTarget) || stand.gddTarget <= 0) return 0;
+  if (!Number.isFinite(stand.gddAccrued) || stand.gddAccrued <= 0) return 0;
+  return Math.max(0, Math.min(1, stand.gddAccrued / stand.gddTarget));
+}
+
+/** Standing cover-mix biomass from its own thermal time, never prior residue. */
+export function coverMixBiomassKgHa(stand: CropStand): number {
+  if (stand.stage === 'failed') return 0;
+  const fitness =
+    Number.isFinite(stand.plantingFitness) && stand.plantingFitness >= 0
+      ? Math.min(1, stand.plantingFitness)
+      : 1;
+  return Math.round(
+    COVER_MIX_FULL_BIOMASS_KG_HA * coverMixGddFraction(stand) * fitness,
+  );
+}
+
+/**
+ * Cover-mix stage for observation: fall dormancy and spring regrowth bands
+ * overlay the emergence/vegetative thermal stages. The grain `stageForGdd`
+ * ladder stays unchanged, so non-cover stands remain bit-identical.
+ * Purpose: lets an agent time spring termination from `get_field_status`.
+ * Owner: engine/phenology. Sync: bands follow the catalog spring harvest
+ * season and the run's 1..365 calendar day.
+ */
+export function coverMixStageForStand(
+  stand: CropStand,
+  day: number,
+): CoverMixStage {
+  if (stand.stage === 'failed') return 'terminated';
+  const calendarDay = ((Math.round(day) - 1) % 365) + 1;
+  if (calendarDay >= 320 || calendarDay <= 45) return 'winter_dormancy';
+  if (calendarDay > 45 && calendarDay < 110) return 'spring_regrowth';
+  if (stand.stage === 'planted') return 'interseeded';
+  if (stand.stage === 'emergence') return 'emergence';
+  return 'vegetative_biomass';
 }
 
 /** Advances a crop stand by one day and returns the updated stand. */
@@ -326,6 +503,8 @@ export function advanceCropStandTick(
     readonly phase: Phase;
     readonly gdd: number;
     readonly quality: DailyQualityInputs;
+    /** Additional chilling hours credited once at the Night tick. */
+    readonly vernalizationHoursDelta?: number;
   },
 ): CropStand {
   if (
@@ -340,6 +519,10 @@ export function advanceCropStandTick(
   }
   if (!Number.isFinite(input.gdd) || input.gdd < 0) {
     throw new RangeError('crop tick GDD must be non-negative');
+  }
+  const chillDelta = input.vernalizationHoursDelta ?? 0;
+  if (!Number.isFinite(chillDelta) || chillDelta < 0) {
+    throw new RangeError('vernalization hours delta must be non-negative');
   }
   if (stand.stage === 'failed') {
     return stand;
@@ -360,6 +543,13 @@ export function advanceCropStandTick(
   const updated: CropStand = {
     ...stand,
     gddAccrued,
+    ...(stand.vernalizationHours === undefined
+      ? {}
+      : {
+          vernalizationHours:
+            (stand.vernalizationHours ?? 0) +
+            (input.phase === 'night' ? chillDelta : 0),
+        }),
     predictedFloweringDay: predictedFloweringDayFor({
       plantingDay: stand.plantingDay,
       gddTarget: stand.gddTarget,
@@ -659,6 +849,22 @@ export function vernalizationProgress(
     );
   }
   return Math.max(0, Math.min(1, chillingHours / requiredChillingHours));
+}
+
+/**
+ * True when a stand has accumulated its full irreversible chilling requirement.
+ * Purpose: published in field status so a warm autumn can be diagnosed instead
+ * of showing an unexplained stalled stand.
+ * Owner: phenology; Sync: required hours must match the agronomy winter-crop
+ * constant and the catalog's vernalization flag.
+ */
+export function vernalizationSatisfied(
+  vernalizationHours: number | undefined,
+  requiredChillingHours: number,
+): boolean {
+  return (
+    vernalizationProgress(vernalizationHours ?? 0, requiredChillingHours) >= 1
+  );
 }
 
 /** Reports the photoperiod response factor for a day length. */

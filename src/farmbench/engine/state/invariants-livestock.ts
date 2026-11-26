@@ -1,6 +1,7 @@
 /** Livestock and apiary depth invariants: husbandry fields, colony condition and pollination contracts. */
 import { POLLINATION_BOOKING_FEE_SHARE } from '../apiary-booking-fee.ts';
 import { assertHousingInvariants } from '../housing.ts';
+import { WORKING_DOG_CAP } from '../livestock-constants.ts';
 import type { FarmState } from './types.ts';
 
 /** Checks an optional crop-year date pair used by herd/apiary depth fields. */
@@ -221,6 +222,27 @@ export function assertPredationState(state: FarmState): void {
     ) {
       throw new TypeError('barn hygiene is out of bounds');
     }
+    // A walk on an empty herd is a dead guard still claiming deterrence; the
+    // nightly kill path and the daily mortality path clear the stamp.
+    const walk = seam as typeof seam & {
+      guardianWalkYearIndex?: number;
+      guardianWalkDay?: number;
+    };
+    if (
+      herd.head === 0 &&
+      (walk.guardianWalkDay !== undefined ||
+        walk.guardianWalkYearIndex !== undefined)
+    ) {
+      throw new TypeError('guardian walk stamp on an empty herd is invalid');
+    }
+    const guardians = seam.guardianHerdIds ?? [];
+    if (
+      guardians.length > WORKING_DOG_CAP ||
+      new Set(guardians).size !== guardians.length ||
+      guardians.some((id) => typeof id !== 'string' || id.length === 0)
+    ) {
+      throw new TypeError('guardian herd references are invalid');
+    }
   }
 }
 
@@ -255,6 +277,21 @@ export function assertPoultryState(state: FarmState): void {
     }
     if (cycle.moltCount < 0) {
       throw new TypeError('poultry molt count is negative');
+    }
+    // A placed broiler cohort is age-tracked: without the herd stamp the
+    // ration phase, brooder assessment and cull-class seams are silently
+    // skipped, so the seam fails closed instead of drifting.
+    if (
+      herd.speciesId === 'broiler' &&
+      cycle.batches.some(
+        (batch) =>
+          batch.kind === 'broilers' &&
+          (batch.phase === 'rearing' || batch.phase === 'finish') &&
+          batch.birdCount > 0,
+      ) &&
+      (herd.daysSinceBirth === undefined || herd.daysSinceBirth < 0)
+    ) {
+      throw new TypeError('placed broiler batch requires a herd age stamp');
     }
   }
 }
@@ -337,6 +374,19 @@ export function assertLivestock(state: FarmState): void {
     }
     assertApiaryDepth(apiary);
   }
+  const highWater = state.extendedSystems?.apiaryColonyHighWater;
+  if (highWater !== undefined) {
+    const highestId = state.apiary.reduce((highest, entry) => {
+      const match = /^B-(\d+)$/.exec(entry.colony.id);
+      const sequence = match?.[1] === undefined ? 0 : Number(match[1]);
+      return Number.isSafeInteger(sequence)
+        ? Math.max(highest, sequence)
+        : highest;
+    }, 0);
+    if (!Number.isSafeInteger(highWater) || highWater < highestId) {
+      throw new TypeError('apiary colony high-water mark is behind live ids');
+    }
+  }
 }
 
 /** Validates optional honey grade, buyer standing and chain-audit fields. */
@@ -374,7 +424,26 @@ function assertApiaryDepth(apiary: FarmState['apiary'][number]): void {
         !validOptionalDate(
           apiary.buyerStanding.lastUpdateYearIndex,
           apiary.buyerStanding.lastUpdateDay,
-        )))
+        ))) ||
+    (apiary.geographyBasis !== undefined &&
+      (!Number.isFinite(apiary.geographyBasis.distanceToBloomKm) ||
+        apiary.geographyBasis.distanceToBloomKm < 0 ||
+        !Number.isFinite(apiary.geographyBasis.waterDistanceKm) ||
+        apiary.geographyBasis.waterDistanceKm < 0 ||
+        !Number.isFinite(apiary.geographyBasis.shadePct) ||
+        apiary.geographyBasis.shadePct < 0 ||
+        apiary.geographyBasis.shadePct > 100 ||
+        typeof apiary.geographyBasis.windbreak !== 'boolean' ||
+        !['landscape_seam', 'catalog_default'].includes(
+          apiary.geographyBasis.source,
+        ))) ||
+    (apiary.forageDearthTicks !== undefined &&
+      (!Number.isSafeInteger(apiary.forageDearthTicks) ||
+        apiary.forageDearthTicks < 0)) ||
+    (apiary.choreCount !== undefined &&
+      (!Number.isSafeInteger(apiary.choreCount) || apiary.choreCount < 0)) ||
+    (apiary.chorePhaseKey !== undefined &&
+      typeof apiary.chorePhaseKey !== 'string')
   ) {
     throw new TypeError(`colony ${apiary.colony.id} has invalid quality state`);
   }

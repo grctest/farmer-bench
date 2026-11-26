@@ -36,10 +36,14 @@ export const WORK_ORDER_OPERATIONS = [
   'mow_forage',
   'rake_forage',
   'bale_forage',
+  'milking',
 ] as const;
 
 /** Named work order operation variant used across work orders. */
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
+
+/** Cap on switch time a live order can accumulate before it is worked off. */
+export const MAX_SWITCH_HOURS_PENDING = 8;
 
 /** Stop cutoff carried on a spray ticket (T10): exceeding it means stop. */
 export interface SprayStopRule {
@@ -90,6 +94,12 @@ export type WorkOrderEffectData =
       readonly seedUnits: number;
       readonly seedUnit: string;
       readonly populationFactor: number;
+      /** Catalog component rows of a multi-species blend (e.g. cover mix 70/16/7). */
+      readonly blendSeedRates?: readonly {
+        readonly component: string;
+        readonly quantity: number;
+        readonly unit: string;
+      }[];
       readonly planterDepthIn?: number;
       readonly targetPopulationPerAcre?: number;
       readonly replant?: boolean;
@@ -109,6 +119,10 @@ export type WorkOrderEffectData =
       readonly trafficLaneId?: string;
       readonly seedQuality?: number;
       readonly trafficOverride?: boolean;
+      /** Seedbed multiplier actually applied at completion, for observability. */
+      readonly seedbedFactorApplied?: number;
+      /** Booking this planting fulfils; set by the enabling `plant_field` tool. */
+      readonly bookingId?: string;
     }
   | {
       readonly kind: 'fertilize_soil';
@@ -126,12 +140,18 @@ export type WorkOrderEffectData =
       readonly cropId: string;
       /** Foundation seams (06/09): header + bounded combine settings. */
       readonly headerId?: string;
+      /** Acknowledged wrong-header pass: prices the 18% field loss + dockage. */
+      readonly headerMismatch?: boolean;
+      /** Contractor combines bring their own machine; price settings loss too. */
+      readonly contractorCombine?: boolean;
       readonly cylinderConcaveMm?: number;
       readonly fanRpm?: number;
       readonly groundSpeedKph?: number;
       readonly rotorSpeedRpm?: number;
       readonly sieveOpeningMm?: number;
       readonly maturityAtCut?: number;
+      /** Forage use flag: prices an early cut with the forage premium/haircut. */
+      readonly use?: 'grain' | 'forage';
       /** Foundation seam (06): rock-trap engagement; damage stays in crop protection. */
       readonly rockTrapEngaged?: boolean;
       /** Frost-harvest gate: explicit override + bounded quality risk. */
@@ -143,6 +163,8 @@ export type WorkOrderEffectData =
       readonly kind: 'spray_field';
       readonly productId: string;
       readonly rateLPerAcre: number;
+      /** Booking this application fulfils; set by the enabling `spray_field` tool. */
+      readonly bookingId?: string;
       /** Foundation seam (04): setup, tank mixes, expired-stock override. */
       readonly nozzleId?: string;
       readonly pressurePsi?: number;
@@ -159,7 +181,16 @@ export type WorkOrderEffectData =
       readonly rateCardId?: string;
       readonly readBack?: SprayReadBack;
       readonly sprayerMachineId?: string;
+      /** Calibration-driven efficacy haircut stamped at completion. */
+      readonly overapplyPct?: number;
+      readonly overlapPct?: number;
       readonly trafficOverride?: boolean;
+      /**
+       * Phenological stage tag for the application (e.g. flowering / Feekes
+       * 10.5.1). Read at harvest to tell a timed head fungicide from a
+       * calendar spray; absent means no stage claim was booked.
+       */
+      readonly growthStageAtApplication?: string;
     }
   | {
       readonly kind: 'irrigate_field';
@@ -167,6 +198,24 @@ export type WorkOrderEffectData =
       /** Foundation seam (05): peak-window weighting + uniformity. */
       readonly growthStage?: string;
       readonly uniformityPct?: number;
+      readonly trafficOverride?: boolean;
+    }
+  | {
+      readonly kind: 'till_soil';
+      /** Catalog-bounded working depth in cm (0 < depthCm <= 20). */
+      readonly depthCm: number;
+      /** Catalog-bounded pass count (1 <= passes <= 3). */
+      readonly passes: number;
+      readonly trafficOverride?: boolean;
+    }
+  | {
+      /** Deep-rip settings seam for tractor-mounted tillage implements. */
+      readonly kind: 'deep_till';
+      /** Validated shank reach in cm; only a deep pass reaches the compacted layer. */
+      readonly workingDepthCm: number;
+      /** Validated shank spacing in cm; tighter spacing raises draft and relief. */
+      readonly shankSpacingCm: number;
+      readonly passes: number;
       readonly trafficOverride?: boolean;
     }
   | {
@@ -212,6 +261,12 @@ export type WorkOrderEffectData =
   | {
       readonly kind: 'verify_field';
       readonly checkKind: VerifyCheckKind;
+      readonly trafficOverride?: boolean;
+    }
+  | {
+      readonly kind: 'construct_structure';
+      readonly structureId: string;
+      readonly conditionGain?: number;
       readonly trafficOverride?: boolean;
     };
 
@@ -275,6 +330,23 @@ export interface WorkOrderState {
   /** REALISM (work-order coverage): idempotent per-zone commit bits; absent until first zone commit. */
   readonly committedZones?: readonly string[];
   readonly machineId: string | null;
+  /**
+   * Machine binding retained at completion. Purpose: the machinery tick must
+   * still see the final progress tick's machine after `completeWorkOrder`
+   * releases `machineId`, so wear/fuel/breakdown/calibration settle once.
+   * Owner: the work-order domain; cleared by releasing the binding, never by
+   * callers. Sync: only the completing transition writes it.
+   */
+  readonly lastMachineId?: string | null;
+  /**
+   * Tractor/paylader power unit behind a mounted implement. Owner: the
+   * activation handler; it is stamped when a catalog implement with a
+   * `required_power_hp` is bound so the implement never has to impersonate a
+   * self-propelled machine. Sync: the implement stays in
+   * `configuredAttachmentId`, and the power unit remains the fuel-paying
+   * `machineId` so the tick charges one diesel burn, never the implement's.
+   */
+  readonly powerUnitId?: string;
   readonly operatorId: string | null;
   /** Foundation seam (10): instruction wording + audit link, traceable without parsing. */
   readonly instructionText?: string;
@@ -284,6 +356,8 @@ export interface WorkOrderState {
   readonly configuredHeaderId?: string;
   /** Foundation seam (04): REI acknowledgement for entry inside the REI window. */
   readonly reiAcknowledgedBy?: string;
+  /** State-derived PPE readiness of the bound operator at activation. */
+  readonly ppeReady?: boolean;
   readonly priority: number;
   readonly createdTick: number;
   /** Crop-year day the order is due; absent when undated. */
@@ -298,6 +372,13 @@ export interface WorkOrderState {
   readonly progressPct: number;
   readonly totalDistanceKm: number;
   readonly remainingDistanceKm: number;
+  /**
+   * Switch time charged by `configure_machine` to a live order. Purpose: keep
+   * attach/header swaps off productive field hours. Owner: the work-order
+   * domain; the scheduler debits it once as lateness. Sync: bounded by
+   * `MAX_SWITCH_HOURS_PENDING` and cleared as it is consumed.
+   */
+  readonly switchHoursPending?: number;
   readonly areaRateAcH: number;
   readonly startedTick: number | null;
   readonly lastProgressTick: number | null;
@@ -1107,6 +1188,7 @@ export function completeWorkOrder(order: WorkOrderState): WorkOrderState {
     ...order,
     status: 'complete',
     machineId: null,
+    lastMachineId: order.machineId,
     operatorId: null,
   };
 }
@@ -1326,6 +1408,23 @@ export function boundMachineIds(orders: readonly WorkOrderState[]): string[] {
           order.status === 'paused_zone_blocked'),
     )
     .map((order) => order.machineId as string);
+}
+
+/** Returns implement IDs committed by active, reserved, or paused orders. */
+export function boundAttachmentIds(
+  orders: readonly WorkOrderState[],
+): string[] {
+  return orders
+    .filter(
+      (order) =>
+        order.configuredAttachmentId !== undefined &&
+        (order.status === 'reserved' ||
+          order.status === 'active' ||
+          order.status === 'paused_weather' ||
+          order.status === 'paused_operator' ||
+          order.status === 'paused_zone_blocked'),
+    )
+    .map((order) => order.configuredAttachmentId as string);
 }
 
 /** Returns IDs of operators committed by active, reserved, or agent-paused orders. */

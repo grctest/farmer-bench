@@ -10,15 +10,50 @@ import {
   type RmaCropId,
   rmaHarvestPriceCentsPerBu,
 } from '../calibrated-finance.ts';
+import type { SimClock } from '../clock.ts';
 import { applyEffects } from '../effects.ts';
+import type { InsurancePolicy } from '../insurance-engine.ts';
 import {
   coverageVoidForFilings,
   cropClaimReadiness,
   indemnityCents,
+  insuranceDenialNotice,
   insuranceSubsidyCents,
 } from '../insurance-engine.ts';
-import type { FarmState } from '../state/types.ts';
+import type { FarmState, NoticeState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
+
+/**
+ * Authoritative denial notice for a crop claim that has recorded claim fields.
+ * Purpose: denials must be observable during interactive phases so an appeal
+ * can be filed before the season ends. Owner: engine/finance. Sync: claimId
+ * matches the filing notice id emitted by the report tool.
+ */
+function claimDenialNotice(
+  policy: InsurancePolicy,
+  deniedCents: number,
+  reason: string,
+  clock: SimClock,
+): NoticeState | null {
+  if (
+    policy.claimLossDay === undefined ||
+    policy.claimYearIndex !== clock.yearIndex
+  ) {
+    return null;
+  }
+  return insuranceDenialNotice(
+    {
+      policyId: policy.policyId,
+      claimId: `NOTICE-INS-CLAIM-${policy.policyId}-${policy.claimYearIndex}-${policy.claimReportedDay ?? policy.claimLossDay}`,
+      deniedCents,
+      lossDay: policy.claimLossDay,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+      reason,
+    },
+    clock,
+  );
+}
 
 // @lat: [[finance-night#Night finance internals#Insurance and payroll]]
 /** Bills insurance premiums due today, posting the farmer-paid share only. */
@@ -123,10 +158,30 @@ export function insuranceSettlementNight(
       (Object.hasOwn(RMA_CROP_PROFILES, cropId)
         ? rmaHarvestPriceCentsPerBu(cropId as RmaCropId)
         : policy.projectedPriceCents);
-    if (
-      policy.insuredAcres > Math.max(1, plantedAcres) * 1.05 &&
-      policy.insuredAcres > 0
-    ) {
+    if (plantedAcres <= 0 && policy.insuredAcres > 0) {
+      // Nothing was planted, so there is no covered yield to indemnify.
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
+      };
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-INS-FRAUD-ZERO-${policy.policyId}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'INSURANCE_FRAUD',
+            message: `No acres planted on ${policy.policyId}; indemnity denied`,
+          },
+        ],
+      };
+      continue;
+    }
+    if (policy.insuredAcres > plantedAcres * 1.05 && policy.insuredAcres > 0) {
       // Fraud: insured acres exceed anything planted. No indemnity, a
       // 25%-of-premium fine, and a notice. The acres stay insured.
       const fine = Math.round(policy.premiumCents * 0.25);
@@ -198,6 +253,12 @@ export function insuranceSettlementNight(
         settledYear: clock.yearIndex,
         settledCents: 0,
       };
+      const denial = claimDenialNotice(
+        policy,
+        indemnity,
+        `coverage void for ${coverageVoid.reasons.join(', ')}`,
+        clock,
+      );
       next = {
         ...next,
         notices: [
@@ -210,6 +271,7 @@ export function insuranceSettlementNight(
             code: 'INSURANCE_COVERAGE_VOID',
             message: `Indemnity denied for ${policy.policyId}: coverage void for ${coverageVoid.reasons.join(', ')}`,
           },
+          ...(denial === null ? [] : [denial]),
         ],
       };
       continue;
@@ -221,6 +283,7 @@ export function insuranceSettlementNight(
         settledYear: clock.yearIndex,
         settledCents: 0,
       };
+      const denial = claimDenialNotice(policy, indemnity, claim.reason, clock);
       next = {
         ...next,
         notices: [
@@ -233,6 +296,7 @@ export function insuranceSettlementNight(
             code: 'INSURANCE_CLAIM_BLOCKED',
             message: `Indemnity blocked for ${policy.policyId}: ${claim.reason}`,
           },
+          ...(denial === null ? [] : [denial]),
         ],
       };
       continue;

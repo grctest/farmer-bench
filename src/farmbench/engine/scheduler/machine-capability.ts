@@ -2,9 +2,14 @@
 import { headerCompatibilityForCrop } from '../application-constraints.ts';
 import { headerMismatchOutcome } from '../harvest.ts';
 import {
+  coldStartFailureRisk,
+  FUEL_TANK_RESERVE_L,
   headerCoversCrop,
+  isFreezingSeason,
   machineDelivered,
   machineGrounded,
+  machineLaidUpForYear,
+  machineServiceOverdue,
 } from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
@@ -16,7 +21,12 @@ export interface MachineCapabilityCatalog {
     readonly id: string;
     readonly capabilities: readonly string[];
     readonly kind?: string;
+    readonly mount?: string;
+    readonly power_hp?: number | null;
+    readonly required_power_hp?: number | null;
     readonly crop_scope?: readonly string[];
+    /** Published payload in short tons; consumed by the haul compliance gate. */
+    readonly payload_tons?: number | null;
   }[];
   readonly crops?: {
     readonly crops: readonly {
@@ -34,20 +44,31 @@ export interface MachineCapabilityVerdict {
     readonly operation?: string;
     readonly machineId?: string;
     readonly headerId?: string;
+    readonly attachmentId?: string;
     readonly cropId?: string;
+    readonly cropScope?: readonly string[];
+    readonly fieldId?: string;
+    readonly installedFieldId?: string;
     readonly reason?: string;
     readonly detail?: string;
     readonly mismatchLossPct?: number;
     readonly mismatchDockageCentsPerBu?: number;
     readonly availableDay?: number | null;
     readonly availableYearIndex?: number | null;
+    readonly layUpYearIndex?: number | null;
     readonly condition?: number;
+    readonly fuelTankL?: number;
+    readonly reserveL?: number;
+    readonly temperatureC?: number;
+    readonly grainTankBu?: number;
+    readonly grainTankCapacityBu?: number;
+    readonly enablingTool?: string;
   };
 }
 
 const OK_VERDICT: MachineCapabilityVerdict = { ok: true, code: 'OK', data: {} };
 
-/** True when a catalog implement is a scoped header or crop lifter. */
+/** True when a catalog implement is a scoped header, lifter or forage mower. */
 export function harvestImplementCoversCrop(
   entry: MachineCapabilityCatalog['machines'][number] | undefined,
   cropId: string,
@@ -55,7 +76,11 @@ export function harvestImplementCoversCrop(
   if (entry === undefined) return false;
   if (!headerCoversCrop(entry.crop_scope ?? [], cropId)) return false;
   if (!entry.capabilities.includes('harvest')) return false;
-  return entry.kind === 'header' || entry.kind === 'specialist';
+  return (
+    entry.kind === 'header' ||
+    entry.kind === 'specialist' ||
+    entry.kind === 'mower'
+  );
 }
 
 /**
@@ -70,12 +95,51 @@ export function machineCapabilityVerdict(
   order: WorkOrderState,
   machine: MachineState,
   catalog?: MachineCapabilityCatalog,
+  /**
+   * Implement resolved at activation time, before the state stamps are
+   * written. Dispatch/auto-resume leave it out and read the persisted stamps.
+   */
+  binding?: { readonly attachmentId?: string },
 ): MachineCapabilityVerdict {
   if (machine.condition <= 0 || machine.outOfService === true) {
     return {
       ok: false,
       code: 'MACHINE_OUT_OF_SERVICE',
       data: { operation: order.operation, machineId: machine.machineId },
+    };
+  }
+  // A lease that has run its term is no longer a farm asset: the Night pass
+  // removes it, and any direct/delayed binding still fails closed rather than
+  // granting a free permanent machine.
+  if (
+    machine.leased === true &&
+    machine.leaseExpiryYearIndex !== undefined &&
+    machine.leaseExpiryDay !== undefined &&
+    (machine.leaseExpiryYearIndex < state.clock.yearIndex ||
+      (machine.leaseExpiryYearIndex === state.clock.yearIndex &&
+        machine.leaseExpiryDay <= state.clock.day))
+  ) {
+    return {
+      ok: false,
+      code: 'MACHINE_NOT_DELIVERED',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        reason: 'lease_expired',
+        enablingTool: 'buy_machine',
+      },
+    };
+  }
+  if (machineLaidUpForYear(machine, state.clock.yearIndex)) {
+    return {
+      ok: false,
+      code: 'MACHINE_LAID_UP',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        layUpYearIndex: machine.layUpYearIndex ?? null,
+        enablingTool: 'unlay_machine',
+      },
     };
   }
   if (machineGrounded(machine)) {
@@ -86,7 +150,44 @@ export function machineCapabilityVerdict(
         operation: order.operation,
         machineId: machine.machineId,
         reason: 'grounded_until_serviced',
+        enablingTool: 'repair_machine',
         condition: machine.condition,
+      },
+    };
+  }
+  // A separately inventoried header is part of usable harvest capacity: a
+  // grounded or broken header must block the combine just like a grounded
+  // power unit. Read the fleet record, never the catalog's condition-free row.
+  const harvestHeaderId =
+    order.operation === 'harvest' && order.effectData?.kind === 'harvest_crop'
+      ? (order.effectData.headerId ??
+        order.configuredHeaderId ??
+        machine.headerId ??
+        machine.configure?.headerId)
+      : undefined;
+  const harvestHeaderMachine =
+    harvestHeaderId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) =>
+            candidate.machineId === harvestHeaderId ||
+            candidate.equipmentId === harvestHeaderId,
+        );
+  if (
+    harvestHeaderMachine !== undefined &&
+    (harvestHeaderMachine.condition <= 0 ||
+      harvestHeaderMachine.outOfService === true ||
+      machineGrounded(harvestHeaderMachine))
+  ) {
+    return {
+      ok: false,
+      code: 'MACHINE_OUT_OF_SERVICE',
+      data: {
+        operation: order.operation,
+        machineId: harvestHeaderMachine.machineId,
+        reason: 'header grounded until serviced',
+        enablingTool: 'repair_machine',
+        condition: harvestHeaderMachine.condition,
       },
     };
   }
@@ -99,6 +200,112 @@ export function machineCapabilityVerdict(
         machineId: machine.machineId,
         availableDay: machine.availableDay ?? null,
         availableYearIndex: machine.availableYearIndex ?? null,
+      },
+    };
+  }
+  if (machineServiceOverdue(machine)) {
+    return {
+      ok: false,
+      code: 'DUE_SERVICE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        enablingTool: 'schedule_maintenance',
+      },
+    };
+  }
+  const workField =
+    order.fieldId.length > 0
+      ? state.fields.find((field) => field.id === order.fieldId)
+      : undefined;
+  const soilTemperatureC = workField?.soil?.temperatureC;
+  const temperatureC =
+    typeof soilTemperatureC === 'number' && Number.isFinite(soilTemperatureC)
+      ? soilTemperatureC
+      : undefined;
+  if (
+    machine.winterDiesel === false &&
+    coldStartFailureRisk(
+      false,
+      isFreezingSeason(state.clock.day, temperatureC),
+    ) > 0
+  ) {
+    return {
+      ok: false,
+      code: 'COLD_START_REFUSED',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        ...(temperatureC === undefined ? {} : { temperatureC }),
+        reason: 'summer diesel cannot start a cold machine',
+        enablingTool: 'refuel',
+      },
+    };
+  }
+  if (
+    machine.fuelTankL !== undefined &&
+    machine.fuelTankL <= FUEL_TANK_RESERVE_L
+  ) {
+    return {
+      ok: false,
+      code: 'FUEL_EMPTY',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        fuelTankL: machine.fuelTankL,
+        reserveL: FUEL_TANK_RESERVE_L,
+        enablingTool: 'refuel',
+      },
+    };
+  }
+  if (
+    (order.operation === 'mulch' || order.operation === 'terminate_cover') &&
+    machine.fuelTankL === undefined
+  ) {
+    return {
+      ok: false,
+      code: 'FUEL_REQUIRED',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        reserveL: FUEL_TANK_RESERVE_L,
+        enablingTool: 'refuel',
+      },
+    };
+  }
+  if (
+    order.operation === 'harvest' &&
+    machine.grainTankCapacityBu !== undefined &&
+    (machine.grainTankBu ?? 0) >= machine.grainTankCapacityBu
+  ) {
+    return {
+      ok: false,
+      code: 'GRAIN_TANK_FULL',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        grainTankBu: machine.grainTankBu ?? 0,
+        grainTankCapacityBu: machine.grainTankCapacityBu,
+        enablingTool: 'unload_grain',
+      },
+    };
+  }
+  // A pivot installed on one field cannot work another field's order without
+  // an explicit reinstall; the stamp is state-derived from configure_machine.
+  if (
+    machine.installedFieldId !== undefined &&
+    order.fieldId !== undefined &&
+    machine.installedFieldId !== order.fieldId
+  ) {
+    return {
+      ok: false,
+      code: 'WRONG_FIELD',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        fieldId: order.fieldId,
+        installedFieldId: machine.installedFieldId,
+        enablingTool: 'configure_machine',
       },
     };
   }
@@ -119,22 +326,244 @@ export function machineCapabilityVerdict(
   const boundEquip = machine.equipmentId
     ? machines.find((entry) => entry.id === machine.equipmentId)
     : undefined;
-  if (
-    boundEquip !== undefined &&
-    !boundEquip.capabilities.includes(order.operation) &&
-    (order.operation === 'spray' || order.operation === 'harvest')
-  ) {
-    const capableOwned = state.machinery.machines.some((owned) => {
-      const entry = owned.equipmentId
-        ? machines.find((candidate) => candidate.id === owned.equipmentId)
+  const attachmentId =
+    binding?.attachmentId ??
+    order.configuredAttachmentId ??
+    machine.attachmentId ??
+    machine.configure?.attachmentId;
+  const attachment = attachmentId
+    ? machines.find((entry) => entry.id === attachmentId)
+    : undefined;
+  // Crop scope belongs to the bound implement, never to a caller label. Mow,
+  // rake, cover termination and a headerless harvest all refuse a crop the
+  // implement's catalog scope does not cover, instead of silently no-oping or
+  // stranding a QUEUED order. An explicitly configured header stays on the
+  // header-compatibility path below so its priced mismatch is preserved.
+  const cropScopedOperation =
+    order.operation === 'mow_forage' ||
+    order.operation === 'rake_forage' ||
+    order.operation === 'terminate_cover' ||
+    order.operation === 'harvest';
+  const configuredHeader =
+    order.effectData?.kind === 'harvest_crop'
+      ? (order.effectData.headerId ??
+        order.configuredHeaderId ??
+        machine.headerId ??
+        machine.configure?.headerId)
+      : undefined;
+  if (cropScopedOperation && configuredHeader === undefined) {
+    const effectCrop =
+      order.effectData?.kind === 'harvest_crop' ||
+      order.effectData?.kind === 'forage_field'
+        ? order.effectData.cropId
         : undefined;
-      return entry?.capabilities.includes(order.operation) === true;
-    });
-    if (!capableOwned) {
+    const cropId = workField?.cropStand?.cropId ?? effectCrop;
+    const scopeEntry = attachment ?? boundEquip;
+    if (
+      cropId !== undefined &&
+      scopeEntry?.crop_scope !== undefined &&
+      !headerCoversCrop(scopeEntry.crop_scope, cropId)
+    ) {
       return {
         ok: false,
-        code: 'NO_CAPABLE_EQUIPMENT',
-        data: { operation: order.operation, machineId: machine.machineId },
+        code: 'CROP_SCOPE_MISMATCH',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          cropId,
+          cropScope: [...scopeEntry.crop_scope],
+          reason: `${order.operation} implement does not cover ${cropId}`,
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
+  }
+  // Deep tillage, rolling and mechanical weeding are only possible through a
+  // mounted implement. A bare tractor must not be auto-dispatched just because
+  // the fleet owns one; the bound implement supplies both the operation and
+  // its published horsepower requirement.
+  const mountedOperation =
+    (order.operation === 'till' ||
+      order.operation === 'roll' ||
+      order.operation === 'weed') &&
+    machines.some(
+      (entry) =>
+        entry.mount === 'tractor' &&
+        entry.capabilities.includes(order.operation),
+    );
+  if (
+    mountedOperation &&
+    attachment === undefined &&
+    boundEquip?.capabilities.includes(order.operation) !== true
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        reason: `${order.operation} requires a mounted implement on a tractor with enough horsepower`,
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
+  // A tractor-mounted implement cannot power its own order: without a real
+  // power unit the published required_power_hp has no engine to draw from.
+  if (
+    attachment === undefined &&
+    boundEquip?.mount === 'tractor' &&
+    boundEquip.required_power_hp !== undefined &&
+    boundEquip.required_power_hp !== null
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        reason:
+          `implement needs ${boundEquip.required_power_hp} hp but the power unit offers ` +
+          `${boundEquip.power_hp ?? 'unknown'} hp`,
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
+  const attachmentMachine =
+    attachmentId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) =>
+            candidate.machineId === attachmentId ||
+            candidate.equipmentId === attachmentId,
+        );
+  if (
+    attachmentMachine !== undefined &&
+    machineLaidUpForYear(attachmentMachine, state.clock.yearIndex)
+  ) {
+    return {
+      ok: false,
+      code: 'MACHINE_LAID_UP',
+      data: {
+        operation: order.operation,
+        machineId: attachmentMachine.machineId,
+        layUpYearIndex: attachmentMachine.layUpYearIndex ?? null,
+        enablingTool: 'unlay_machine',
+      },
+    };
+  }
+  // Lime settles on the bound spreader, never on the fleet-wide `fertilize`
+  // capability: a bare tractor (or an un-kitted spreader) must not execute a
+  // lime order just because some other machine in the fleet could.
+  if (order.effectData?.kind === 'lime_soil') {
+    const spreaderRef = order.effectData.spreaderId ?? attachmentId;
+    const spreaderState =
+      spreaderRef === undefined
+        ? undefined
+        : state.machinery.machines.find(
+            (candidate) =>
+              candidate.machineId === spreaderRef ||
+              candidate.equipmentId === spreaderRef,
+          );
+    const spreaderCatalog =
+      spreaderState === undefined
+        ? undefined
+        : machines.find((entry) => entry.id === spreaderState.equipmentId);
+    const kitted =
+      spreaderState?.configure?.installedOptions?.includes(
+        'lime_spreader_kit',
+      ) === true;
+    const spreaderBound =
+      spreaderState !== undefined &&
+      (spreaderState.machineId === machine.machineId ||
+        (attachmentId !== undefined &&
+          (spreaderState.machineId === attachmentId ||
+            spreaderState.equipmentId === attachmentId)));
+    if (
+      spreaderState === undefined ||
+      spreaderCatalog === undefined ||
+      spreaderCatalog.kind !== 'spreader' ||
+      !spreaderCatalog.capabilities.includes('fertilize') ||
+      !kitted ||
+      !spreaderBound
+    ) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          reason: 'lime requires a lime-capable spreader',
+          enablingTool:
+            spreaderState === undefined ? 'buy_machine' : 'configure_machine',
+        },
+      };
+    }
+  }
+  if (
+    attachment !== undefined &&
+    order.operation !== 'transport_machine' &&
+    order.operation !== 'custom_hire'
+  ) {
+    if (!attachment.capabilities.includes(order.operation)) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          attachmentId: attachment.id,
+          reason: `configured implement cannot perform ${order.operation}`,
+        },
+      };
+    }
+    const requiredHp = attachment.required_power_hp;
+    if (requiredHp !== null && requiredHp !== undefined) {
+      const powerHp = boundEquip?.power_hp ?? null;
+      if (powerHp === null || powerHp < requiredHp) {
+        return {
+          ok: false,
+          code: 'IMPLEMENT_INCOMPATIBLE',
+          data: {
+            operation: order.operation,
+            machineId: machine.machineId,
+            attachmentId: attachment.id,
+            reason:
+              `implement needs ${requiredHp} hp but the power unit offers ` +
+              `${powerHp ?? 'unknown'} hp`,
+          },
+        };
+      }
+    }
+  }
+
+  // A scoped planter (e.g. the [potato] four-row unit) fails closed when the
+  // ordered crop is outside its catalog crop_scope. An empty scope is the
+  // legacy unrestricted grain planter, so only a published scope constrains
+  // the order. This lives in the one verdict shared by activation and
+  // scheduler dispatch so neither path can be bypassed by a field label.
+  if (order.operation === 'plant' && order.effectData?.kind === 'plant_crop') {
+    const plannedCropId = order.effectData.cropId;
+    const scopedPlanter =
+      boundEquip?.capabilities.includes('plant') === true
+        ? boundEquip
+        : attachment?.capabilities.includes('plant') === true
+          ? attachment
+          : undefined;
+    if (
+      scopedPlanter !== undefined &&
+      (scopedPlanter.crop_scope?.length ?? 0) > 0 &&
+      !headerCoversCrop(scopedPlanter.crop_scope ?? [], plannedCropId)
+    ) {
+      return {
+        ok: false,
+        code: 'CROP_SCOPE_MISMATCH',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          cropId: plannedCropId,
+          reason: 'planter crop scope does not cover this crop',
+          enablingTool: 'plant_field',
+        },
       };
     }
   }
@@ -144,6 +573,10 @@ export function machineCapabilityVerdict(
     order.effectData?.kind === 'harvest_crop'
   ) {
     const { cropId } = order.effectData;
+    // An order created with `mismatchOverride` carries an acknowledged header
+    // mismatch. The gate then permits binding and the priced field loss is
+    // settled onto the lot instead of the order being a dead refusal.
+    const mismatchAcknowledged = order.effectData.headerMismatch === true;
     const headerId =
       order.effectData.headerId ??
       order.configuredHeaderId ??
@@ -172,7 +605,7 @@ export function machineCapabilityVerdict(
         cropId,
         headerRecord.id,
       );
-      if (!decision.compatible) {
+      if (!decision.compatible && !mismatchAcknowledged) {
         const referencePriceCentsPerBu = Math.max(
           0,
           Math.round(
@@ -199,10 +632,20 @@ export function machineCapabilityVerdict(
         };
       }
     }
+    // BDL-001: the effective harvest implement — an explicit/configured header,
+    // the bound attachment, or the machine's own catalog row — must itself cover
+    // this crop and carry the `harvest` capability. A scoped lifter owned
+    // elsewhere in the fleet cannot legitimize an incompatible bound implement.
+    const effectiveImplement = headerRecord ?? attachment ?? boundEquip;
     if (
-      headerId === undefined &&
-      (machine.headerId ?? machine.configure?.headerId) === undefined &&
-      !machines.some((entry) => harvestImplementCoversCrop(entry, cropId))
+      !mismatchAcknowledged &&
+      effectiveImplement !== undefined &&
+      (effectiveImplement.kind === 'header' ||
+        effectiveImplement.kind === 'specialist') &&
+      !(
+        effectiveImplement.capabilities.includes('harvest') &&
+        headerCoversCrop(effectiveImplement.crop_scope ?? [], cropId)
+      )
     ) {
       return {
         ok: false,
@@ -211,10 +654,115 @@ export function machineCapabilityVerdict(
           operation: order.operation,
           machineId: machine.machineId,
           cropId,
-          reason: 'no capable harvest implement for this crop',
+          reason: 'bound harvest implement does not cover this crop',
+          enablingTool: 'configure_machine',
         },
       };
     }
+    const rootCrop = cropId === 'sugar_beet' || cropId === 'potato';
+    // A scoped lifter owned elsewhere in the fleet cannot make an
+    // incompatible bound unit legal: the bound machine, its configured
+    // attachment or its explicit header must itself cover the root crop.
+    const boundScopedImplement =
+      harvestImplementCoversCrop(boundEquip, cropId) ||
+      harvestImplementCoversCrop(attachment, cropId) ||
+      harvestImplementCoversCrop(headerRecord, cropId);
+    const catalogScopedImplement = machines.some((entry) =>
+      harvestImplementCoversCrop(entry, cropId),
+    );
+    // Root crops need the bound scoped lifter (or an explicitly bound header).
+    // A catalog-wide implement owned elsewhere is not enough: buying and
+    // binding the lifter is the capital decision the root-crop persona
+    // advertises. Other crops keep the legacy catalog-wide fallback for
+    // direct engine callers.
+    if (
+      headerId === undefined &&
+      (machine.headerId ?? machine.configure?.headerId) === undefined &&
+      (rootCrop ? !boundScopedImplement : !catalogScopedImplement)
+    ) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          cropId,
+          reason: rootCrop
+            ? 'root-crop harvest requires an owned scoped lifter or an explicitly bound header'
+            : 'no capable harvest implement for this crop',
+          ...(rootCrop ? { enablingTool: 'buy_machine' } : {}),
+        },
+      };
+    }
+  }
+  // The fleet-wide `fleetCaps` check above is only a catalog diagnostic: a
+  // capable machine owned elsewhere cannot make an incapable bound unit legal.
+  // The bound machine (or its explicitly attached implement) must carry the
+  // operation itself for every capability-gated job — spray/harvest and the
+  // truck operations (haul, unload_grain, transport_machine) alike.
+  if (
+    (order.operation === 'spray' ||
+      order.operation === 'harvest' ||
+      order.operation === 'haul' ||
+      order.operation === 'unload_grain' ||
+      order.operation === 'transport_machine') &&
+    boundEquip !== undefined &&
+    !boundEquip.capabilities.includes(order.operation) &&
+    attachment?.capabilities.includes(order.operation) !== true
+  ) {
+    return {
+      ok: false,
+      code: 'NO_CAPABLE_EQUIPMENT',
+      data: { operation: order.operation, machineId: machine.machineId },
+    };
+  }
+  // Irrigation is a self-propelled capability too: a tractor with an operator
+  // must not perform an irrigate_run/winterise_irrigation order. The bound
+  // machine's own catalog row is authoritative, never a caller-supplied label.
+  if (
+    (order.operation === 'irrigate_run' ||
+      order.operation === 'winterise_irrigation') &&
+    boundEquip !== undefined &&
+    !boundEquip.capabilities.includes(order.operation)
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        reason: `machine lacks ${order.operation} capability`,
+      },
+    };
+  }
+  // Every other operation follows the same per-machine rule: a fleet-wide
+  // catalog entry never makes an incapable bound unit legal. The machine's own
+  // catalog row, or an explicitly attached implement, must carry the job.
+  const alreadyBoundGated =
+    order.operation === 'till' ||
+    order.operation === 'spray' ||
+    order.operation === 'harvest' ||
+    order.operation === 'haul' ||
+    order.operation === 'unload_grain' ||
+    order.operation === 'transport_machine' ||
+    order.operation === 'irrigate_run' ||
+    order.operation === 'winterise_irrigation';
+  if (
+    !alreadyBoundGated &&
+    order.operation !== 'custom_hire' &&
+    boundEquip !== undefined &&
+    !boundEquip.capabilities.includes(order.operation) &&
+    attachment?.capabilities.includes(order.operation) !== true
+  ) {
+    return {
+      ok: false,
+      code: 'NO_CAPABLE_EQUIPMENT',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        enablingTool: 'configure_machine',
+      },
+    };
   }
   return OK_VERDICT;
 }

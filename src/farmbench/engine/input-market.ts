@@ -9,6 +9,7 @@ import { uniform } from '../core/rng.ts';
 import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
+  isApprovedSeedSku,
   REFUGE_REQUIRED_PCT,
   refugeComplianceMet,
   SPECIALTY_PROGRAMME_TERMS,
@@ -1051,7 +1052,7 @@ function refugeRequirementForSeedProduct(
     }
     if (
       terms.approvedSkuIds.length > 0 &&
-      !terms.approvedSkuIds.includes(productId)
+      !isApprovedSeedSku(contract.programmeId, productId)
     ) {
       continue;
     }
@@ -1241,13 +1242,18 @@ export function requireSeedInventoryForPlantOrder(
   if (
     !Number.isFinite(request.seedUnits) ||
     request.seedUnits <= 0 ||
+    !Number.isSafeInteger(request.seedUnits) ||
     request.cropId.length === 0
   ) {
     return {
       state,
       ok: false,
       code: 'VALIDATION_ERROR',
-      data: { workOrderId: request.workOrderId, seedUnits: request.seedUnits },
+      data: {
+        workOrderId: request.workOrderId,
+        seedUnits: request.seedUnits,
+        reason: 'seedUnits must be a whole-number quantity',
+      },
     };
   }
   const supply = seedInventoryForPlantOrder(state, request);

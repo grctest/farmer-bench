@@ -5,7 +5,6 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   AUCTION_RELIST_COST_CENTS,
   auctionHammerWithReserve,
-  auctionMeetsReserve,
   auctionRealisedGrossCents,
   auctionSettlement,
   fullConditionValueCents,
@@ -155,6 +154,13 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             data: { machineId: listing.machineId },
           };
         }
+        if (boundMachineIds(state.workOrders).includes(listing.machineId)) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: { listingId, machineId: listing.machineId },
+          };
+        }
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
           machine.machineId,
@@ -301,10 +307,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             bookCents,
             grossCents: settlement.grossCents,
             noisePct: realised.noisePct,
-            reserveMet: auctionMeetsReserve(
-              settlement.grossCents,
-              listing.reservePriceCents,
-            ),
+            reserveMet: hammer.reserveMet,
             commissionCents: settlement.commissionCents,
             transportCents: settlement.transportCents,
             proceedsCents: proceeds,
@@ -323,7 +326,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       action: 'relist_auction',
       phase: 'M/A/E',
       description:
-        'Relist a not_sold machinery auction for another sale day, collecting the flat relist fee. An optional new reserve replaces the failed one.',
+        'Relist a not_sold machinery auction for another sale day, collecting the flat relist fee. The published 7,500¢ fee is charged here at relist time, not at the failed-sale settlement (which only records the amount as information); an optional new reserve replaces the failed one. A successful first auction never posts this fee.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const listingId = stringArgAny(input, 'listingId', 'listing_id', 'id');
@@ -343,6 +346,29 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               status: listing.status,
               reason: 'only a not_sold listing can be relisted',
             },
+          };
+        }
+        const machine = state.machinery.machines.find(
+          (item) => item.machineId === listing.machineId,
+        );
+        if (machine?.leased === true) {
+          return {
+            state,
+            code: 'LEASED_MACHINE',
+            data: {
+              listingId,
+              machineId: listing.machineId,
+              reason:
+                'leased kit cannot be relisted; return it at lease expiry',
+              enablingTool: 'end_lease',
+            },
+          };
+        }
+        if (boundMachineIds(state.workOrders).includes(listing.machineId)) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: { listingId, machineId: listing.machineId },
           };
         }
         const lien = lienSaleGuard(

@@ -102,7 +102,7 @@ export function compactionUplift(input: {
   const pressureKpa = input.tyrePressureKpa ?? 0;
   const wetness = input.waterFilledPoreSpace ?? input.saturation;
   const wet = wetness > 0.85;
-  const weightTerm = Math.min(1, weightKg / 20_000) * (wet ? 0.1 : 0.03);
+  const weightTerm = Math.min(1, weightKg / 6_000) * (wet ? 0.12 : 0.04);
   const pressureTerm =
     pressureKpa <= 0
       ? 0
@@ -164,16 +164,77 @@ export function stoneQualityFactor(
   cropId?: string,
 ): number {
   const dockage = stoneBruiseDockagePct(stoneLoad);
-  const sensitivity =
-    cropId !== undefined && STONE_SENSITIVE_CROPS.has(cropId) ? 1.5 : 1;
-  return Math.max(0.7, 1 - dockage * sensitivity);
+  return Math.max(0.7, 1 - dockage * stoneDockageSensitivityForCrop(cropId));
 }
 
-/** Root crops whose lifters and buyers punish stony seedbeds. */
+/**
+ * Crops whose lifters and buyers punish stony seedbeds. Dry beans join the root
+ * crops on the published stone-ceiling concern: stones split the seed coat and
+ * raise foreign matter, so they pay the full dock rather than the gentler
+ * small-grain band.
+ */
 export const STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
   'potato',
   'sugar_beet',
+  'dry_bean',
 ]);
+
+/** Small grains that pay a grain-appropriate stone dockage, not root bruise. */
+export const SMALL_GRAIN_STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
+  'oats',
+  'barley',
+  'winter_wheat',
+]);
+
+/**
+ * Hand-picked fruit that still bruises on stony ground. Provisional: the
+ * pumpkin prompt names stony ground as a worst case, but no calibrated fruit
+ * bruise curve is published, so the dock uses a gentler multiplier than root
+ * lifters. Owner: soil grading; Sync: keep the multiplier distinct from the
+ * root and small-grain curves below.
+ */
+export const FRUIT_STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
+  'pumpkin',
+]);
+
+/**
+ * Oilseeds whose small hard seed is bruised and dockaged by stones in the
+ * seedbed. Provisional gentler curve than root lifters (estimate/low).
+ */
+export const OILSEED_STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
+  'sunflower',
+  // Tiny canola seed cracks on stones; the same oilseed bruise curve applies.
+  'canola',
+]);
+
+/** True when a crop's settlement or harvester is exposed to field stones. */
+export function isStoneSensitiveCrop(cropId: string): boolean {
+  return (
+    STONE_SENSITIVE_CROPS.has(cropId) ||
+    SMALL_GRAIN_STONE_SENSITIVE_CROPS.has(cropId) ||
+    FRUIT_STONE_SENSITIVE_CROPS.has(cropId) ||
+    OILSEED_STONE_SENSITIVE_CROPS.has(cropId)
+  );
+}
+
+/**
+ * Crop-specific multiplier on the base stone bruise dockage.
+ * Purpose: root lifters take 1.5x, small-grain headers 0.5x, hand-picked fruit
+ * 0.6x — picking avoids most stones but bruised fruit still docks — and oilseed
+ * 0.7x for bruised seed in a stony bed.
+ * Owner: soil grading; keeps the grain, root, fruit and oilseed curves distinct.
+ * Sync: update with all four stone-sensitive crop sets.
+ */
+export function stoneDockageSensitivityForCrop(
+  cropId: string | undefined,
+): number {
+  if (cropId === undefined) return 1;
+  if (STONE_SENSITIVE_CROPS.has(cropId)) return 1.5;
+  if (SMALL_GRAIN_STONE_SENSITIVE_CROPS.has(cropId)) return 0.5;
+  if (FRUIT_STONE_SENSITIVE_CROPS.has(cropId)) return 0.6;
+  if (OILSEED_STONE_SENSITIVE_CROPS.has(cropId)) return 0.7;
+  return 1;
+}
 
 /** Bruise dockage share (0..0.12) priced at settlement from stone load. */
 export function stoneBruiseDockagePct(stoneLoad: number | undefined): number {
@@ -185,6 +246,55 @@ export function stoneBruiseDockagePct(stoneLoad: number | undefined): number {
 export function stoneDamageProbability(stoneLoad: number | undefined): number {
   const load = Math.max(0, Math.min(3, Math.trunc(stoneLoad ?? 0)));
   return Math.max(0, Math.min(0.3, load * 0.1));
+}
+
+/**
+ * Published stone-load ceiling by crop: the load at or below which a stone-pick
+ * pass is not economically justified. Purpose: gives observation and the
+ * work-order gate one crop-specific threshold instead of a binary sensitive set.
+ * Owner: soil grading. Sync: keys come from the catalog crop ids in the stone
+ * sensitivity sets above; the fallback covers tolerant or unmapped crops.
+ */
+export const STONE_CEILING_BY_CROP: Readonly<Record<string, number>> = {
+  potato: 0,
+  sugar_beet: 0,
+  dry_bean: 0,
+  oats: 1,
+  barley: 1,
+  winter_wheat: 1,
+  pumpkin: 1,
+  sunflower: 2,
+  canola: 2,
+};
+
+/** Ceiling for a bare or unmapped seedbed: light stone loads need no pass. */
+export const DEFAULT_STONE_CEILING = 1;
+
+/** Crop-specific stone-load ceiling used by observation and the order gate. */
+export function stoneCeilingByCrop(cropId: string | undefined): number {
+  if (cropId === undefined) return DEFAULT_STONE_CEILING;
+  const ceiling = STONE_CEILING_BY_CROP[cropId];
+  return typeof ceiling === 'number' ? ceiling : DEFAULT_STONE_CEILING;
+}
+
+/**
+ * Projected stone-bruise settlement loss as a percentage (0..100).
+ * Purpose: an agent compares the before/after percentage against the crop's
+ * ceiling before committing a pass. Owner: soil grading. Sync: derived from
+ * `stoneBruiseDockagePct` and the crop sensitivity curve, never from caller
+ * economics; keep percent and fraction units distinct at every call site.
+ */
+export function stoneBruiseRiskPct(
+  stoneLoad: number | undefined,
+  cropId?: string,
+): number {
+  return (
+    Math.round(
+      stoneBruiseDockagePct(stoneLoad) *
+        stoneDockageSensitivityForCrop(cropId) *
+        10_000,
+    ) / 100
+  );
 }
 
 /** Seasons before lime without a re-test goes stale (provisional). */
@@ -313,6 +423,10 @@ export interface SoilGradingQualityInput {
   /** Live water-filled pore space; raises the drag of an already-smeared field. */
   readonly waterFilledPoreSpace?: number;
   readonly saturation?: number;
+  /** Subsoil compaction left by past traffic; deep ripping lowers it. */
+  readonly deepCompaction?: number;
+  /** Effective rooting depth in cm; only extends after a deep pass. */
+  readonly rootingDepthCm?: number;
 }
 
 /**
@@ -331,10 +445,19 @@ export function soilGradingQualityFactor(
         })
       : 0;
   const compaction = Math.max(0, Math.min(1, input.compaction + wetUplift));
+  // Deep compaction and rooting depth are state-derived: a compacted subsoil
+  // layer drags uptake even when the surface reads loose, and a deep rip that
+  // extends rooting depth recovers part of it. Fields without the seam keep
+  // the prior factor (both terms neutral at zero / absent).
+  const deepCompaction = Math.max(0, Math.min(1, input.deepCompaction ?? 0));
+  const rootingDepthCm = Math.max(0, Math.min(200, input.rootingDepthCm ?? 60));
+  const rootingFactor =
+    1 - deepCompaction * 0.08 + (rootingDepthCm - 60) * 0.0005;
   return (
     soilClassYieldMultiplier(input.soilClass) *
     compactionYieldFactor(compaction) *
     stoneQualityFactor(input.stoneLoad, input.cropId) *
+    Math.max(0.85, Math.min(1.05, rootingFactor)) *
     (input.lime === undefined ? 1 : limeStalenessYieldFactor(input.lime))
   );
 }

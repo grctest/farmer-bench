@@ -1,0 +1,429 @@
+/** Acceptance regressions for the beef cow-calf readiness fixes (BC-01..BC-13). */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import {
+  CALIBRATED_GROWTH_RATIO,
+  createLivestockSystem,
+  GROWTH_SPECIES,
+} from '../../../src/farmbench/engine/livestock.ts';
+import {
+  advanceAnimalsGrowth,
+  calveAnimals,
+} from '../../../src/farmbench/engine/livestock-cohorts.ts';
+import {
+  epdAdjustedBirthWeightKg,
+  epdGrowthMultiplier,
+} from '../../../src/farmbench/engine/livestock-genetics.ts';
+import { calfCullGrade } from '../../../src/farmbench/engine/livestock-processing.ts';
+import { evaluateRation } from '../../../src/farmbench/engine/livestock-ration.ts';
+import { livestockSaleGate } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { HerdState } from '../../../src/farmbench/engine/state/herd-state.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { speciesForLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
+
+const catalog = await loadCatalogBundle();
+const SEED = 'animals-beef-cow-calf';
+
+function invoke(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown>,
+  seed: string = SEED,
+) {
+  const entry = TOOL_REGISTRY.find((candidate) => candidate.name === name);
+  if (entry === undefined) throw new Error(`missing tool ${name}`);
+  return entry.invoke(state, args, { catalog, seed });
+}
+
+function beefHerd(overrides: Partial<HerdState> = {}): HerdState {
+  return {
+    id: 'H-BEEF',
+    speciesId: 'beef_cow_calf',
+    head: 6,
+    valueCents: 900_000,
+    healthPct: 100,
+    daysSinceBirth: 7,
+    avgWeightKg: 35,
+    ...overrides,
+  };
+}
+
+function withHerd(herd: HerdState): FarmState {
+  const base = buildStartingState(catalog);
+  return {
+    ...base,
+    livestock: [
+      ...base.livestock.filter((candidate) => candidate.id !== herd.id),
+      herd,
+    ],
+  };
+}
+
+function herdOf(state: FarmState): HerdState {
+  const herd = state.livestock.find((candidate) => candidate.id === 'H-BEEF');
+  if (herd === undefined) throw new Error('missing beef herd');
+  return herd;
+}
+
+describe('BC-01 / BC-02 wean gates are state-derived', () => {
+  test('a day-7 calf cannot be processed into a full-price beef-calf lot', () => {
+    const state = withHerd(beefHerd());
+    const result = invoke('process_livestock', state, {
+      herdId: 'H-BEEF',
+      headCount: 6,
+      product: 'beef-calf',
+    });
+    expect(result.code).toBe('WEAN_NOT_READY');
+    expect(result.state).toBe(state);
+    expect(result.state.inventory.length).toBe(state.inventory.length);
+    expect(herdOf(result.state).head).toBe(6);
+    expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
+  });
+
+  test('forged wean age and weight do not mint weanedHead or premium', () => {
+    const state = withHerd(beefHerd({ avgWeightKg: 35 }));
+    const result = invoke('manage_livestock', state, {
+      action: 'wean',
+      herdId: 'H-BEEF',
+      headCount: 6,
+      daysSinceBirth: 180,
+      weightKg: 250,
+    });
+    expect(result.code).toBe('WEAN_NOT_READY');
+    expect(herdOf(result.state).weanedHead ?? 0).toBe(0);
+    const data = result.data as { ignoredArgs?: string[] };
+    expect(data.ignoredArgs).toContain('daysSinceBirth');
+    expect(data.ignoredArgs).toContain('weightKg');
+  });
+
+  test('a grown, genuinely weaned calf processes and sells with the premium', () => {
+    let state = withHerd(
+      beefHerd({
+        daysSinceBirth: 200,
+        avgWeightKg: 250,
+        weanedHead: 6,
+        conditionScore: 4,
+      }),
+    );
+    const wean = invoke('manage_livestock', state, {
+      action: 'wean',
+      herdId: 'H-BEEF',
+      headCount: 6,
+    });
+    expect(wean.code).toBe('OK');
+    state = withHerd(herdOf(wean.state));
+    const processed = invoke('process_livestock', state, {
+      herdId: 'H-BEEF',
+      headCount: 2,
+      product: 'beef-calf',
+    });
+    expect(processed.code).toBe('OK');
+    const lot = processed.state.inventory.find(
+      (candidate) => candidate.productId === 'beef-calf',
+    );
+    expect(lot).toBeDefined();
+    expect(lot?.grade).toBe('A');
+    for (const seed of ['bc01-a', 'bc01-b', 'bc01-c', 'bc01-d', 'bc01-e']) {
+      const sold = invoke(
+        'sell_product',
+        processed.state,
+        { product: 'beef-calf', quantity: 2 },
+        seed,
+      );
+      if (sold.code !== 'OK') continue;
+      const data = sold.data as { weanedHeadPremiumCents?: number };
+      expect(data.weanedHeadPremiumCents ?? 0).toBeGreaterThan(0);
+      return;
+    }
+    throw new Error('no seed produced a passing residue test');
+  });
+});
+
+describe('BC-03 / BC-04 EPDs, grade and live growth', () => {
+  test('EPD frame lifts birth weight and bounded gain', () => {
+    expect(epdAdjustedBirthWeightKg(35, 2)).toBeGreaterThan(35);
+    const curve = { weanWeightKg: 250, marketWeightKg: 550 };
+    expect(epdGrowthMultiplier(curve, { weaning_weight: 42 })).toBeGreaterThan(
+      1,
+    );
+    expect(
+      epdGrowthMultiplier(curve, { weaning_weight: 42 }),
+    ).toBeLessThanOrEqual(1.1);
+
+    const base = calveAnimals(
+      [],
+      [{ id: 'D1', herdId: 'H-BEEF', sex: 'female' }],
+      {
+        seed: SEED,
+        yearIndex: 0,
+        day: 284,
+        phase: 'N',
+        herdId: 'H-BEEF',
+        speciesId: 'beef_cow_calf',
+      },
+    );
+    const sired = calveAnimals(
+      [],
+      [{ id: 'D1', herdId: 'H-BEEF', sex: 'female' }],
+      {
+        seed: SEED,
+        yearIndex: 0,
+        day: 284,
+        phase: 'N',
+        herdId: 'H-BEEF',
+        speciesId: 'beef_cow_calf',
+        sireEpds: { birth_weight: 4 },
+      },
+    );
+    expect(sired.newborns[0]?.weightKg ?? 0).toBeGreaterThan(
+      base.newborns[0]?.weightKg ?? 0,
+    );
+
+    const animal = {
+      id: 'A1',
+      herdId: 'H-BEEF',
+      ageDays: 180,
+      weightKg: 200,
+      status: 'active' as const,
+    };
+    const plain = advanceAnimalsGrowth([animal], {
+      speciesId: 'beef_cow_calf',
+      feedShare: 1,
+    });
+    const framed = advanceAnimalsGrowth([animal], {
+      speciesId: 'beef_cow_calf',
+      feedShare: 1,
+      epds: { weaning_weight: 42, yearling_weight: 68 },
+    });
+    expect(framed[0]?.weightKg ?? 0).toBeGreaterThanOrEqual(
+      plain[0]?.weightKg ?? 0,
+    );
+  });
+
+  test('condition and welfare drive a real calf/cull grade', () => {
+    expect(
+      calfCullGrade({ avgWeightKg: 400, conditionScore: 4, welfareScore: 90 }),
+    ).toBe('A');
+    expect(
+      calfCullGrade({ avgWeightKg: 400, conditionScore: 2, welfareScore: 30 }),
+    ).toBe('C');
+    expect(
+      calfCullGrade({
+        avgWeightKg: 400,
+        conditionScore: 2,
+        welfareScore: 30,
+        epds: { marbling: 0.4 },
+      }),
+    ).toBe('B');
+  });
+
+  test('a fed beef herd gains weight on the live growth curve', () => {
+    expect(GROWTH_SPECIES).toContain('beef_cow_calf');
+    expect(CALIBRATED_GROWTH_RATIO['beef_cow_calf']).toBeGreaterThan(0);
+    const state = withHerd(
+      beefHerd({
+        daysSinceBirth: 300,
+        avgWeightKg: 300,
+        feedReserveKg: 10_000,
+      }),
+    );
+    const system = createLivestockSystem(catalog.animals);
+    const next = system.run(state, {
+      completedClock: clockAtTick(3),
+      seed: SEED,
+    }) as FarmState;
+    expect(herdOf(next).avgWeightKg ?? 0).toBeGreaterThan(300);
+    expect(herdOf(next).avgWeightKg ?? 0).toBeLessThanOrEqual(550);
+  });
+});
+
+describe('BC-05 / BC-06 catalog ration and herd minimum', () => {
+  test('hay-only ration names the missing mineral', () => {
+    const complete = evaluateRation('beef_cow_calf', ['hay', 'mineral-mix']);
+    const hayOnly = evaluateRation('beef_cow_calf', ['hay']);
+    expect(complete.complete).toBe(true);
+    expect(hayOnly.complete).toBe(false);
+    expect(hayOnly.missing).toContain('mineral-mix');
+  });
+
+  test('a five-head beef purchase is rejected before any state change', () => {
+    const state = buildStartingState(catalog);
+    const rejected = invoke('buy_livestock', state, {
+      speciesId: 'beef_cow_calf',
+      head: 5,
+    });
+    expect(rejected.code).toBe('BATCH_BELOW_MINIMUM');
+    expect(rejected.state.livestock).toBe(state.livestock);
+    expect(rejected.state.finance.cashCents).toBe(state.finance.cashCents);
+    const accepted = invoke('buy_livestock', state, {
+      speciesId: 'beef_cow_calf',
+      head: 6,
+    });
+    expect(accepted.code).toBe('OK');
+  });
+});
+
+describe('BC-07 duplicate chores and procedures', () => {
+  test('a second water chore in the same tick is rejected', () => {
+    const state = withHerd(beefHerd());
+    const first = invoke('husbandry_task', state, {
+      herdId: 'H-BEEF',
+      task: 'water',
+    });
+    expect(first.code).toBe('OK');
+    const second = invoke('husbandry_task', first.state, {
+      herdId: 'H-BEEF',
+      task: 'water',
+    });
+    expect(second.code).toBe('PRECONDITION_FAILED');
+    expect(herdOf(second.state).waterReserveL).toBe(
+      herdOf(first.state).waterReserveL,
+    );
+  });
+
+  test('a second routine procedure in the same tick is rejected', () => {
+    const state = withHerd(beefHerd());
+    const args = {
+      herdId: 'H-BEEF',
+      action: 'dehorn',
+      operatorId: 'W-owner',
+    };
+    const first = invoke('manage_livestock', state, args);
+    expect(first.code).toBe('OK');
+    const second = invoke('manage_livestock', first.state, args);
+    expect(second.code).toBe('PRECONDITION_FAILED');
+    expect((herdOf(second.state).procedures ?? []).length).toBe(
+      (herdOf(first.state).procedures ?? []).length,
+    );
+  });
+});
+
+describe('BC-08 / BC-09 gate and parturition scheduling', () => {
+  test('the authoritative sale gate blocks a scoped dead animal', () => {
+    const cleanHerd = beefHerd({
+      individuals: [{ id: 'LIVE-1', herdId: 'H-BEEF', status: 'active' }],
+    });
+    const clean = livestockSaleGate(withHerd(cleanHerd), {
+      herd: cleanHerd,
+      ordinal: 1,
+      currentTick: 0,
+      animalIds: ['LIVE-1'],
+    });
+    expect(clean.allowed).toBe(true);
+    const herd = beefHerd({
+      individuals: [
+        {
+          id: 'DEAD-1',
+          herdId: 'H-BEEF',
+          status: 'dead',
+          healthStatus: 'dead',
+        },
+      ],
+    });
+    const state = withHerd(herd);
+    const blocked = livestockSaleGate(state, {
+      herd,
+      ordinal: 1,
+      currentTick: 0,
+      animalIds: ['DEAD-1'],
+    });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.code).toBe('DEADSTOCK_NOT_SALEABLE');
+    expect(blocked.state).toBe(state);
+  });
+
+  test('a late breeding due date rolls into the next year', () => {
+    const state = withHerd(
+      beefHerd({ daysSinceBirth: 500, avgWeightKg: 550, conditionScore: 4 }),
+    );
+    const clock = clockAtTick(4 * 299);
+    const breedingState: FarmState = { ...state, clock };
+    for (const seed of ['bc09-a', 'bc09-b', 'bc09-c', 'bc09-d', 'bc09-e']) {
+      const result = invoke(
+        'manage_livestock',
+        breedingState,
+        { action: 'breed', herdId: 'H-BEEF', method: 'natural' },
+        seed,
+      );
+      if (result.code !== 'OK') continue;
+      const item = result.state.scheduled.find(
+        (candidate) => candidate.kind === 'parturition',
+      );
+      expect(item).toBeDefined();
+      expect(item?.dueYearIndex).toBe(1);
+      expect(item?.dueDay).toBeGreaterThanOrEqual(1);
+      expect(item?.dueDay).toBeLessThanOrEqual(365);
+      return;
+    }
+    throw new Error('no seed produced a successful natural breeding');
+  });
+});
+
+describe('BC-11 / BC-12 / BC-13 caller levers', () => {
+  test('weaned_calf is no longer advertised as a sellable alias', () => {
+    expect(speciesForLivestockProduct('weaned_calf')).toBeNull();
+    const state = withHerd(beefHerd());
+    const result = invoke('sell_product', state, {
+      product: 'weaned_calf',
+      quantity: 1,
+    });
+    expect(result.code).toBe('UNKNOWN_ID');
+  });
+
+  test('caller gestation and sire birth weight are reported as ignored', () => {
+    const state = withHerd(
+      beefHerd({ daysSinceBirth: 500, avgWeightKg: 550, conditionScore: 4 }),
+    );
+    const clock = clockAtTick(4 * 10);
+    const breedingState: FarmState = { ...state, clock };
+    for (const seed of ['bc12-a', 'bc12-b', 'bc12-c', 'bc12-d', 'bc12-e']) {
+      const result = invoke(
+        'manage_livestock',
+        breedingState,
+        {
+          action: 'breed',
+          herdId: 'H-BEEF',
+          method: 'natural',
+          sireId: 'sire-beef-001',
+          gestationDays: 30,
+          sireBirthWeightKg: 20,
+        },
+        seed,
+      );
+      if (result.code !== 'OK') continue;
+      const data = result.data as {
+        gestationDays: number;
+        ignoredArgs?: string[];
+        sireBirthWeightKg: number;
+      };
+      expect(data.gestationDays).toBe(283);
+      expect(data.ignoredArgs).toContain('gestationDays');
+      expect(data.ignoredArgs).toContain('sireBirthWeightKg');
+      expect(data.sireBirthWeightKg).toBeGreaterThan(20);
+      return;
+    }
+    throw new Error('no seed produced a successful natural breeding');
+  });
+
+  test('caller shrink cannot zero a legitimate live-head sale', () => {
+    const state = withHerd(beefHerd({ daysSinceBirth: 500, avgWeightKg: 550 }));
+    const result = invoke('manage_livestock', state, {
+      action: 'sell',
+      herdId: 'H-BEEF',
+      head: 1,
+      shrinkPct: 100,
+      commissionBps: 10_000,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      netRevenueCents: number;
+      ignoredArgs: string[];
+    };
+    expect(data.netRevenueCents).toBeGreaterThan(0);
+    expect(data.ignoredArgs).toContain('shrinkPct');
+    expect(data.ignoredArgs).toContain('commissionBps');
+  });
+});

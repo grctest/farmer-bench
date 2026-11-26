@@ -2,10 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import {
-  calibratedVarroaEfficacy,
-  calibratedVarroaTreatmentCentsPerHive,
-} from '../../../src/farmbench/engine/calibrated-livestock.ts';
+import { calibratedVarroaTreatmentCentsPerHive } from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import {
   apiaryWithdrawalActive,
   lotHoldActive,
@@ -241,7 +238,9 @@ describe('apiary tools', () => {
     expect(treated.data).toMatchObject({
       treatmentCostCents: 800,
       calibratedTreatmentCostCents: calibratedVarroaTreatmentCentsPerHive(),
-      calibratedEfficacyPct: Math.round(calibratedVarroaEfficacy() * 100),
+      calibratedEfficacyPct: Math.round(
+        catalog.apiary.colony.mite_immediate_efficacy * 100,
+      ),
       treatmentDays: 42,
       withdrawalDays: 56,
       discardedHoneyKg: 2,
@@ -276,12 +275,12 @@ describe('apiary tools', () => {
         startedAtTick: initial.clock.ticks,
         startingMiteLevel: 0.1,
         accumulatedMiteGrowth: 0,
-        immediateKnockdownApplied: false,
+        immediateKnockdownApplied: true,
       },
       honeyWithdrawalUntilTick: initial.clock.ticks + 56 * 4,
       forcedTreatmentPenalty: 5,
       calibratedTreatmentEfficacyPct: Math.round(
-        calibratedVarroaEfficacy() * 100,
+        catalog.apiary.colony.mite_immediate_efficacy * 100,
       ),
     });
     expect(
@@ -518,7 +517,7 @@ describe('apiary tools', () => {
         ...state,
         apiary: state.apiary.map((entry) => ({
           ...entry,
-          colony: { ...entry.colony, population: 19_999 },
+          colony: { ...entry.colony, population: 9_999 },
         })),
       },
       {
@@ -803,8 +802,9 @@ describe('apiary tools', () => {
     );
     expect(placed.code).toBe('OK');
     expect(placed.data).toMatchObject({
-      geographyFactor: 0.6,
-      placementFactor: 0.69,
+      geographyFactor: 1,
+      placementFactor: 1.15,
+      ignoredArgs: ['distanceToBloomKm'],
     });
     const hazardous = {
       ...placed.state,

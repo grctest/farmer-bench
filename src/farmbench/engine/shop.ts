@@ -353,6 +353,7 @@ export function completeRepairJob(
       ...(job.kind === 'service'
         ? {
             lastServiceEngineHours: machine.engineHours ?? 0,
+            odometerKm: 0,
             maintenanceScheduled: false,
           }
         : {}),

@@ -14,24 +14,21 @@ export function canonicalPollinationFactor(input: {
   readonly windMs: number;
   readonly precipMm: number;
 }): number {
-  const finite = (value: number): number =>
-    Number.isFinite(value) ? value : 0;
-  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
-  const meanC = (finite(input.tMinC) + finite(input.tMaxC)) / 2;
-  const forageWeather =
-    (0.25 + 0.75 * clamp01((meanC - 5) / 20)) *
-    (1 - 0.75 * clamp01(finite(input.precipMm) / 20)) *
-    (1 - 0.6 * clamp01((finite(input.windMs) - 3) / 9));
   return pollinationFactor({
     cropId: input.cropId,
     effectiveHives: input.effectiveHives,
     acres: input.acres,
-    forageWeather: Math.round(forageWeather * 1000) / 1000,
+    forageWeather: forageWeatherFactor({
+      precipMm: Number.isFinite(input.precipMm) ? input.precipMm : 0,
+      tMinC: Number.isFinite(input.tMinC) ? input.tMinC : 0,
+      tMaxC: Number.isFinite(input.tMaxC) ? input.tMaxC : 0,
+      windMs: Number.isFinite(input.windMs) ? input.windMs : 0,
+    }),
   });
 }
 
 import { uniform } from '../core/rng.ts';
-import { pollinationFactor } from './bees.ts';
+import { forageWeatherFactor, pollinationFactor } from './bees.ts';
 import { planOperation } from './physics.ts';
 import {
   createWorkOrder,
@@ -54,6 +51,7 @@ import {
 import { tillagePolicySettlement } from './tillage-policy.ts';
 import { controlledDrainageRetention } from './water-operations.ts';
 import {
+  type BurstRepairRecord,
   burstPipeOutcome,
   hasIrrigationSystem,
   winterisationStatus,
@@ -76,7 +74,7 @@ export function settleFieldWeatherAndSoil(input: {
   readonly frost: boolean;
   readonly notices: NoticeState[];
   readonly repairOrders: WorkOrderState[];
-  readonly burstRepairs: { readonly fieldId: string }[];
+  readonly burstRepairs: BurstRepairRecord[];
   readonly nextWorkOrderNumber: number;
 }) {
   const {
@@ -221,6 +219,8 @@ export function settleFieldWeatherAndSoil(input: {
       winterised: winterStatus.winterised,
       overdue: winterStatus.overdue,
       coldSnap: frost || localWeather.tMinC < 0,
+      day: context.completedClock.day,
+      yearIndex: context.completedClock.yearIndex,
     });
     const noticeId = `NOTICE-BURST-PIPE-${field.id}-${context.completedClock.yearIndex}`;
     if (
@@ -228,7 +228,13 @@ export function settleFieldWeatherAndSoil(input: {
       !state.notices.some((notice) => notice.id === noticeId) &&
       !notices.some((notice) => notice.id === noticeId)
     ) {
-      burstRepairs.push({ fieldId: field.id });
+      burstRepairs.push({
+        fieldId: field.id,
+        ...(burst.burstUntilDay === undefined
+          ? {}
+          : { burstUntilDay: burst.burstUntilDay }),
+        repairCostCents: burst.repairCostCents,
+      });
       notices.push({
         id: noticeId,
         day: context.completedClock.day,

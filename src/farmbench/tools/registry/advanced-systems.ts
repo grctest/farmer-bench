@@ -11,6 +11,8 @@ import {
 } from '../../engine/competitor-arena.ts';
 import {
   type ContractorService,
+  contractorAdjustedRemainingPct,
+  contractorQuotedRateCents,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
 import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
@@ -22,6 +24,10 @@ import {
   ecosystemPendingClawbackCents,
   verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
+import {
+  ROLE_WAGE_BAND,
+  type WorkerRole,
+} from '../../engine/labour-management.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { supplyShockReadContext } from '../../engine/market-rhythm.ts';
 import {
@@ -63,6 +69,11 @@ import {
   settleOptionPosition,
   structuredMarketingPayoffCents,
 } from '../../engine/options.ts';
+import {
+  COUNTERPARTY,
+  getCounterpartyReputation,
+  getReputationScore,
+} from '../../engine/reputation.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
@@ -99,8 +110,12 @@ function catalogSubjectMarkCents(
   );
   if (product?.base_price?.amount_cents) return product.base_price.amount_cents;
   if (subjectKind === 'wage') {
+    // A wage subject names a worker role, not necessarily a catalogue band:
+    // the operator role is paid from the machinery band. Keep direct band
+    // names working too so existing callers keep their published mark.
+    const bandKey = ROLE_WAGE_BAND[subjectId as WorkerRole] ?? subjectId;
     const band = catalog.labour.wage_bands.find(
-      (candidate) => candidate.skill === subjectId,
+      (candidate) => candidate.skill === bandKey,
     );
     return band?.min_cents_per_hour ?? 0;
   }
@@ -108,12 +123,14 @@ function catalogSubjectMarkCents(
 }
 
 /** Services used to describe the seeded regional contractor market. */
-const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
+export const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'till',
   'plant',
   'combine_harvest',
   'spraying',
   'hauling',
+  'trucking',
+  'tiling',
 ];
 
 const negotiationTool: OrderedToolDefinition = {
@@ -343,10 +360,31 @@ const openNegotiationTool: OrderedToolDefinition = {
       const sessionId =
         stringArg(input, 'sessionId') ||
         `NEG-${state.clock.yearIndex}-${state.clock.day}-${sessions.length + 1}`;
-      const counterpartyId =
-        stringArg(input, 'counterpartyId') || profile.counterparty_kind;
-      const relationshipScore = getBuyerStanding(state, counterpartyId).score;
+      const callerCounterpartyId = stringArg(input, 'counterpartyId');
+      // A buyer profile addresses the named elevator-staff contact so its
+      // standing is the same reputation the elevator sale outlet prices; a
+      // caller-supplied abstract id is ignored rather than creating a neutral
+      // second key. Other kinds keep the caller override.
+      const buyerProfile = profile.counterparty_kind === 'buyer';
+      const counterpartyId = buyerProfile
+        ? COUNTERPARTY.elevatorStaff
+        : callerCounterpartyId.length > 0
+          ? callerCounterpartyId
+          : profile.counterparty_kind;
+      const isLandlord =
+        profile.counterparty_kind === 'landlord' || kind === 'landlord';
+      const standingSource = isLandlord
+        ? 'landlord_reputation'
+        : 'buyer_standing';
+      const relationshipScore = isLandlord
+        ? getReputationScore(state, COUNTERPARTY.landlord)
+        : getBuyerStanding(state, counterpartyId).score;
       const ignoredArgs = [
+        ...(buyerProfile &&
+        callerCounterpartyId.length > 0 &&
+        callerCounterpartyId !== COUNTERPARTY.elevatorStaff
+          ? ['counterpartyId']
+          : []),
         ...(callerFairPriceCents !== 0 ? ['fairPriceCents'] : []),
         ...(input['relationshipScore'] !== undefined
           ? ['relationshipScore']
@@ -387,6 +425,8 @@ const openNegotiationTool: OrderedToolDefinition = {
             negotiation: { sessions: [session] },
           })[0],
           fairPriceCents,
+          standingSource,
+          relationshipScore,
           ignoredArgs,
         },
       };
@@ -1462,6 +1502,18 @@ const verifyEcosystemTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected. Supply evidence with fieldId, loggedActions and practice to bind the claim to an inspected field (mismatched evidence is rejected).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        recordId: { type: 'string', minLength: 1 },
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+        loggedActions: { type: 'array', items: { type: 'string' } },
+        practice: { type: 'string' },
+      },
+      required: ['recordId'],
+    },
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const recordId = stringArg(input, 'recordId');
@@ -1793,6 +1845,21 @@ const competitorsTool: OrderedToolDefinition = {
         0,
         Math.floor((state.clock.day - 1) / 7),
       );
+      const contractorScore = getCounterpartyReputation(
+        state,
+        'contractor',
+      ).score;
+      const bookedCrewDaysForWeek = (service: string): number =>
+        state.scheduled
+          .filter(
+            (item) =>
+              item.kind === 'contractor_booking' &&
+              item.productId === service &&
+              (item.dueYearIndex ?? state.clock.yearIndex) ===
+                state.clock.yearIndex &&
+              Math.floor(((item.dueDay ?? 1) - 1) / 7) === contractorWeekIndex,
+          )
+          .reduce((total, item) => total + (item.quantity ?? 0), 0);
       return {
         state,
         code: 'OK',
@@ -1802,13 +1869,29 @@ const competitorsTool: OrderedToolDefinition = {
           lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
           lastUpdateDay: state.competitors?.lastUpdateDay,
           contractorWeekIndex,
-          contractorCapacity: PUBLISHED_CONTRACTOR_SERVICES.map((service) =>
-            contractorWeekQuote(seed, service, contractorWeekIndex),
-          ),
-          contractorSource:
-            (state.competitors?.competitors?.length ?? 0) > 0
-              ? 'npc_arena'
-              : 'seeded_regional_market',
+          contractorCapacity: PUBLISHED_CONTRACTOR_SERVICES.map((service) => {
+            const quote = contractorWeekQuote(
+              seed,
+              service,
+              contractorWeekIndex,
+              state.clock.yearIndex,
+            );
+            const remainingCapacityPct = contractorAdjustedRemainingPct(quote, {
+              bookedCrewDays: bookedCrewDaysForWeek(service),
+              contractorScore,
+            });
+            return {
+              ...quote,
+              remainingCapacityPct,
+              quotedRateCents:
+                remainingCapacityPct > 0
+                  ? contractorQuotedRateCents(
+                      quote.baseRateCents,
+                      remainingCapacityPct,
+                    )
+                  : 0,
+            };
+          }),
         },
       };
     },
@@ -1839,3 +1922,9 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   settleEcosystemTool,
   supplyShocksTool,
 ];
+
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+/** Negotiation-only view of the advanced systems entries, for named callers. */
+export const negotiationToolEntries = advancedSystemsToolEntries.filter(
+  ({ tool }) => tool.domain === 'negotiation',
+);

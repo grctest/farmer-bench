@@ -14,7 +14,10 @@ import {
   recordCertificationPractice,
 } from '../../engine/certifications.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import type { CertificationState } from '../../engine/state/types.ts';
+import type {
+  CertificationRecord,
+  CertificationState,
+} from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -43,7 +46,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_certification',
       phase: 'M/A/E',
       description:
-        'Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; other transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.',
+        'Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; other transition years must pass before the premium is paid. Audits are seeded by the run seed and cannot be booked or scheduled; a seeded audit can catch a claim without records. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const certificationId = stringArgAny(
@@ -166,8 +169,8 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'log_certification_record',
       phase: 'M/A/E',
       description:
-        'File a compliance record for an enrolled certification. Records are what a seeded audit checks; a certified claim without them risks a fraud finding, fine and suspension.',
-      invoke: (state, args) => {
+        'File a dated compliance record for an enrolled certification, backed by a completed field/herd operation (fieldId or herdId, kind, day, yearIndex). Bare counters do not count as evidence: a seeded audit checks records with real work references, and a certified claim without them risks a fraud finding, fine and suspension.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const applicationId = stringArgAny(
           input,
@@ -175,11 +178,61 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
           'application_id',
           'id',
         );
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const kind = stringArgAny(input, 'kind', 'recordKind', 'record_kind');
+        const day = numberArg(input, 'day', state.clock.day);
+        const yearIndex = numberArg(
+          input,
+          'yearIndex',
+          numberArg(input, 'year_index', state.clock.yearIndex),
+        );
+        const evidence: CertificationRecord | undefined =
+          (fieldId.length > 0 || herdId.length > 0) && kind.length > 0
+            ? {
+                ...(fieldId.length > 0 ? { fieldId } : {}),
+                ...(herdId.length > 0 ? { herdId } : {}),
+                day,
+                yearIndex,
+                kind,
+              }
+            : undefined;
+        if (
+          evidence !== undefined &&
+          ((fieldId.length > 0 &&
+            !state.fields.some((field) => field.id === fieldId)) ||
+            (herdId.length > 0 &&
+              !state.livestock.some((herd) => herd.id === herdId)))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              applicationId,
+              reason: 'fieldId/herdId must reference existing farm work',
+            },
+          };
+        }
         try {
           const certifications = recordCertificationPractice(
             state.extendedSystems?.certifications,
             applicationId,
+            evidence,
           );
+          const application = certifications.applications.find(
+            (candidate) => candidate.id === applicationId,
+          );
+          const definition = definitionsFrom(context).find(
+            (candidate) => candidate.id === application?.certificationId,
+          );
+          const recordsComplete =
+            application !== undefined && definition !== undefined
+              ? certificationRecordsComplete(
+                  application,
+                  definition,
+                  state.clock,
+                )
+              : false;
           return {
             state: {
               ...state,
@@ -188,10 +241,9 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
             code: 'OK',
             data: {
               applicationId,
-              recordCount:
-                certifications.applications.find(
-                  (application) => application.id === applicationId,
-                )?.recordCount ?? 0,
+              recordCount: application?.recordCount ?? 0,
+              recordsComplete,
+              evidenceFiled: evidence !== undefined,
             },
           };
         } catch (error) {
@@ -213,7 +265,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Read certification status, transition remaining, premium, records filed and audit history. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun.',
+        'Read certification status, transition remaining, premium, records filed, audit history and per-program auditProbabilityPct / annualRecordRequirement. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.',
       invoke: (state, _args, context) => {
         const definitions = definitionsFrom(context);
         const applications =
@@ -229,6 +281,8 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               transitionYears: definition.transition_years,
               premiumPct: definition.premium_pct,
               feeCentsPerAcre: definition.fee_cents_per_acre,
+              auditProbabilityPct: definition.audit_probability_pct,
+              annualRecordRequirement: definition.annual_record_requirement,
             })),
             certifications: applications.map((application) => {
               const definition = definitions.find(

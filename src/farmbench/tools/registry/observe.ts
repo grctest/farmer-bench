@@ -14,6 +14,10 @@ import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { seededBriefingRumours } from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
+import {
+  INSURANCE_ADJUSTER_SERVICE,
+  RMA_INSURANCE_DEADLINES,
+} from '../../engine/insurance-engine.ts';
 import { CHART_OF_ACCOUNTS } from '../../engine/ledger.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {
@@ -24,8 +28,10 @@ import {
 import {
   decodeNonCropPolicy,
   NON_CROP_POLICY_PREFIX,
+  nonCropLapsedYear,
   nonCropPremiumCents,
   nonCropReEnrolledDay,
+  nonCropReEnrolledYear,
   policyActive,
   renewalPremiumCents,
 } from '../../engine/non-crop-insurance.ts';
@@ -1054,10 +1060,20 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_insurance',
       phase: '*',
       description:
-        'Return enrolled crop-insurance policies, premium totals, decoded non-crop policies, active status and recorded claim counts.',
+        'Return the adjuster service descriptor, calibrated RMA deadlines, crop policies (including the projected 7-day hold), premium totals, decoded non-crop policies, active status and recorded claim counts. The adjuster is standing-neutral by design.',
       invoke: (state) => {
-        const policies = state.insurance?.policies ?? [];
         const applications = state.programsState?.applications ?? [];
+        const policies = (state.insurance?.policies ?? []).map((policy) => ({
+          ...policy,
+          holdActive:
+            policy.claimReportedDay !== undefined &&
+            policy.adjusterHoldUntilDay !== undefined &&
+            state.clock.day < policy.adjusterHoldUntilDay,
+          holdCleared:
+            policy.claimReportedDay !== undefined &&
+            policy.adjusterHoldUntilDay !== undefined &&
+            state.clock.day >= policy.adjusterHoldUntilDay,
+        }));
         const nonCropPolicies = applications
           .map((application) =>
             application.startsWith(NON_CROP_POLICY_PREFIX)
@@ -1080,6 +1096,17 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                 policy.renewalDay,
                 state.clock.day,
                 nonCropReEnrolledDay(applications, policy.policyId),
+                {
+                  yearIndex: state.clock.yearIndex,
+                  lapsedYearIndex: nonCropLapsedYear(
+                    applications,
+                    policy.policyId,
+                  ),
+                  reEnrolledYearIndex: nonCropReEnrolledYear(
+                    applications,
+                    policy.policyId,
+                  ),
+                },
               ),
               claims,
               basePremiumCents,
@@ -1093,6 +1120,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
+            adjusterService: INSURANCE_ADJUSTER_SERVICE,
+            rmaDeadlines: RMA_INSURANCE_DEADLINES,
             policies,
             policyCount: policies.length,
             totalPremiumCents: policies.reduce(

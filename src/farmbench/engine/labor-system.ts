@@ -9,7 +9,7 @@ import {
 } from './coop-system.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { resignationRisk } from './crew-morale.ts';
-import { advanceDelegationNight } from './delegation.ts';
+import { advanceDelegationNight, ORG_OWNER_ID } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
 import { advanceForageNight } from './forage.ts';
 import { advanceGreenhouseNight } from './greenhouse-climate.ts';
@@ -24,6 +24,11 @@ import {
 import type { WorkerInjuryState, WorkerState } from './labor.ts';
 import {
   failedReviewWithholdingCents,
+  HOURS_PER_ORDER_PHASE_TICK,
+  NIGHT_FATIGUE_RECOVERY_POINTS,
+  OWNER_OPERATOR_BANDS,
+  ownerLaborCostCents,
+  ownerWorkOutcome,
   settleWorkerPay,
   updateWorkerDay,
 } from './labor.ts';
@@ -46,6 +51,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   consumeOwnerExposure,
+  type OwnerExposureHazard,
   type OwnerExposureKind,
   ownerExposureHazard,
 } from './owner-exposure.ts';
@@ -79,6 +85,7 @@ import {
 } from './wellbeing-system.ts';
 import { advanceWorkWindowNight } from './work-windows.ts';
 import { advanceWorkerPerformanceNight } from './worker-performance.ts';
+import { dutyHoursForWorkerOnDay } from './workforce.ts';
 
 /** Rolling morale target anchor for a newly hired worker. */
 const STARTING_MORALE = 75;
@@ -88,6 +95,8 @@ const QUIT_MORALE_FLOOR = 15;
 const QUIT_PROBABILITY = 0.05;
 /** Provisional wage floor used for morale pressure when no band is available. */
 const PROVISIONAL_WAGE_FLOOR_CENTS = 1_500;
+/** Extra fatigue charged per outstanding night chore at the next Night pass. */
+const NIGHT_WORK_FATIGUE_PER_CHORE = 5;
 
 /** Returns the worker's provisional stress input for job satisfaction. */
 function workerStress(worker: WorkerState): number {
@@ -260,6 +269,60 @@ function clearInjuryDetails(seam: OwnerInjurySeam): OwnerInjurySeam {
   };
 }
 
+/**
+ * Rolls the owner's Night injury from worked hours and recorded exposure.
+ * Purpose: the authoritative named owner-roll seam, mirroring `rollInjury` for
+ * hired hands, so probes and tests have a single owner-injury entry point.
+ * Owner: labor-system night pass; Sync: keeps the probability, hazard draw and
+ * seam fields identical to the previous inline roll.
+ */
+function rollOwnerInjury(
+  state: FarmState,
+  clock: FarmState['clock'],
+  hours: number,
+  exposure: OwnerExposureHazard,
+  seed: string,
+): OwnerInjurySeam | undefined {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  if (wellbeing === undefined) return undefined;
+  if (!(hours > 0 || wellbeing.fatigue > 0)) return undefined;
+  const baseProbability = ownerInjuryProbability(
+    {
+      fatigue: wellbeing.fatigue,
+      sleepDebt: wellbeing.sleepDebt ?? 0,
+      stress: wellbeing.stress,
+      health: wellbeing.health ?? 100,
+      consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
+    },
+    { hoursWorked: hours },
+  );
+  const probability = Math.min(
+    0.5,
+    baseProbability * exposure.multiplier * ppeHazardFactor(state),
+  );
+  const draw = uniform(
+    seed,
+    'labor',
+    clock.day,
+    rngPhaseCoordinate(clock.yearIndex, 'night', 'owner-injury', 'owner'),
+    2,
+  );
+  if (draw >= probability) return undefined;
+  const severity = ownerInjurySeverity(exposure.severityBoost);
+  return {
+    ...(state.extendedSystems?.ownerInjury ?? createOwnerInjurySeam()),
+    unavailable: true,
+    sinceDay: clock.day,
+    sinceYearIndex: clock.yearIndex,
+    waitingDays: 0,
+    severity,
+    kind: injuryKindFor(exposure.kind),
+    cause: exposure.cause ?? `owner-night-${clock.yearIndex}-${clock.day}`,
+    recoveryDaysRemaining: OWNER_RECOVERY_DAYS[severity],
+    blockedCapabilities: blockedCapabilitiesFor(exposure.kind),
+  };
+}
+
 /** Advances owner wellbeing even when no hired workers exist. */
 function advanceOwnerWellbeingTick(
   state: FarmState,
@@ -270,7 +333,12 @@ function advanceOwnerWellbeingTick(
   const wellbeing = state.extendedSystems?.wellbeing;
   if (wellbeing === undefined) return state;
   const distress = ownerDistress(state, clock);
+  const lifecycle = state.extendedSystems?.ownerLifecycle;
   if (clock.phase !== 'night') {
+    const addedHours = ownerWorkOutcome(
+      hoursByOperator.get(ORG_OWNER_ID) ?? 0,
+      lifecycle,
+    ).hoursWorked;
     return {
       ...state,
       extendedSystems: {
@@ -278,20 +346,19 @@ function advanceOwnerWellbeingTick(
         wellbeing: {
           ...wellbeing,
           ...(distress > 0 ? { distress } : {}),
-          workedHoursToday:
-            (wellbeing.workedHoursToday ?? 0) +
-            (hoursByOperator.get('W-owner') ?? 0),
+          workedHoursToday: (wellbeing.workedHoursToday ?? 0) + addedHours,
         },
       },
     };
   }
   const injurySeam = state.extendedSystems?.ownerInjury;
-  let unavailable = isOwnerUnavailable(
-    injurySeam,
-    state.extendedSystems?.ownerLifecycle,
-  );
+  let unavailable = isOwnerUnavailable(injurySeam, lifecycle);
   const wasUnavailable = unavailable;
-  const accumulated = unavailable ? 0 : (wellbeing.workedHoursToday ?? 0);
+  const ownerOutcome = ownerWorkOutcome(
+    unavailable ? 0 : (wellbeing.workedHoursToday ?? 0),
+    lifecycle,
+  );
+  const accumulated = ownerOutcome.hoursWorked;
   const exposure = ownerExposureHazard(
     state.extendedSystems?.ownerExposure?.events ?? [],
   );
@@ -315,42 +382,21 @@ function advanceOwnerWellbeingTick(
   let ownerInjury = injurySeam;
   // Owner injury roll: only hands that actually worked (or are already
   // fatigued) face the hazard, so a rested no-op owner never rolls.
-  if (!unavailable && (accumulated > 0 || wellbeing.fatigue > 0)) {
-    const baseProbability = ownerInjuryProbability(
-      {
-        fatigue: wellbeing.fatigue,
-        sleepDebt: wellbeing.sleepDebt ?? 0,
-        stress: wellbeing.stress,
-        health: wellbeing.health ?? 100,
-        consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
-      },
-      { hoursWorked: Math.max(0, Math.min(24, accumulated)) },
-    );
-    const probability = Math.min(
-      0.5,
-      baseProbability * exposure.multiplier * ppeHazardFactor(state),
-    );
-    const draw = uniform(
+  if (
+    !unavailable &&
+    !ownerOutcome.retired &&
+    !ownerOutcome.deceased &&
+    (accumulated > 0 || wellbeing.fatigue > 0)
+  ) {
+    const rolled = rollOwnerInjury(
+      state,
+      clock,
+      Math.max(0, Math.min(24, accumulated)),
+      exposure,
       seed,
-      'labor',
-      clock.day,
-      rngPhaseCoordinate(clock.yearIndex, 'night', 'owner-injury', 'owner'),
-      2,
     );
-    if (draw < probability) {
-      const severity = ownerInjurySeverity(exposure.severityBoost);
-      ownerInjury = {
-        ...(injurySeam ?? createOwnerInjurySeam()),
-        unavailable: true,
-        sinceDay: clock.day,
-        sinceYearIndex: clock.yearIndex,
-        waitingDays: 0,
-        severity,
-        kind: injuryKindFor(exposure.kind),
-        cause: exposure.cause ?? `owner-night-${clock.yearIndex}-${clock.day}`,
-        recoveryDaysRemaining: OWNER_RECOVERY_DAYS[severity],
-        blockedCapabilities: blockedCapabilitiesFor(exposure.kind),
-      };
+    if (rolled !== undefined) {
+      ownerInjury = rolled;
       unavailable = true;
       notices.push({
         id: uniqueNoticeId(
@@ -558,21 +604,14 @@ function contractorBookingEffectInput(
   const spray = state.workOrders.find(
     (order) => order.effectData?.kind === 'spray_field',
   );
-  const plant = state.workOrders.find(
-    (order) => order.effectData?.kind === 'plant_crop',
-  );
+  // Plant/drill bookings are fulfilled only by a completed order bound to the
+  // booking id; searching state-wide for any plant crop would let Night mint a
+  // stand for an unrelated field. The binding is checked in coop-system.ts.
   return {
     ...(spray?.effectData?.kind === 'spray_field'
       ? {
           sprayProductId: spray.effectData.productId,
           sprayRateLPerAcre: spray.effectData.rateLPerAcre,
-        }
-      : {}),
-    ...(plant?.effectData?.kind === 'plant_crop'
-      ? {
-          plantCropId: plant.effectData.cropId,
-          seedUnits: plant.effectData.seedUnits,
-          seedUnit: plant.effectData.seedUnit,
         }
       : {}),
     ...(crops === undefined ? {} : { crops }),
@@ -636,13 +675,15 @@ export function createLaborSystem(
         if (
           (order.status === 'active' ||
             order.status === 'paused_weather' ||
-            order.status === 'paused_operator') &&
+            (order.status === 'paused_operator' &&
+              order.pausedReason !== 'operator_no_show')) &&
           order.operatorId !== null &&
           order.operatorId !== 'CONTRACTOR'
         ) {
           hoursByOperator.set(
             order.operatorId,
-            (hoursByOperator.get(order.operatorId) ?? 0) + 2,
+            (hoursByOperator.get(order.operatorId) ?? 0) +
+              HOURS_PER_ORDER_PHASE_TICK,
           );
         }
       }
@@ -693,10 +734,23 @@ export function createLaborSystem(
           (task) => justFailedTaskIds.has(task.id),
         ),
       };
+      // Completed standing duties are real worked hours. Derive them from the
+      // persisted completion ledger rather than a phantom per-phase default so
+      // pay follows chores actually performed.
+      const dutyHoursByOperator = new Map<string, number>();
+      for (const worker of delegationNight.labour?.workers ?? []) {
+        const hours = dutyHoursForWorkerOnDay(
+          delegationNight,
+          worker.id,
+          clock.yearIndex,
+          clock.day,
+        );
+        if (hours > 0) dutyHoursByOperator.set(worker.id, hours);
+      }
       let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
       let injuries = 0;
-      const notices = [...state.notices];
+      const notices = [...delegationNight.notices];
       const compClaims: {
         readonly workerId: string;
         readonly serious: boolean;
@@ -706,24 +760,17 @@ export function createLaborSystem(
       }[] = [];
       const delegationLabour = delegationNight.labour ?? state.labour;
       const workers = delegationLabour.workers.map((worker) => {
+        if (worker.id === ORG_OWNER_ID) {
+          return {
+            ...worker,
+            payAccruedCents: 0,
+            lastSettledPayCents: ownerLaborCostCents(0),
+          };
+        }
         if (!worker.employed) {
           return worker;
         }
         let injury = worker.injury;
-        if (isNight && (worker.timeOffDays ?? 0) > 0) {
-          const remaining = (worker.timeOffDays ?? 0) - 1;
-          const recovered = updateWorkerDay(worker, {
-            hoursWorked: 0,
-            overtimeAllowed: false,
-            overtimeMultiplier: 1,
-          });
-          return {
-            ...recovered,
-            ...(remaining > 0 ? { timeOffDays: remaining } : {}),
-            fatigue: Math.max(0, worker.fatigue - 12),
-            morale: Math.min(100, (worker.morale ?? STARTING_MORALE) + 5),
-          };
-        }
         if (isNight && injury !== undefined) {
           const remaining = injury.daysRemaining - 1;
           injury =
@@ -731,12 +778,37 @@ export function createLaborSystem(
               ? undefined
               : { ...injury, daysRemaining: remaining };
         }
-        const rawHours = isNight ? 0 : (hoursByOperator.get(worker.id) ?? 1);
+        if (isNight && (worker.timeOffDays ?? 0) > 0) {
+          const remaining = (worker.timeOffDays ?? 0) - 1;
+          const recovered = updateWorkerDay(worker, {
+            hoursWorked: 0,
+            overtimeAllowed: false,
+            overtimeMultiplier: 1,
+          });
+          const { injury: priorInjury, ...rest } = recovered;
+          void priorInjury;
+          return {
+            ...rest,
+            ...(injury === undefined ? {} : { injury }),
+            ...(remaining > 0 ? { timeOffDays: remaining } : {}),
+            fatigue: Math.max(
+              0,
+              worker.fatigue - NIGHT_FATIGUE_RECOVERY_POINTS,
+            ),
+            morale: Math.min(100, (worker.morale ?? STARTING_MORALE) + 5),
+          };
+        }
+        // Work-order hours apply on interactive ticks; duty completions count
+        // on any tick (including Night). No phantom hour is minted for an idle
+        // hand with neither orders nor duties.
+        const orderHours = isNight ? 0 : (hoursByOperator.get(worker.id) ?? 0);
+        const dutyHours = dutyHoursByOperator.get(worker.id) ?? 0;
+        const rawHours = orderHours + dutyHours;
         const hoursWorked = injury === undefined ? rawHours : 0;
         const updated = updateWorkerDay(worker, {
           hoursWorked,
           overtimeAllowed: hoursWorked > worker.shiftHours,
-          overtimeMultiplier: 1.5,
+          overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
         });
         const stress = workerStress(updated);
         const satisfaction = jobSatisfaction(
@@ -847,8 +919,30 @@ export function createLaborSystem(
 
         const { injury: priorInjury, ...workerRest } = updated;
         void priorInjury;
+        // Night chores are a worker-side hazard: the next Night pass charges
+        // extra fatigue once per outstanding exposure and burns one recovery
+        // night. Owner capability tools never read this seam.
+        const nightExposure = worker.nightWorkExposure ?? 0;
+        const recoveryDue = isNight && (worker.nightWorkRecoveryDays ?? 0) > 0;
+        const nightFatigueDelta =
+          recoveryDue && nightExposure > 0
+            ? nightExposure * NIGHT_WORK_FATIGUE_PER_CHORE
+            : isNight && orderHours === 0 && injury === undefined
+              ? -NIGHT_FATIGUE_RECOVERY_POINTS
+              : 0;
         const next: WorkerState = {
           ...workerRest,
+          ...(nightFatigueDelta !== 0
+            ? {
+                fatigue: Math.max(
+                  0,
+                  Math.min(100, updated.fatigue + nightFatigueDelta),
+                ),
+              }
+            : {}),
+          ...(recoveryDue
+            ? { nightWorkRecoveryDays: (worker.nightWorkRecoveryDays ?? 1) - 1 }
+            : {}),
           morale,
           employed,
           ...(injury === undefined ? {} : { injury }),
@@ -1054,12 +1148,11 @@ export function createLaborSystem(
               ledger,
               finance: { ...state.finance, cashCents: financeCashCents },
             }),
-        ...(labourManagement === undefined ||
-        state.extendedSystems === undefined
+        ...(labourManagement === undefined
           ? {}
           : {
               extendedSystems: {
-                ...state.extendedSystems,
+                ...(delegationNight.extendedSystems ?? state.extendedSystems),
                 labourManagement,
               },
             }),

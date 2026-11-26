@@ -5,6 +5,7 @@ import { testForageLot } from '../../engine/forage.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import {
   flagLetter,
+  LETTER_REQUIRED_ACTION_ARGS,
   LETTER_TEMPLATES,
   type LetterActionDispatcher,
   type LetterDispatchRequest,
@@ -34,12 +35,16 @@ const LETTER_ACTION_KEY = 'action';
 const LETTER_LOT_KEY = 'lotId';
 
 function letterDispatcher(state: FarmState): LetterActionDispatcher {
-  return (request: LetterDispatchRequest): FarmState => {
+  return (request: LetterDispatchRequest) => {
     const action = String(request.args[LETTER_ACTION_KEY] ?? 'none');
     if (action === 'test_forage') {
       const lotId = String(request.args[LETTER_LOT_KEY] ?? '');
       const result = testForageLot(state, lotId, state.clock);
-      return result.ok ? result.state : state;
+      return {
+        state: result.ok ? result.state : state,
+        ok: result.ok,
+        ...(result.ok ? {} : { code: result.code }),
+      };
     }
     if (action === 'consult_union_rep') {
       const result = requestConsultation(
@@ -48,10 +53,17 @@ function letterDispatcher(state: FarmState): LetterActionDispatcher {
         'labour',
         'Union notice requires representation at the grievance meeting',
         state.clock,
+        typeof request.args['letterId'] === 'string'
+          ? request.args['letterId']
+          : undefined,
       );
-      return result.ok ? result.state : state;
+      return {
+        state: result.ok ? result.state : state,
+        ok: result.ok,
+        ...(result.ok ? {} : { code: result.code }),
+      };
     }
-    return state;
+    return { state, ok: true };
   };
 }
 
@@ -65,7 +77,7 @@ export const lettersToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_mail',
       phase: 'M/A/E',
       description:
-        'Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and record which existing tool should handle an opened letter (route). No inbox, reply, thread or obligation extraction is created.',
+        'Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and route an opened letter to the registered tool named by its requiredAction (route). Receive -> open -> route is required; open reports requiredAction, args and the prerequisite chain. A union_notice routes to the registered consult_union_rep tool. No inbox, reply, thread or obligation extraction is created.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -125,6 +137,12 @@ export const lettersToolEntries: readonly OrderedToolDefinition[] = [
                   data: {
                     letter: result.data.letter,
                     template: LETTER_TEMPLATES[result.data.letter.templateId],
+                    requiredAction: result.data.letter.requiredAction,
+                    requiredActionArgs:
+                      LETTER_REQUIRED_ACTION_ARGS[
+                        result.data.letter.templateId
+                      ] ?? {},
+                    prerequisiteChain: 'receive -> open -> route',
                   },
                 }
               : { state, code: result.code, data: { letterId } };
@@ -163,7 +181,17 @@ export const lettersToolEntries: readonly OrderedToolDefinition[] = [
                     late: result.data.late ?? false,
                   },
                 }
-              : { state, code: result.code, data: { letterId, toolName } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    letterId,
+                    toolName,
+                    ...(typeof result.data?.['code'] === 'string'
+                      ? { dispatchCode: result.data['code'] }
+                      : {}),
+                  },
+                };
           }
           default:
             return { state, code: 'VALIDATION_ERROR', data: { action } };

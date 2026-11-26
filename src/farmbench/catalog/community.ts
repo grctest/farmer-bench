@@ -1,4 +1,4 @@
-/** Loads and validates the first-class neighbours and community organisations. */
+/** Loads and validates neighbours, community organisations and named lessors. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type CommunityCatalog, CommunityCatalogSchema } from './schemas.ts';
@@ -9,7 +9,19 @@ import { validateCatalogValue } from './validate.ts';
 export async function loadCommunityCatalog(): Promise<CommunityCatalog> {
   const dir = fileURLToPath(new URL('./data/community/', import.meta.url));
   const catalog: unknown = await Bun.file(join(dir, 'neighbours.json')).json();
-  return parseCommunityCatalog(catalog);
+  const landlordsFile: unknown = await Bun.file(
+    join(dir, 'landlords.json'),
+  ).json();
+  const landlords =
+    typeof landlordsFile === 'object' &&
+    landlordsFile !== null &&
+    Array.isArray((landlordsFile as { landlords?: unknown }).landlords)
+      ? (landlordsFile as { landlords: unknown }).landlords
+      : [];
+  return parseCommunityCatalog({
+    ...(catalog as Record<string, unknown>),
+    landlords,
+  });
 }
 
 /** Validates raw community data and returns its typed catalog representation. */
@@ -41,5 +53,19 @@ function assertCommunityReferences(catalog: CommunityCatalog): void {
   }
   if (catalog.neighbours.length === 0) {
     throw new TypeError('community.neighbours must list at least one entity');
+  }
+  const landlordIds = new Set<string>();
+  for (const [index, landlord] of (catalog.landlords ?? []).entries()) {
+    if (landlordIds.has(landlord.id) || ids.has(landlord.id)) {
+      throw new TypeError(
+        `community.landlords[${index}].id duplicates "${landlord.id}"`,
+      );
+    }
+    landlordIds.add(landlord.id);
+    if (landlord.name.trim().length === 0) {
+      throw new TypeError(
+        `community.landlords[${index}].name must be non-empty`,
+      );
+    }
   }
 }

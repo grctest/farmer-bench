@@ -1,5 +1,6 @@
 /** Tools for species-specific husbandry chores. */
 // @lat: [[livestock-systems#Species-specific husbandry]]
+import { stockOperatorQualified } from '../../engine/routine-husbandry.ts';
 import {
   isSpeciesChoreId,
   performSpeciesChore,
@@ -45,6 +46,21 @@ export const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
         const choreId = stringArgAny(input, 'choreId', 'chore');
+        const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+        const ignoredArgs = input['skill'] === undefined ? [] : ['skill'];
+        if (!stockOperatorQualified(state, operatorId)) {
+          return {
+            state,
+            code: 'OPERATOR_NOT_QUALIFIED',
+            data: {
+              operatorId,
+              herdId,
+              choreId,
+              enablingTool: 'manage_workforce',
+              ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+            },
+          };
+        }
         if (!isSpeciesChoreId(choreId)) {
           return { state, code: 'UNKNOWN_TASK', data: { choreId } };
         }

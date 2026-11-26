@@ -10,7 +10,11 @@ import {
   resistanceFactorAfterSpray,
   weedPassChargeCents,
 } from './application-constraints.ts';
-import { activePollinationContractColonyIds, effectiveHives } from './bees.ts';
+import {
+  activePollinationContractColonyIds,
+  effectiveHives,
+  rentedHivesForField,
+} from './bees.ts';
 import {
   type beneficialSuppression,
   cropRelevantBeneficialSuppression,
@@ -23,6 +27,7 @@ import {
 import {
   advanceStoredCropQuality,
   alfalfaStandAgeFactor,
+  applyRootFrostExposure,
   fieldCropQuality,
   potatoBlightPressure,
   potatoBlightQuality,
@@ -43,12 +48,17 @@ import {
   isEventActive,
 } from './events.ts';
 import { zonedRotationPenaltyFactor } from './field-history.ts';
-import { greenhouseDiseaseFactor } from './greenhouse-climate.ts';
+import { greenhouseSettlementDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
 import { croppingAcresForLandEnterprise } from './land-enterprises.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
-import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
+import {
+  type CropStand,
+  coverMixBiomassKgHa,
+  effectiveGddForDay,
+  gddForDay,
+} from './phenology.ts';
 import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
@@ -84,8 +94,13 @@ import {
   tillagePolicyFor,
   tillageStratifiesPhosphorus,
 } from './tillage-policy.ts';
-import { floweringHeatYieldFactor, frostKillFactor } from './timing-curves.ts';
+import {
+  FLOWERING_HEAT_RULES,
+  floweringHeatYieldFactor,
+  frostKillFactor,
+} from './timing-curves.ts';
 import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
+import { applyBurstToField, type BurstRepairRecord } from './water-rights.ts';
 import {
   fieldWeather,
   fieldWeatherProfileForField,
@@ -254,8 +269,18 @@ export function sprayModeOfAction(effectData: {
 }
 
 /**
+ * Per-pass relief a completed mechanical weed pass grants against accumulated
+ * spray resistance. Purpose: cultivation removes resistant survivors without
+ * selecting a new chemistry mode, so the documented treadmill can be walked
+ * back. Owner: agronomy resistance accounting. Sync: bounded to 0 so a pass
+ * on a clean field can never manufacture a negative or free quality credit.
+ */
+export const MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1;
+
+/**
  * Peak per-mode resistance from the consecutive same-mode streak of completed
- * sprays. Streak count and accumulated resistance are tracked separately so
+ * sprays, reduced by completed mechanical weed passes on the same field.
+ * Streak count and accumulated resistance are tracked separately so
  * consecutive uses of one mode compound; rotating to another mode resets the
  * streak so an alternating program cannot trip the gate.
  */
@@ -267,10 +292,25 @@ export function fieldMoaResistance(
   let lastMode: string | undefined;
   let streak = 0;
   for (const order of workOrders) {
+    if (order.fieldId !== fieldId || order.status !== 'complete') {
+      continue;
+    }
+    if (order.operation === 'weed') {
+      for (const [mode, factor] of resistance) {
+        resistance.set(
+          mode,
+          Math.max(
+            0,
+            Math.round(
+              (factor - MECHANICAL_RESISTANCE_RELIEF_PER_PASS) * 1000,
+            ) / 1000,
+          ),
+        );
+      }
+      continue;
+    }
     if (
-      order.fieldId !== fieldId ||
       order.operation !== 'spray' ||
-      order.status !== 'complete' ||
       order.effectData?.kind !== 'spray_field'
     ) {
       continue;
@@ -562,11 +602,12 @@ export function quarterlyCropGdd(
     effectiveGddForDay(
       thermal * 4,
       {
-        chillingHours: chillingHoursSincePlanting(
-          stand.plantingDay,
-          day,
-          soilTempC,
-        ),
+        // Cumulative, irreversible chill is the authority once a stand has
+        // night ticks; the elapsed-day proxy remains the fallback for stands
+        // built by older callers without the persisted counter.
+        chillingHours:
+          stand.vernalizationHours ??
+          chillingHoursSincePlanting(stand.plantingDay, day, soilTempC),
         requiredChillingHours: WINTER_WHEAT_CHILLING_HOURS,
       },
       {
@@ -658,23 +699,46 @@ export function createAgronomySystem(
         context.completedClock.yearIndex,
         context.completedClock.day,
       );
-      const effectiveHiveCount = effectiveHives(state.apiary, rentedColonyIds);
+      const onFarmHiveCount = effectiveHives(state.apiary, rentedColonyIds);
       const repairOrders: WorkOrderState[] = [];
       const notices: NoticeState[] = [];
-      const burstRepairs: { readonly fieldId: string }[] = [];
+      const burstRepairs: BurstRepairRecord[] = [];
       let nextWorkOrderNumber = state.workOrders.length + 1;
       const pondFieldIds = new Set(
         (state.extendedSystems?.aquaculture?.ponds ?? []).map(
           (pond) => pond.fieldId,
         ),
       );
+      // Fields under a lease conservation restriction cannot develop a crop;
+      // a stand placed there is a breach settled by the CRP Night sweep.
+      const conservationFieldIds = new Set(
+        (state.leases?.agreements ?? [])
+          .filter(
+            (lease) =>
+              !lease.terminated && lease.conservationRestriction !== undefined,
+          )
+          .flatMap((lease) => [
+            ...(lease.pastureFieldId === undefined
+              ? []
+              : [lease.pastureFieldId]),
+            ...state.fields
+              .filter(
+                (field) =>
+                  lease.parcelId !== undefined &&
+                  field.parcelId === lease.parcelId,
+              )
+              .map((field) => field.id),
+          ]),
+      );
       const fields = state.fields.map((field) => {
-        // Converted energy fields no longer grow crops; their soil still
-        // settles, but no crop development or pest pressure is advanced.
+        // Converted energy fields and conservation-restricted leases no longer
+        // grow crops; their soil still settles, but no crop development or
+        // pest pressure is advanced.
         if (
           field.energyUse !== undefined ||
           cropFullyCommittedForField(field) ||
-          pondFieldIds.has(field.id)
+          pondFieldIds.has(field.id) ||
+          conservationFieldIds.has(field.id)
         ) {
           return field;
         }
@@ -719,6 +783,14 @@ export function createAgronomySystem(
                 field.soil.temperatureC,
                 climate?.regime?.growingSeasonShiftDays ?? 0,
               ) * croppedAcreFraction;
+        const effectiveHiveCount =
+          onFarmHiveCount +
+          rentedHivesForField(
+            state,
+            field.id,
+            context.completedClock.yearIndex,
+            context.completedClock.day,
+          );
         const pollination =
           field.cropStand?.stage === 'flowering'
             ? canonicalPollinationFactor({
@@ -994,7 +1066,11 @@ export function createAgronomySystem(
                 wildlifeFieldFactor(field, context.completedClock, seed),
                 (field.greenhouseClimate === undefined
                   ? 1
-                  : greenhouseDiseaseFactor(field.greenhouseClimate)) *
+                  : greenhouseSettlementDiseaseFactor(
+                      seed,
+                      context.completedClock.day,
+                      field.greenhouseClimate,
+                    )) *
                   (1 + 0.5 * infectionPressure),
                 sprayEfficacy,
               )) *
@@ -1114,12 +1190,22 @@ export function createAgronomySystem(
         ) {
           const hardiness = hardinessThresholdC(field.cropStand.cropId);
           const heatGroup = floweringHeatGroup(field.cropStand.cropId);
+          // A crop's calibrated flowering-heat threshold can be warmer than the
+          // generic dome trigger (sorghum tolerates 38 C); never lower the
+          // generic gate, so existing crop behaviour stays identical.
+          const heatDomeTriggerC =
+            heatGroup === undefined
+              ? HEAT_DOME_TRIGGER_TEMP_C
+              : Math.max(
+                  HEAT_DOME_TRIGGER_TEMP_C,
+                  FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC,
+                );
           if (
             heatGroup !== undefined &&
             field.cropStand.stage === 'flowering'
           ) {
             floweringHotDays =
-              localWeather.tMaxC > HEAT_DOME_TRIGGER_TEMP_C
+              localWeather.tMaxC > heatDomeTriggerC
                 ? floweringHotDays +
                   (context.completedClock.phase === 'night' ? 1 : 0)
                 : 0;
@@ -1211,11 +1297,12 @@ export function createAgronomySystem(
           } else if (
             field.cropStand.stage === 'flowering' &&
             heatGroup !== undefined &&
-            localWeather.tMaxC > HEAT_DOME_TRIGGER_TEMP_C &&
+            localWeather.tMaxC > heatDomeTriggerC &&
             floweringHotDays >= HEAT_DOME_REQUIRED_HOT_DAYS
           ) {
             // The calibrated heat-dome band: at least five consecutive days
-            // above 35 C during flowering blast pollination.
+            // above the crop's flowering-heat threshold (35 C for corn, 38 C
+            // for sorghum) during flowering blast pollination.
             failedStand = true;
             killCause = 'heat';
           }
@@ -1277,9 +1364,12 @@ export function createAgronomySystem(
           ...(infectionPressure > 0
             ? { infectionPressure, leafWetnessHours: leafWetnessHoursValue }
             : {}),
-          ...(kyStage === undefined
+          ...(wsCrop === undefined
             ? {}
-            : { waterStressKyStage: kyStage, etDeficitFactor: waterChannel }),
+            : {
+                waterStressKyStage: kyStage ?? 'overall',
+                etDeficitFactor: waterChannel,
+              }),
           ...(nightlySoilLossKgHa > 0
             ? {
                 soilLostKgHa:
@@ -1292,6 +1382,16 @@ export function createAgronomySystem(
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
           gdd: cropGdd,
+          // Chill is irreversible and credited once at Night from that night's
+          // soil temperature; warm spring nights no longer de-gate the stand.
+          ...(updated.cropStand?.vernalizationIncluded === true &&
+          context.completedClock.phase === 'night'
+            ? {
+                vernalizationHoursDelta:
+                  24 *
+                  (updated.soil.temperatureC < CHILLING_SOIL_TEMP_C ? 1 : 0.15),
+              }
+            : {}),
           waterQuality: Math.min(
             1,
             waterChannel *
@@ -1330,7 +1430,17 @@ export function createAgronomySystem(
           pollinationFactor: pollination,
           soilNutrientUptakeKgHa: cropNutrients.soilUptakeKgHa,
         });
-        return withStandTelemetry(advanced, telemetry);
+        const coverStand = advanced.cropStand;
+        const biomass =
+          coverStand?.cropId === 'cover_mix'
+            ? coverMixBiomassKgHa(coverStand)
+            : undefined;
+        return withStandTelemetry(
+          biomass === undefined
+            ? advanced
+            : { ...advanced, forageKgHa: biomass },
+          telemetry,
+        );
       });
       const advancedFields = fields.map((field) => {
         if (
@@ -1360,10 +1470,40 @@ export function createAgronomySystem(
           }),
         };
       });
-      const inventory =
+      // Night is the sole writer of the burst stamp. The cost is posted once
+      // by settleAgronomyCharges below; the marker prevents a second posting
+      // when repair_burst_pipe later clears the stamp.
+      const burstStampedFields = advancedFields.map((field) => {
+        const record = burstRepairs.find(
+          (repair) => repair.fieldId === field.id,
+        );
+        if (record?.burstUntilDay === undefined) return field;
+        return {
+          ...applyBurstToField(field, {
+            failed: true,
+            repairCostCents: record.repairCostCents ?? 0,
+            burstUntilDay: record.burstUntilDay,
+          }),
+          burstCostPosted: true,
+        };
+      });
+      let inventory =
         context.completedClock.phase === 'night'
-          ? advanceStoredCropQuality(state.inventory, context.completedClock)
+          ? advanceStoredCropQuality(
+              state.inventory,
+              context.completedClock,
+              state.structures,
+            )
           : state.inventory;
+      if (context.completedClock.phase === 'night') {
+        const frostExposure = applyRootFrostExposure(inventory, {
+          tMinC: weather.tMinC,
+          active: frost,
+          clock: context.completedClock,
+        });
+        inventory = frostExposure.lots;
+        notices.push(...frostExposure.notices);
+      }
       // Burst-pipe emergency repairs post at Night: one balanced entry per
       // burst field, bounded to one burst per field-year by the notice above.
       const weedCharges = weedCompletionCharges(state, context.completedClock);
@@ -1375,7 +1515,7 @@ export function createAgronomySystem(
       });
       const wired: FarmState = {
         ...state,
-        fields: advancedFields,
+        fields: burstStampedFields,
         ledger,
         finance:
           totalChargeCents === 0

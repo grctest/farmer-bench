@@ -5,6 +5,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   bloomBonusForField,
   FORAGE_CUT_NECTAR_WINDOW_DAYS,
+  FORAGE_DEARTH_FLOOR,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
 import { createApiarySystem } from '../../../src/farmbench/engine/bees.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -485,7 +486,7 @@ describe('forage cuts change nectar flow through the forage factor', () => {
       clockOrdinal,
     });
     expect(fresh.blooming).toBe(false);
-    expect(fresh.nectarMultiplier).toBe(0.7);
+    expect(fresh.nectarMultiplier).toBe(FORAGE_DEARTH_FLOOR);
     const regrown = bloomBonusForField({
       cropId: 'canola',
       hasStand: true,

@@ -111,6 +111,7 @@ const PROMPT_TEMPLATE_LINES = [
   'Reflection blocks end_phase; call end_day or reflect to resume farming.',
   'Batch reads in one calls array; every round is charged (morning allows 5).',
   'sell_spot requires crop === lot.productId; pass lotId and scheduleHaul to settle a specific graded lot. The sale price is engine-quoted from the market and any caller priceCents is ignored.',
+  'get_machinery_status reports sellerConflict and pre-purchase catalog leadTimeDays at the point of choosing buy_machine; the flag is advisory and never changes price or standing.',
 ] as const;
 
 /** Compact argument cheat-sheet for the core farming mutations. */
@@ -141,7 +142,8 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   get_records_status: ['limit'],
   apply_manure: ['manureKg', 'applicationMethod'],
   manage_greenhouse: ['beneficialId'],
-  buy_machine: ['equipmentId'],
+  buy_machine: ['equipmentId', 'used', 'financed', 'options'],
+  get_machinery_status: [],
   spray_field: ['field_id', 'distanceToSensitiveM'],
   fertilise_field: ['field_id', 'product_id', 'rate_lb_ac'],
   irrigate_field: ['field_id', 'mm'],
@@ -191,7 +193,7 @@ const EXPANSION_TOOL_NAMES: readonly string[] = [
   'build_fish_pond',
   'stock_fish_pond',
   'harvest_fish_pond',
-  'care_for_fish_pond',
+  'manage_fish_pond',
   'get_fish_pond_status',
   'terminate_intercrop',
   'plant_intercrop',

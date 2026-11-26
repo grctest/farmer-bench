@@ -13,6 +13,42 @@ export interface AcquisitionLedgerOptions {
   readonly cashAlreadyPosted?: boolean;
 }
 
+/**
+ * Published owner hours charged for each equipment acquisition kind.
+ * Purpose: the buy tool debits these through the same wellbeing seam as advice,
+ * so a real transaction is not time-free. Owner: equipment-acquisition domain.
+ * Sync: kinds must match the registered machinery tools; values are provisional
+ * estimates and are never read from caller-supplied arguments.
+ */
+export const EQUIPMENT_ACQUISITION_OWNER_HOURS: Readonly<
+  Record<'buy' | 'lease', number>
+> = {
+  buy: 0.25,
+  lease: 0.25,
+};
+
+/**
+ * Persisted operator/machinery qualification for a catalog equipment tier.
+ * Purpose: specialist (T2/T3) kit must not be acquirable by an unqualified
+ * operator, so the gate reads only saved operator state, never caller args.
+ * Owner: equipment-acquisition. Sync: `equipment_training` is the workforce
+ * certificate granted by `manage_workforce(action='certify')`; the explicit
+ * `operatorQualifiedTiers` stamp is the saved import/legacy equivalent.
+ */
+export function machineTierAllowedFor(state: FarmState, tier: string): boolean {
+  if (tier !== 'T2' && tier !== 'T3') return true;
+  if (state.machinery.operatorQualifiedTiers?.includes(tier) === true) {
+    return true;
+  }
+  return (
+    state.labour?.workers.some(
+      (worker) =>
+        worker.employed !== false &&
+        worker.certifications?.includes('equipment_training') === true,
+    ) === true
+  );
+}
+
 /** Adds a purchased machine to farm assets and records its acquisition cost. */
 export function buyMachine(
   state: FarmState,

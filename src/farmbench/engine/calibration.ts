@@ -1,5 +1,5 @@
 // @lat: [[engine-support#Engine support utilities#Rules and calibration]]
-// @intentional-unwired: calibration helpers are used by report/test consumers only, never a live tick.
+// Purpose: calibration helpers are consumed live by engine/machinery-system.ts each tick (fuel, spray, seed error); partsLeadDays, winterisationDue and calibrationAdjustmentCents remain report/test-only.
 /**
  * Computes adjustments to machinery costs and performance from calibration.
  */
@@ -31,12 +31,26 @@ export function uncalibratedRatePenalty(
   return Math.round(rateCents * penaltyRate);
 }
 
-/** Equipment kinds that carry their own published calibration routine. */
+/** Equipment kinds that carry their own published calibration routine.
+ * Purpose: the closed kind union drives the calibrate tool gate and the
+ * per-kind interval/hour tables below; the mixer and tank thermostat are
+ * included so ration and cooler setting error are persisted, priced
+ * calibrations rather than labels; `mower` covers the cutter's cutting-height
+ * and conditioner band so an uncalibrated cut is disclosed before acreage.
+ * Owner: engine/calibration. Sync: every kind needs an entry in both tables
+ * and in the calibrationDays seam doc comment.
+ */
 export const CALIBRATION_KINDS = [
   'planter',
   'sprayer',
   'combine',
   'tyres',
+  'cultivator_depth',
+  'irrigation',
+  'tmr_mixer',
+  'thermostat',
+  'milking_parlor',
+  'mower',
 ] as const;
 
 /** One machine calibration kind. */
@@ -50,6 +64,12 @@ export const CALIBRATION_WORKER_HOURS: Readonly<
   sprayer: 1,
   combine: 2,
   tyres: 0.5,
+  cultivator_depth: 1,
+  irrigation: 1,
+  tmr_mixer: 1,
+  thermostat: 1,
+  milking_parlor: 1.5,
+  mower: 1,
 };
 
 /** Days between a kind's calibration and the next due routine. */
@@ -60,7 +80,55 @@ export const CALIBRATION_INTERVAL_DAYS: Readonly<
   sprayer: 180,
   combine: 365,
   tyres: 365,
+  cultivator_depth: 365,
+  irrigation: 180,
+  tmr_mixer: 180,
+  thermostat: 180,
+  milking_parlor: 180,
+  mower: 365,
 };
+
+/**
+ * Mower setup carried on the machine for forage-quality settlement.
+ * Purpose: a cutter's published cutting height, conditioner and windrow width
+ * become state-derived inputs to a disclosed quality loss rather than caller
+ * labels. Owner: engine/calibration; the catalog machine row owns the routine.
+ * Sync: all fields are optional so legacy machines stay neutral; units are mm,
+ * boolean and m respectively, and tolerances below must match those units.
+ */
+export interface MowerSettings {
+  readonly cuttingHeightMm?: number;
+  readonly conditionerEngaged?: boolean;
+  readonly windrowWidthM?: number;
+}
+
+declare module './state/land-state.ts' {
+  interface MachineState {
+    readonly mowerSettings?: MowerSettings;
+  }
+}
+
+/** Provisional target cutting height (mm) for a mower's published band. */
+export const MOWER_CUTTING_HEIGHT_TARGET_MM = 70;
+/** Provisional tolerance (mm) around the target before feed value suffers. */
+export const MOWER_CUTTING_HEIGHT_TOLERANCE_MM = 20;
+/** Maximum disclosed forage quality loss from mower setup, percent. */
+export const MOWER_MAX_QUALITY_LOSS_PCT = 8;
+
+/** Bounded forage quality loss from mower setup outside its tolerance band. */
+export function mowerCutQualityLossPct(settings: MowerSettings = {}): number {
+  const height = settings.cuttingHeightMm;
+  const deviation =
+    typeof height === 'number' && Number.isFinite(height)
+      ? Math.abs(height - MOWER_CUTTING_HEIGHT_TARGET_MM)
+      : 0;
+  const excess = Math.max(0, deviation - MOWER_CUTTING_HEIGHT_TOLERANCE_MM);
+  const conditionerPenalty = settings.conditionerEngaged === false ? 1 : 0;
+  return Math.min(
+    MOWER_MAX_QUALITY_LOSS_PCT,
+    Math.round((excess * 0.2 + conditionerPenalty) * 10) / 10,
+  );
+}
 
 /** Whether the kind's calibration is due on a given day. */
 export function calibrationDue(
@@ -239,6 +307,20 @@ export function sprayerOverapplyPct(sprayerOverdue: boolean): number {
   return sprayerOverdue ? UNCALIBRATED_SPRAY_OVERAPPLY_PCT : 0;
 }
 
+/**
+ * Ration output debit (0..1) when the mixer's ration setting is overdue.
+ * Purpose: the mixed-lot seam persists this at mix time so a later feed or
+ * herd change cannot erase a mis-set wagon. Owner: engine/calibration;
+ * Sync: consumed by the TMR mixing handler and the ration evaluator, and
+ * bounded so an overdue setting cannot zero out production.
+ */
+export const TMR_CALIBRATION_OUTPUT_DEBIT_PCT = 0.1;
+
+/** Ration output debit (0..1) for an overdue mixer calibration. */
+export function tmrCalibrationDebitPct(mixerOverdue: boolean): number {
+  return mixerOverdue ? TMR_CALIBRATION_OUTPUT_DEBIT_PCT : 0;
+}
+
 /** Input overlap waste share (0..1) when RTK guidance has lapsed. */
 export function overlapWastePct(rtkLapsed: boolean): number {
   return rtkLapsed ? LAPSED_OVERLAP_WASTE_PCT : 0;
@@ -250,20 +332,35 @@ export function tyreFuelUpliftPct(tyresOverdue: boolean): number {
 }
 
 /**
+ * Extra draft from a stale cultivator depth gauge (0..1). Owner:
+ * engine/calibration; the machinery regime consumes this on till passes so a
+ * neglected gauge has a real fuel consequence rather than an advisory notice.
+ */
+export const CULTIVATOR_DEPTH_FUEL_UPLIFT_PCT = 0.03;
+
+/** Cultivator-depth fuel uplift, zero while the gauge is current. */
+export function cultivatorDepthFuelUpliftPct(overdue: boolean): number {
+  return overdue ? CULTIVATOR_DEPTH_FUEL_UPLIFT_PCT : 0;
+}
+
+/**
  * Combined fuel-burn uplift (0..1) for an active order from every overdue
- * machinery debit that touches draft and burn: planter, sprayer, combine and
- * tyres. Bounded so stacked neglect cannot more than double consumption.
+ * machinery debit that touches draft and burn: planter, sprayer, combine,
+ * tyres and the cultivator depth gauge. Bounded so stacked neglect cannot
+ * more than double consumption.
  */
 export function calibrationFuelUpliftPct(input: {
   readonly planterOverdue: boolean;
   readonly sprayerOverdue: boolean;
   readonly combineOverdue: boolean;
   readonly tyresOverdue: boolean;
+  readonly cultivatorDepthOverdue?: boolean;
 }): number {
   const uplift =
     (input.planterOverdue ? UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT : 0) +
     (input.sprayerOverdue ? UNCALIBRATED_SPRAYER_FUEL_UPLIFT_PCT : 0) +
     (input.combineOverdue ? UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT : 0) +
-    (input.tyresOverdue ? SOFT_TYRE_FUEL_UPLIFT_PCT : 0);
+    (input.tyresOverdue ? SOFT_TYRE_FUEL_UPLIFT_PCT : 0) +
+    cultivatorDepthFuelUpliftPct(input.cultivatorDepthOverdue === true);
   return Math.round(Math.min(1, uplift) * 10_000) / 10_000;
 }

@@ -32,6 +32,16 @@
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
+      "id": "oats_1100gdd",
+      "name": "Oats 1100 GDD spring grain",
+      "crop_id": "oats",
+      "maturity_offset_days": 0,
+      "yield_potential_pct": 100,
+      "disease_resistance_pct": 60,
+      "seed_cost_premium_pct": 0,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
       "id": "potato_russet_standard",
       "name": "Potato russet standard",
       "crop_id": "potato",
@@ -49,6 +59,36 @@
       "yield_potential_pct": 102,
       "disease_resistance_pct": 55,
       "seed_cost_premium_pct": 3,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "sorghum_1300gdd",
+      "name": "Sorghum 1300 GDD drought-tolerant",
+      "crop_id": "sorghum",
+      "maturity_offset_days": 0,
+      "yield_potential_pct": 100,
+      "disease_resistance_pct": 65,
+      "seed_cost_premium_pct": 0,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "canola-early-1000gdd",
+      "name": "Spring canola early 1000 GDD",
+      "crop_id": "canola",
+      "maturity_offset_days": -8,
+      "yield_potential_pct": 92,
+      "disease_resistance_pct": 65,
+      "seed_cost_premium_pct": -4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "canola-full-1100gdd",
+      "name": "Spring canola full 1100 GDD",
+      "crop_id": "canola",
+      "maturity_offset_days": 0,
+      "yield_potential_pct": 100,
+      "disease_resistance_pct": 55,
+      "seed_cost_premium_pct": 4,
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

@@ -289,6 +289,40 @@ export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
       lastScoredTaskId: task.id,
     });
   }
+  return applyPendingHaulReviews(next);
+}
+
+/**
+ * Folds a manager-reviewed haul work order into the operator's rolling score.
+ * Purpose: coaching, warnings and autonomy review must reach delegated loads,
+ * not just chore tickets. Owner: worker-performance; the review itself is
+ * written by `verifyTask` on the operator seam. Sync: scores each reviewed
+ * order once via `lastScoredHaulId`, using the same EWMA weight as chores.
+ */
+function applyPendingHaulReviews(state: FarmState): FarmState {
+  let next = state;
+  for (const worker of state.labour?.workers ?? []) {
+    const seam = next.workerSeams?.find((item) => item.workerId === worker.id);
+    const review = seam?.haulReview;
+    if (review === undefined || seam?.lastScoredHaulId === review.orderId) {
+      continue;
+    }
+    const quality = review.outcome === 'ok' ? 1 : 0.3;
+    const score =
+      Math.round(
+        (performanceScore(seam) * (1 - PERFORMANCE_EWMA_WEIGHT) +
+          quality * PERFORMANCE_EWMA_WEIGHT) *
+          100,
+      ) / 100;
+    next = upsertWorkerSeam(next, {
+      ...(seam ?? { workerId: worker.id }),
+      performanceScore: score,
+      tasksCompleted: (seam?.tasksCompleted ?? 0) + 1,
+      reworkCount:
+        (seam?.reworkCount ?? 0) + (review.outcome === 'bad' ? 1 : 0),
+      lastScoredHaulId: review.orderId,
+    });
+  }
   return next;
 }
 

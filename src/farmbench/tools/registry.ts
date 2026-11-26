@@ -22,7 +22,10 @@ import { certificationToolEntries } from './registry/certification.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
-import { consultationToolEntries } from './registry/consultation.ts';
+import {
+  CONSULTATION_TOOL_ALIASES,
+  consultationToolEntries,
+} from './registry/consultation.ts';
 import { cropAnimalExpansionToolEntries } from './registry/crop-animal-expansion.ts';
 import { delegationToolEntries } from './registry/delegation.ts';
 import { disasterAidToolEntries } from './registry/disaster-aid.ts';
@@ -34,6 +37,7 @@ import { farmPlanToolEntries } from './registry/farm-plan.ts';
 import { farmSecurityToolEntries } from './registry/farm-security.ts';
 import { fieldWorkToolEntries } from './registry/field-work.ts';
 import { financeToolEntries } from './registry/finance.ts';
+import { foodSafetyResidueLabToolEntries } from './registry/food-safety-residue-lab.ts';
 import { foundationToolEntries } from './registry/foundation.ts';
 import { greenhouseToolEntries } from './registry/greenhouse.ts';
 import { gridToolEntries } from './registry/grid.ts';
@@ -58,6 +62,13 @@ import { leasesToolEntries } from './registry/leases.ts';
 import { lettersToolEntries } from './registry/letters.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
+
+export {
+  CONTRACTOR_SERVICE_LABELS,
+  getContractorMarketToolEntry,
+  hireContractorToolEntry,
+} from './registry/machinery.ts';
+
 import { manureToolEntries } from './registry/manure.ts';
 import { manureStorageToolEntries } from './registry/manure-storage.ts';
 import { marketChannelsToolEntries } from './registry/market-channels.ts';
@@ -132,6 +143,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...recordsToolEntries,
   ...schedulerToolEntries,
   ...fieldWorkToolEntries,
+  ...foodSafetyResidueLabToolEntries,
   ...wildlifeToolEntries,
   ...forageToolEntries,
   ...soilAmendmentToolEntries,
@@ -204,6 +216,7 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'field_work',
   'livestock',
   'apiary',
+  'storage',
   'operations',
   'scheduler',
 ]);
@@ -259,6 +272,7 @@ function fallbackInputSchema(
 const REQUIRED_TOOL_ARGS: Readonly<
   Record<string, readonly (readonly string[])[]>
 > = {
+  donate: [['neighbourId', 'neighbour_id', 'recipient']],
   plant_field: [
     ['field_id', 'fieldId'],
     ['crop', 'cropId', 'crop_id'],
@@ -275,6 +289,10 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['rate_lb_ac', 'rateLbPerAc'],
   ],
   harvest_field: [['field_id', 'fieldId']],
+  hire_contractor: [
+    ['service', 'operation'],
+    ['fieldId', 'field_id'],
+  ],
   irrigate_field: [
     ['field_id', 'fieldId'],
     ['mm', 'depthMm', 'depth_mm'],
@@ -318,8 +336,11 @@ const VALIDATION_ARG_KEYS: readonly string[] = [
     ...ALL_TOOL_ARG_KEYS,
     ...Object.values(TOOL_ARG_KEYS_BY_NAME).flatMap((keys) => keys),
     ...Object.values(REQUIRED_TOOL_ARGS).flatMap((groups) => groups.flat()),
+    'strict',
+    'strictLabelMode',
     'dry_run',
     'operator',
+    'use',
   ]),
 ].sort();
 
@@ -469,7 +490,7 @@ const TOOLS_BY_PHASE: ReadonlyMap<string, readonly ToolDefinition[]> = (() => {
 
 /** Locates tool that matches the supplied criteria (O(1)). */
 export function findTool(name: string): ToolDefinition | undefined {
-  return TOOL_BY_NAME.get(name);
+  return TOOL_BY_NAME.get(CONSULTATION_TOOL_ALIASES[name] ?? name);
 }
 
 /** Returns the available tools in a stable order. */

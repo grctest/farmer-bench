@@ -183,6 +183,22 @@ function assertStorageQuality(
     (quality.sugarContentPct !== undefined &&
       !unitInterval(quality.sugarContentPct)) ||
     (quality.tarePct !== undefined && !unitInterval(quality.tarePct)) ||
+    (quality.clampCondition !== undefined &&
+      !['protected', 'warm', 'wet', 'frozen'].includes(
+        quality.clampCondition,
+      )) ||
+    (quality.handlingClass !== undefined &&
+      !['grain', 'oilseed', 'root', 'produce'].includes(
+        quality.handlingClass,
+      )) ||
+    (quality.holdingTempC !== undefined &&
+      (!Number.isFinite(quality.holdingTempC) ||
+        quality.holdingTempC < -30 ||
+        quality.holdingTempC > 50)) ||
+    (quality.holdingRhPct !== undefined &&
+      (!Number.isFinite(quality.holdingRhPct) ||
+        quality.holdingRhPct < 0 ||
+        quality.holdingRhPct > 100)) ||
     !optionalDate(quality.storedYearIndex, quality.storedDay)
   ) {
     throw new TypeError(`${label} has invalid storage quality state`);
@@ -570,6 +586,35 @@ function assertInfoNetworkExtendedState(state: FarmState): void {
   if (!optionalDate(info.lastForecastYearIndex, info.lastForecastDay)) {
     throw new TypeError('infoNetwork.lastForecast date is invalid');
   }
+  const reads = info.adviceReads ?? [];
+  if (!Array.isArray(reads) || reads.length > 16) {
+    throw new TypeError('infoNetwork.adviceReads must be a bounded array');
+  }
+  for (const read of reads) {
+    if (
+      !nonEmpty(read.id) ||
+      !nonEmpty(read.sourceId) ||
+      !nonEmpty(read.topic) ||
+      !Number.isFinite(read.value) ||
+      !Number.isFinite(read.errorBand) ||
+      read.errorBand < 0 ||
+      !validInfoDate(read.observedAt.yearIndex, read.observedAt.day) ||
+      !validInfoDate(read.expiresAt.yearIndex, read.expiresAt.day)
+    ) {
+      throw new TypeError('infoNetwork.adviceReads entry is invalid');
+    }
+  }
+}
+
+/** Validates a bounded crop-calendar date used by advice reads. */
+function validInfoDate(yearIndex: number, day: number): boolean {
+  return (
+    Number.isSafeInteger(yearIndex) &&
+    yearIndex >= 0 &&
+    Number.isSafeInteger(day) &&
+    day >= 1 &&
+    day <= 365
+  );
 }
 
 /** Optional date. */

@@ -181,6 +181,40 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     maxYieldLossPct: 0.5,
     susceptibleStages: ['vegetative', 'flowering', 'grain_fill'],
   },
+  // Provisional (estimate/low) virus/bacterial profiles: they expose PVY and
+  // blackleg through the advisory pressure and treatment-decision surface.
+  // Appended after late blight so the first-match infection-pressure path for
+  // potato keeps the existing blight profile; grade effects for these two
+  // diseases need a dedicated persisted pressure channel and are not claimed.
+  potato_pvy: {
+    id: 'potato_pvy',
+    name: 'Potato virus Y',
+    kind: 'disease',
+    cropIds: ['potato'],
+    baseTempC: 10,
+    upperTempC: 30,
+    degreeDayThreshold: 420,
+    actionThreshold: 0.12,
+    treatmentCostCentsPerAcre: 3800,
+    treatmentEfficacy: 0.55,
+    maxYieldLossPct: 0.3,
+    susceptibleStages: ['emergence', 'vegetative'],
+  },
+  potato_blackleg: {
+    id: 'potato_blackleg',
+    name: 'Potato blackleg',
+    kind: 'disease',
+    cropIds: ['potato'],
+    baseTempC: 7.2,
+    upperTempC: 27,
+    degreeDayThreshold: 360,
+    leafWetnessThresholdHours: 14,
+    actionThreshold: 0.14,
+    treatmentCostCentsPerAcre: 3200,
+    treatmentEfficacy: 0.5,
+    maxYieldLossPct: 0.28,
+    susceptibleStages: ['emergence', 'vegetative'],
+  },
   waterhemp: {
     id: 'waterhemp',
     name: 'Waterhemp',
@@ -195,7 +229,53 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     maxYieldLossPct: 0.3,
     susceptibleStages: ['emergence', 'vegetative', 'flowering'],
   },
+  // Shared Sclerotinia host: dry beans and sunflower carry the same soilborne
+  // pathogen. Provisional loss/efficacy band pending cultivar calibration.
+  dry_bean_sclerotinia: {
+    id: 'dry_bean_sclerotinia',
+    name: 'Sclerotinia (dry bean / sunflower)',
+    kind: 'disease',
+    cropIds: ['dry_bean', 'sunflower'],
+    baseTempC: 10,
+    upperTempC: 28,
+    degreeDayThreshold: 380,
+    leafWetnessThresholdHours: 12,
+    actionThreshold: 0.2,
+    treatmentCostCentsPerAcre: 3200,
+    treatmentEfficacy: 0.6,
+    maxYieldLossPct: 0.25,
+    susceptibleStages: ['flowering', 'grain_fill'],
+  },
 };
+
+/**
+ * Sclerotinia pressure published to both settlement and observation.
+ * Purpose: one wetness-shaped value drives the dry-bean disease grade, the
+ * spray advisory and the field status readout. Owner: pests; Sync: threshold
+ * and loss band come from `PEST_PROFILES.dry_bean_sclerotinia`.
+ */
+export function sclerotiniaDiseasePressure(input: {
+  readonly infectionPressure?: number | null | undefined;
+  readonly leafWetnessHours?: number | null | undefined;
+}): number {
+  const rawPressure =
+    typeof input.infectionPressure === 'number' &&
+    Number.isFinite(input.infectionPressure)
+      ? input.infectionPressure
+      : 0;
+  const pressure = Math.max(0, Math.min(1, rawPressure));
+  const threshold =
+    PEST_PROFILES['dry_bean_sclerotinia']?.leafWetnessThresholdHours ?? 12;
+  const wetnessShare =
+    typeof input.leafWetnessHours === 'number' &&
+    Number.isFinite(input.leafWetnessHours)
+      ? Math.max(
+          0,
+          Math.min(1, input.leafWetnessHours / Math.max(1, threshold)),
+        )
+      : 1;
+  return Math.max(0, Math.min(1, pressure * wetnessShare));
+}
 
 /** Degree-days accumulated on one day using the daily mean, capped at upper. */
 export function pestDegreeDaysForDay(

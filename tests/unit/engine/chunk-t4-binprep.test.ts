@@ -31,6 +31,7 @@ import {
   grainQualityDecayBu,
   BIN_PREP_MULTIPLIER_BAITED as LOGISTICS_BAITED,
   BIN_PREP_MULTIPLIER_PREPPED as LOGISTICS_PREPPED,
+  SILO_HEATING_LOSS_RATE_PER_DAY,
   siloHeatingLossBu,
 } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
@@ -495,7 +496,9 @@ describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () 
     };
     const after = nightTick(state);
     expect(after.inventory.find((lot) => lot.id === 'L-W')?.quantity).toBe(
-      10_000 - siloHeatingLossBu(10_000, 1, 0.001, 1),
+      10_000 -
+        siloHeatingLossBu(10_000, 1, 0.001, 1) -
+        siloHeatingLossBu(10_000, 1, SILO_HEATING_LOSS_RATE_PER_DAY, 1),
     );
     const heating = after.notices.filter(
       (notice) => notice.code === 'SILO_HEATING',

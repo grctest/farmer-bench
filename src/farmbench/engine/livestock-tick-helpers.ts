@@ -23,6 +23,7 @@ import {
   dailyMortality,
   waterFreezeFraction,
 } from './livestock-reserves.ts';
+import { machineWorkRateFactor } from './machinery.ts';
 import { layerProductionFactor } from './poultry.ts';
 import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 
@@ -489,6 +490,8 @@ export function productUnitsPerHead(input: {
   readonly layerCycle: ReturnType<typeof layerProductionFactor> | null;
   readonly headAfterFox: number;
   readonly clock: SimClock;
+  /** Condition of the bound parlor, absent for herds with no parlor binding. */
+  readonly parlorCondition?: number | undefined;
 }): number {
   const {
     herd,
@@ -507,6 +510,7 @@ export function productUnitsPerHead(input: {
     layerCycle,
     headAfterFox,
     clock,
+    parlorCondition,
   } = input;
   if (speciesId === 'dairy_cow' && tankDumpShareValue >= 1) return 0;
   if (speciesId === 'dairy_cow' && dairyDryOffDue(lactationDay)) return 0;
@@ -534,7 +538,10 @@ export function productUnitsPerHead(input: {
           : 1) *
         Math.max(0.4, 1 - 0.2 * mastitis) *
         yieldMultiplier *
-        (wildlife ? 0.9 : 1)) /
+        (wildlife ? 0.9 : 1) *
+        (parlorCondition === undefined
+          ? 1
+          : machineWorkRateFactor(parlorCondition))) /
       4
     );
   }

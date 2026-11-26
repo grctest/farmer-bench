@@ -41,6 +41,14 @@ export const ELEVATOR_UNLOADING_RATE_BU_PER_HOUR = 500;
 export const ELEVATOR_OPERATING_HOURS_PER_DAY = 10;
 /** Provisional idle/demurrage charge for a truck and driver waiting in queue. */
 export const TRUCK_QUEUE_IDLE_CENTS_PER_HOUR = 4_500;
+/**
+ * Elevator receiving handling fee in cents per bushel.
+ * Purpose: the single value both the haul completion posting and the published
+ * logistics readout use, so the fee cannot be changed in one place and drift.
+ * Owner: engine/elevator.ts. Sync: cents/bu, provisional; keep in step with the
+ * `grain-handling` catalog profile and the ledger `storage`/`cash` posting.
+ */
+export const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
 /** Provisional freight rate per truck per kilometre. */
 export const PROVISIONAL_FREIGHT_CENTS_PER_KM = 185;
 /** Provisional one-way distance to the local elevator. */
@@ -365,6 +373,77 @@ export function elevatorMoistureDisposition(
   if (moisturePct > severeGatePct) return 'reject';
   if (moisturePct > dryingGatePct) return 'dry';
   return 'accept';
+}
+
+/**
+ * Gate descriptor returned when a grain lot is too wet for any sale outlet.
+ * Purpose: one identical `ELEVATOR_REJECTED` + drying enabling tool from every
+ * outlet, so a wet lot cannot be routed to a paying channel that skips the gate.
+ * Owner: engine/elevator.ts; Sync: uses the catalog grain-handling profile.
+ */
+export interface LotSaleGate {
+  readonly severeMoistureGatePct: number;
+  readonly moisturePct: number;
+  readonly enablingTool: 'manage_storage';
+  readonly action: 'dry_batch';
+  readonly targetMoisturePct: number;
+}
+
+/** Minimal grain-handling shape needed by the shared sale gate. */
+export interface GrainHandlingSaleGate {
+  readonly profiles: readonly {
+    readonly crop_id: string;
+    readonly handling_class: string;
+    readonly elevator_drying_gate_pct: number | null;
+    readonly elevator_severe_moisture_pct: number | null;
+  }[];
+}
+
+/**
+ * Shared severe-moisture gate for every sale outlet. Returns null when the lot
+ * is saleable (or has no published gate); callers return `ELEVATOR_REJECTED`
+ * with these fields when it is non-null, leaving state untouched.
+ */
+export function assertLotSaleable(
+  lot: {
+    readonly productId: string;
+    readonly moisturePct?: number | null;
+    readonly unit?: string;
+  },
+  grainHandling: GrainHandlingSaleGate | undefined,
+): LotSaleGate | null {
+  const cropId = lot.productId === 'corn_early' ? 'corn' : lot.productId;
+  const profile = grainHandling?.profiles.find(
+    (candidate) =>
+      candidate.crop_id === cropId &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
+  );
+  const severe = profile?.elevator_severe_moisture_pct;
+  if (
+    (lot.unit !== undefined && lot.unit !== 'bu') ||
+    typeof lot.moisturePct !== 'number' ||
+    typeof severe !== 'number'
+  ) {
+    return null;
+  }
+  const drying = profile?.elevator_drying_gate_pct;
+  if (
+    elevatorMoistureDisposition(
+      lot.moisturePct,
+      typeof drying === 'number' ? drying : severe,
+      severe,
+    ) !== 'reject'
+  ) {
+    return null;
+  }
+  return {
+    severeMoistureGatePct: severe,
+    moisturePct: lot.moisturePct,
+    enablingTool: 'manage_storage',
+    action: 'dry_batch',
+    targetMoisturePct: typeof drying === 'number' ? drying : severe,
+  };
 }
 
 /** Shared severe moisture disposition constant used across elevator calculations. */
@@ -728,6 +807,8 @@ export interface SettlementTicketLine {
 export interface SettlementTicketInput {
   readonly quantityBu: number;
   readonly priceCentsPerBu: number;
+  /** State-derived certification premium paid in cash on top of the quote. */
+  readonly certificationPremiumCents?: number;
   readonly shrinkQuantityBu?: number;
   readonly dryingFeeCents?: number;
   readonly gradeDiscountCents?: number;
@@ -747,10 +828,10 @@ export interface SettlementTicket {
 }
 
 /**
- * Visible settlement math: moisture shrink, drying charges, dockage and grade
- * discounts print line-by-line and sum exactly to the net. No silent
- * rounding — every cent sits on a named line, and the total is the sum of
- * the lines, never a separately rounded figure.
+ * Visible settlement math: moisture shrink, drying charges, dockage, grade
+ * discounts and certification premium print line-by-line and sum exactly to
+ * the net. No silent rounding — every cent sits on a named line, and the
+ * total is the sum of the lines, never a separately rounded figure.
  */
 export function buildSettlementTicket(
   input: SettlementTicketInput,
@@ -781,18 +862,39 @@ export function buildSettlementTicket(
     }
     if (value > 0) deductions.push({ label, amountCents: -value });
   }
-  const grossCents = Math.round(input.quantityBu * input.priceCentsPerBu);
-  if (!Number.isSafeInteger(grossCents)) {
+  const quoteGrossCents = Math.round(input.quantityBu * input.priceCentsPerBu);
+  if (!Number.isSafeInteger(quoteGrossCents)) {
     throw new RangeError('ticket gross exceeds safe cents');
   }
+  const certificationPremiumCents = input.certificationPremiumCents ?? 0;
+  if (
+    !Number.isSafeInteger(certificationPremiumCents) ||
+    certificationPremiumCents < 0
+  ) {
+    throw new RangeError(
+      'ticket certification premium must be non-negative whole cents',
+    );
+  }
   const lines: SettlementTicketLine[] = [
-    { label: 'gross', amountCents: grossCents },
+    { label: 'gross', amountCents: quoteGrossCents },
+    ...(certificationPremiumCents > 0
+      ? [
+          {
+            label: 'certification_premium',
+            amountCents: certificationPremiumCents,
+          },
+        ]
+      : []),
     ...deductions,
   ];
   const deductionsCents = deductions.reduce(
     (total, line) => total + line.amountCents,
     0,
   );
+  const grossCents = quoteGrossCents + certificationPremiumCents;
+  if (!Number.isSafeInteger(grossCents)) {
+    throw new RangeError('ticket gross exceeds safe cents');
+  }
   const netCents = Math.max(0, grossCents + deductionsCents);
   return { lines, grossCents, deductionsCents, netCents };
 }
@@ -964,6 +1066,35 @@ export function settlementCashReconciliation(
   }
   const varianceCents = cashReceivedCents - ticket.netCents;
   return { reconciled: varianceCents === 0, varianceCents };
+}
+
+/**
+ * Deterministic id for one elevator settlement posting.
+ * Purpose: the receipt's replay key is derived from persisted state (lot, crop
+ * year/day and the haul work order), never from a caller string, so a retry or
+ * a fabricated id cannot credit cash twice. Owner: engine/elevator.ts. Sync:
+ * used by the settlement tool and by the persisted-settlement invariant.
+ */
+export function elevatorSettlementTicketId(input: {
+  readonly lotId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly workOrderId?: string;
+}): string {
+  if (input.lotId.length === 0) {
+    throw new RangeError('settlement ticket lot id must be non-empty');
+  }
+  if (
+    !Number.isSafeInteger(input.yearIndex) ||
+    input.yearIndex < 0 ||
+    !Number.isSafeInteger(input.day) ||
+    input.day < 1 ||
+    input.day > 365
+  ) {
+    throw new RangeError('settlement ticket date must be a valid crop day');
+  }
+  const workOrderId = input.workOrderId ?? 'manual';
+  return `SETTLE-${workOrderId}-${input.yearIndex}-${input.day}-${input.lotId}`;
 }
 
 /** Resolved per-bushel premium/basis and realized price for a destination. */

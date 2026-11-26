@@ -51,6 +51,7 @@ import {
   theftNight,
 } from './finance/transfers-night.ts';
 import { advanceManureStorageNight } from './manure-storage.ts';
+import { advanceAdviceNight } from './market-advice.ts';
 import { advanceMarketRhythmNight } from './market-rhythm.ts';
 import { settleStripTrialsNight } from './strip-trials.ts';
 import { systemSeed } from './system-seed.ts';
@@ -68,6 +69,8 @@ export interface FinanceSystemOptions {
   readonly inspectionProbability?: number;
   /** Optional ecosystem programmes used to settle credits at contract end. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
+  /** Catalog certification definitions used by the nightly certification audit. */
+  readonly certificationDefinitions?: readonly import('./certifications.ts').CertificationDefinition[];
 }
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
@@ -104,6 +107,9 @@ export function createFinanceSystem(
         ...(options.ecosystemPrograms === undefined
           ? {}
           : { ecosystemPrograms: options.ecosystemPrograms }),
+        ...(options.certificationDefinitions === undefined
+          ? {}
+          : { certificationDefinitions: options.certificationDefinitions }),
       };
       // Patronage posts once on day 365. On that night the tax audit runs
       // after patronage so coop patronage cash is part of measured income;
@@ -137,6 +143,7 @@ export function createFinanceSystem(
       next = settlementSweepsNight(next, ctx);
       next = covenantsNight(next, ctx);
       next = advanceConsultationNight(next, ctx.clock, ctx.seed);
+      next = advanceAdviceNight(next, ctx.clock);
       next = advanceManureStorageNight(next, ctx.clock, ctx.seed);
       next = advanceMarketRhythmNight(next, ctx.clock, ctx.seed);
       next = settleStripTrialsNight(next, ctx.seed);

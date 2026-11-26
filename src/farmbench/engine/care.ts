@@ -28,6 +28,10 @@ export const CARE_TASKS = [
   'inspect',
   'vet',
   'dispose',
+  'milking',
+  'tank_check',
+  'breeding',
+  'pond',
 ] as const;
 
 /** Named care task variant used across care. */
@@ -41,6 +45,8 @@ export interface CareTaskSpec {
   readonly healthDelta: number;
   /** Lifecycle-chain duty this task satisfies, when one exists. */
   readonly dutyId?: string;
+  /** Ledger account charged for the bound crew hours (wages, not supplies). */
+  readonly wageAccount?: string;
 }
 
 // @lat: [[community-welfare#Community and welfare#Animal care]]
@@ -114,6 +120,38 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
     costCents: 2_500,
     healthDelta: 0,
   },
+  // Dairy chores carry crew hours and a wage account: a 3x milking routine
+  // binds more hands (and wages) than a 2x one instead of being free.
+  milking: {
+    label: 'Milk herd',
+    hours: 1,
+    costCents: 0,
+    healthDelta: 0,
+    dutyId: 'milk',
+    wageAccount: 'wages',
+  },
+  tank_check: {
+    label: 'Check bulk tank',
+    hours: 0.25,
+    costCents: 0,
+    healthDelta: 0,
+    dutyId: 'milk',
+    wageAccount: 'wages',
+  },
+  breeding: {
+    label: 'Breeding chore',
+    hours: 0.75,
+    costCents: 0,
+    healthDelta: 0,
+    wageAccount: 'wages',
+  },
+  pond: {
+    label: 'Feed, water and inspect a fish pond',
+    hours: 1,
+    costCents: 500,
+    healthDelta: 10,
+    dutyId: 'care',
+  },
 };
 
 /** Maximum number of recent task records retained per herd. */
@@ -137,6 +175,10 @@ export const CARE_EXPENSE_ACCOUNTS: Readonly<Record<CareTask, string>> = {
   inspect: 'professional_fees',
   vet: 'veterinary',
   dispose: 'losses',
+  milking: 'wages',
+  tank_check: 'wages',
+  breeding: 'wages',
+  pond: 'feed',
 };
 
 /** Converts a clock to a monotonically increasing day ordinal. */
@@ -286,6 +328,40 @@ export function herdIsNeglected(herd: HerdState, clock: SimClock): boolean {
 }
 
 /**
+ * Stale-bedding health debit, separate from feed/water neglect.
+ * Purpose: a fed and watered flock still loses condition on bedding older
+ * than the published 7-day dry-bedding window (BEDDING_DRY_DAYS).
+ * Owner: care ledger; Sync: the 0.25/day rate and 7-day threshold mirror
+ * `careStatus`, so observation and the nightly tick cannot disagree.
+ */
+export function beddingStalenessPenaltyPerDay(
+  herd: HerdState,
+  clock: SimClock,
+): number {
+  const days = daysSinceBedding(herd, clock);
+  return days !== null && days > 7 ? 0.25 : 0;
+}
+
+/**
+ * True when this task already has a record in the current phase tick. Callers
+ * that post cash before recording must check this first so a duplicate claim
+ * neither pays twice nor credits reserves twice.
+ */
+export function careTaskClaimedThisTick(
+  herd: HerdState,
+  task: CareTask,
+  clock: SimClock,
+): boolean {
+  return (herd.care?.recentTasks ?? []).some(
+    (record) =>
+      record.task === task &&
+      record.yearIndex === clock.yearIndex &&
+      record.day === clock.day &&
+      record.phase === clock.phase,
+  );
+}
+
+/**
  * Records one husbandry action against a herd and applies its direct health
  * effect. Money is posted by the calling tool; this helper never touches cash.
  */
@@ -306,6 +382,7 @@ export function recordCareTask(
   if (herd === undefined) {
     return state;
   }
+  if (careTaskClaimedThisTick(herd, task, clock)) return state;
   const prior = herd.care ?? emptyCareState();
   const record: CareTaskRecord = {
     task,
@@ -396,11 +473,17 @@ export function creditCareReserves(
   );
   const livestock = [...state.livestock];
   if (task === 'water') {
+    // One day's published need is the whole credit: stacking repeated calls
+    // would mint free water without a source or a ledger posting. A herd that
+    // already holds a day of water keeps it; a short herd is topped up to it.
+    const oneDayWaterL = head * waterPerHead;
+    const heldWaterL = Math.max(0, target.waterReserveL ?? 0);
     livestock[index] = {
       ...target,
       waterReserveL:
-        Math.round(((target.waterReserveL ?? 0) + head * waterPerHead) * 100) /
-        100,
+        Math.round(
+          (heldWaterL + Math.max(0, oneDayWaterL - heldWaterL)) * 100,
+        ) / 100,
     };
     return { ...state, livestock };
   }

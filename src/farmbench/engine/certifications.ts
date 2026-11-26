@@ -10,8 +10,11 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { INSPECTION_FINE_CENTS } from './compliance.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   CertificationApplicationState,
+  CertificationRecord,
   CertificationState,
 } from './state/types.ts';
 
@@ -86,6 +89,41 @@ export function certificationStatus(
   return certificationOrdinal(clock) >= transitionEnd
     ? 'certified'
     : 'applying';
+}
+
+/**
+ * Effective status from persisted fields alone, for readers without the catalog.
+ * Purpose: observation and opportunity reads must not show a stale stored label
+ * after a transition completes or a suspension lapses. Owner:
+ * engine/certifications.ts. Sync: mirrors certificationStatus using the stored
+ * certifiedAt (precomputed from transition_years at enrollment) as the boundary.
+ */
+export function certificationStatusFromState(
+  application: CertificationApplicationState,
+  clock: SimClock,
+): CertificationApplicationState['status'] {
+  if (
+    application.status === 'suspended' &&
+    application.suspendedUntilDay !== undefined &&
+    application.suspendedUntilYearIndex !== undefined &&
+    certificationOrdinal(clock) <
+      application.suspendedUntilYearIndex * 365 + application.suspendedUntilDay
+  ) {
+    return 'suspended';
+  }
+  if (
+    application.expiresAt !== undefined &&
+    certificationOrdinal(clock) >= certificationOrdinal(application.expiresAt)
+  ) {
+    return 'expired';
+  }
+  if (
+    application.certifiedAt !== undefined &&
+    certificationOrdinal(clock) >= certificationOrdinal(application.certifiedAt)
+  ) {
+    return 'certified';
+  }
+  return 'applying';
 }
 
 /** Days until the certification finishes its transition (0 once certified). */
@@ -184,7 +222,11 @@ export function certificationPremiumPct(
   definitions: readonly CertificationDefinition[],
   cropId: string,
   clock: SimClock,
-  options?: { readonly requireRecords?: boolean },
+  options?: {
+    readonly requireRecords?: boolean;
+    readonly saleUnits?: number;
+    readonly outletRequiresCertification?: boolean;
+  },
 ): number {
   let best = 0;
   for (const { application, definition } of activeCertifications(
@@ -194,12 +236,23 @@ export function certificationPremiumPct(
   )) {
     if (!certificationCoversCrop(definition, cropId)) continue;
     if (
+      definition.id === 'local_csa' &&
+      options?.outletRequiresCertification !== true
+    ) {
+      continue;
+    }
+    if (
       options?.requireRecords === true &&
       !certificationRecordsComplete(application, definition, clock)
     ) {
       continue;
     }
-    best = Math.max(best, definition.premium_pct);
+    const saleUnits = options?.saleUnits;
+    const rate =
+      saleUnits === undefined || saleUnits <= 0
+        ? definition.premium_pct
+        : definition.premium_pct * Math.min(1, application.acres / saleUnits);
+    best = Math.max(best, rate);
   }
   return best;
 }
@@ -222,7 +275,24 @@ export function certificationExpectedRecords(
   return Math.max(1, certifiedYears + 1) * definition.annual_record_requirement;
 }
 
-/** Whether the application has the paperwork an audit expects. */
+/** Whether one filed record carries a valid dated field/herd work reference. */
+export function certificationRecordHasEvidence(
+  record: CertificationRecord,
+): boolean {
+  return (
+    ((typeof record.fieldId === 'string' && record.fieldId.length > 0) ||
+      (typeof record.herdId === 'string' && record.herdId.length > 0)) &&
+    typeof record.kind === 'string' &&
+    record.kind.length > 0 &&
+    Number.isSafeInteger(record.day) &&
+    record.day >= 1 &&
+    record.day <= 365 &&
+    Number.isSafeInteger(record.yearIndex) &&
+    record.yearIndex >= 0
+  );
+}
+
+/** Whether the application has dated work evidence covering each certified year. */
 export function certificationRecordsComplete(
   application: CertificationApplicationState,
   definition: CertificationDefinition,
@@ -231,8 +301,29 @@ export function certificationRecordsComplete(
   if (certificationStatus(application, definition, clock) !== 'certified') {
     return false;
   }
-  const expected = certificationExpectedRecords(application, definition, clock);
-  return expected > 0 && application.recordCount >= expected;
+  const annual = definition.annual_record_requirement;
+  if (!Number.isSafeInteger(annual) || annual <= 0) {
+    return false;
+  }
+  const records = (application.records ?? []).filter(
+    certificationRecordHasEvidence,
+  );
+  if (
+    records.length === 0 ||
+    clock.yearIndex < application.startedAt.yearIndex
+  ) {
+    return false;
+  }
+  for (
+    let year = application.startedAt.yearIndex;
+    year <= clock.yearIndex;
+    year += 1
+  ) {
+    if (records.filter((record) => record.yearIndex === year).length < annual) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Whether a seeded audit fires for this application at this phase. */
@@ -260,6 +351,79 @@ export function certificationAuditFires(
 /** Marker recording that nightly certification audits ran for a crop day. */
 export function certificationNightAuditKey(clock: SimClock): string {
   return `certification_audited:${clock.yearIndex}:${clock.day}`;
+}
+
+/**
+ * Posts a caught certification fraud fine in the same tick as the suspension.
+ * Purpose: the fine is deterministic, not left to the nightly inspection
+ * lottery; the unpaid remainder becomes a payable so a cashless farm is still
+ * fined. Owner: engine/certifications.ts. Sync: keeps the violation's inspected
+ * flag consistent with the posted fine so the lottery cannot double-charge.
+ */
+function settleCertificationFraudFines(
+  state: import('./state/types.ts').FarmState,
+  clock: SimClock,
+  caughtCount: number,
+): import('./state/types.ts').FarmState {
+  if (caughtCount <= 0) return state;
+  const fineCents = INSPECTION_FINE_CENTS.certification_fraud;
+  const totalFine = fineCents * caughtCount;
+  const paid = Math.min(Math.max(0, state.finance.cashCents), totalFine);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Certification fraud fine (${caughtCount})`,
+    [
+      { accountId: 'fines', direction: 'debit', amountCents: totalFine },
+      ...(paid > 0
+        ? [
+            {
+              accountId: 'cash' as const,
+              direction: 'credit' as const,
+              amountCents: paid,
+            },
+          ]
+        : []),
+      ...(totalFine - paid > 0
+        ? [
+            {
+              accountId: 'accounts_payable' as const,
+              direction: 'credit' as const,
+              amountCents: totalFine - paid,
+            },
+          ]
+        : []),
+    ],
+  );
+  let marked = 0;
+  const compliance = state.extendedSystems?.compliance;
+  const violations = (compliance?.violations ?? []).map((violation) => {
+    if (
+      marked < caughtCount &&
+      violation.kind === 'certification_fraud' &&
+      violation.inspected !== true
+    ) {
+      marked += 1;
+      return { ...violation, inspected: true, fineCents };
+    }
+    return violation;
+  });
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    extendedSystems: {
+      ...state.extendedSystems,
+      compliance: {
+        filings: compliance?.filings ?? 0,
+        ...compliance,
+        violations,
+      },
+    },
+  };
 }
 
 /** Result of one nightly certification audit pass. */
@@ -312,6 +476,24 @@ export function auditCertificationsNight(input: {
       continue;
     }
     auditedApplicationIds.push(application.id);
+    const auditedApplications = (
+      next.extendedSystems?.certifications?.applications ?? []
+    ).map((candidate) =>
+      candidate.id === application.id
+        ? {
+            ...candidate,
+            lastAuditYearIndex: input.clock.yearIndex,
+            lastAuditPassed: true,
+          }
+        : candidate,
+    );
+    next = {
+      ...next,
+      extendedSystems: {
+        ...next.extendedSystems,
+        certifications: { applications: auditedApplications },
+      },
+    };
     if (
       !certificationAuditFires(
         input.seed,
@@ -331,6 +513,13 @@ export function auditCertificationsNight(input: {
     next = input.recordViolation(
       { ...next, extendedSystems: { ...next.extendedSystems, certifications } },
       { kind: 'certification_fraud' },
+    );
+  }
+  if (suspendedApplicationIds.length > 0) {
+    next = settleCertificationFraudFines(
+      next,
+      input.clock,
+      suspendedApplicationIds.length,
     );
   }
   return {
@@ -383,6 +572,7 @@ export function createCertificationApplication(input: {
     acres: input.acres,
     feeCents,
     recordCount: 0,
+    records: [],
   };
 }
 
@@ -390,6 +580,7 @@ export function createCertificationApplication(input: {
 export function recordCertificationPractice(
   state: CertificationState | undefined,
   applicationId: string,
+  evidence?: CertificationRecord,
 ): CertificationState {
   const applications = state?.applications ?? [];
   const index = applications.findIndex(
@@ -398,10 +589,26 @@ export function recordCertificationPractice(
   if (index < 0) {
     throw new RangeError(`unknown certification application ${applicationId}`);
   }
+  if (evidence !== undefined && !certificationRecordHasEvidence(evidence)) {
+    throw new RangeError(
+      'certification record needs dated field/herd evidence',
+    );
+  }
   return {
     applications: applications.map((application, candidate) =>
       candidate === index
-        ? { ...application, recordCount: application.recordCount + 1 }
+        ? {
+            ...application,
+            recordCount: application.recordCount + 1,
+            ...(evidence === undefined
+              ? {}
+              : {
+                  records: [
+                    ...(application.records ?? []),
+                    evidence,
+                  ] as readonly CertificationRecord[],
+                }),
+          }
         : application,
     ),
   };
@@ -504,6 +711,10 @@ export interface CertificationSaleOutcome {
   readonly recordsIncompleteApplicationIds: readonly string[];
   /** Human-readable explanation when an otherwise-eligible premium was withheld. */
   readonly premiumWithheldReason: string | null;
+  /** Sale volume the premium was capped against, when the caller supplied one. */
+  readonly saleUnits: number | null;
+  /** Largest enrolled acreage among the active applications for the crop. */
+  readonly enrolledAcres: number;
 }
 
 /**
@@ -517,6 +728,10 @@ export function resolveCertificationSale(input: {
   readonly cropId: string;
   readonly seed: string;
   readonly clock: SimClock;
+  /** Sale volume used to prorate the percentage premium to enrolled acres. */
+  readonly saleUnits?: number;
+  /** True when the selling outlet declares a requires_certification program. */
+  readonly outletRequiresCertification?: boolean;
   readonly recordViolation: (
     state: import('./state/types.ts').FarmState,
     violation: {
@@ -530,9 +745,21 @@ export function resolveCertificationSale(input: {
     applications,
     input.definitions,
     input.clock,
-  ).filter(({ definition }) =>
-    certificationCoversCrop(definition, input.cropId),
+  ).filter(({ definition }) => {
+    if (!certificationCoversCrop(definition, input.cropId)) return false;
+    if (
+      definition.id === 'local_csa' &&
+      input.outletRequiresCertification !== true
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const enrolledAcres = active.reduce(
+    (max, { application }) => Math.max(max, application.acres),
+    0,
   );
+  const saleUnits = input.saleUnits ?? null;
   if (active.length === 0) {
     return {
       state: input.state,
@@ -541,6 +768,8 @@ export function resolveCertificationSale(input: {
       suspendedApplicationIds: [],
       recordsIncompleteApplicationIds: [],
       premiumWithheldReason: null,
+      saleUnits,
+      enrolledAcres,
     };
   }
   let next = input.state;
@@ -549,13 +778,25 @@ export function resolveCertificationSale(input: {
     input.definitions,
     input.cropId,
     input.clock,
+    {
+      ...(input.saleUnits === undefined ? {} : { saleUnits: input.saleUnits }),
+      ...(input.outletRequiresCertification === true
+        ? { outletRequiresCertification: true }
+        : {}),
+    },
   );
   const premiumPct = certificationPremiumPct(
     applications,
     input.definitions,
     input.cropId,
     input.clock,
-    { requireRecords: true },
+    {
+      requireRecords: true,
+      ...(input.saleUnits === undefined ? {} : { saleUnits: input.saleUnits }),
+      ...(input.outletRequiresCertification === true
+        ? { outletRequiresCertification: true }
+        : {}),
+    },
   );
   let fraudCaught = false;
   const suspendedApplicationIds: string[] = [];
@@ -611,6 +852,13 @@ export function resolveCertificationSale(input: {
       ],
     };
   }
+  if (fraudCaught) {
+    next = settleCertificationFraudFines(
+      next,
+      input.clock,
+      suspendedApplicationIds.length,
+    );
+  }
   return {
     state: next,
     premiumPct: paidPct,
@@ -618,5 +866,7 @@ export function resolveCertificationSale(input: {
     suspendedApplicationIds,
     recordsIncompleteApplicationIds,
     premiumWithheldReason: withheld,
+    saleUnits,
+    enrolledAcres,
   };
 }

@@ -10,6 +10,9 @@
  * cross-domain imports so failures attribute to exactly one subsystem.
  */
 
+import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
 import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
 import {
@@ -23,6 +26,7 @@ import {
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
+  boundAttachmentIds,
   boundMachineIds,
   boundOperatorIds,
   WORK_ORDER_STATUSES,
@@ -34,9 +38,12 @@ import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
 import {
   assertCareLedgers,
   assertCommunity,
+  assertCommunityEquipmentLoans,
+  assertFoodBankIntake,
   assertReputation,
 } from './invariants-community.ts';
 import {
+  assertAdviceState,
   assertCertifications,
   assertConditions,
   assertConsultationState,
@@ -65,9 +72,11 @@ import {
   assertStandingDutiesState,
   assertTillageState,
   assertValueAddedState,
+  assertVerificationState,
   assertWaterOpsState,
 } from './invariants-extra.ts';
 import { assertFoundationSeams } from './invariants-foundation.ts';
+import { assertInsuranceState } from './invariants-insurance.ts';
 import {
   assertApiaryContracts,
   assertLivestock,
@@ -92,9 +101,12 @@ export function assertStateInvariants(state: FarmState): void {
   }
   assertClock(state);
   assertUniqueIds(state);
+  assertMachineInstallSeam(state);
   assertNonNegative(state);
   assertFinance(state);
+  assertInsuranceState(state);
   assertLand(state);
+  assertLeaseRentObligations(state);
   assertConditions(state);
   assertOwnerWorkState(state);
   assertCropAnimalCareState(state);
@@ -112,14 +124,18 @@ export function assertStateInvariants(state: FarmState): void {
   assertSecurityState(state);
   assertValueAddedState(state);
   assertOperationsLogState(state);
+  assertVerificationState(state);
   assertTillageState(state);
   assertLivestock(state);
   assertPoultryState(state);
   assertPredationState(state);
   assertApiaryContracts(state);
+  assertFoodSafetyState(state);
   assertEvents(state);
   assertMarket(state);
+  assertElevatorSettlements(state);
   assertStorageAssignments(state);
+  assertStructureReferences(state);
   assertLedger(state);
   assertComplianceState(state);
   assertWasteState(state);
@@ -128,9 +144,12 @@ export function assertStateInvariants(state: FarmState): void {
   assertSoils(state);
   assertCropStands(state);
   assertCommunity(state);
+  assertCommunityEquipmentLoans(state);
+  assertFoodBankIntake(state);
   assertReputation(state);
   assertForageState(state);
   assertConsultationState(state);
+  assertAdviceState(state);
   assertManureStorageState(state);
   assertWaterOpsState(state);
   assertShopState(state);
@@ -146,6 +165,118 @@ export function assertStateInvariants(state: FarmState): void {
   assertInfrastructureState(state);
   assertSuccessionState(state);
   assertBinEntryState(state);
+  assertCoopState(state);
+}
+
+/**
+ * Keeps the co-op seam reconciled with the ledger and the year guards.
+ * Purpose: catch a double patronage credit or an orphaned equity asset before
+ * it reaches NAV. Owner: state invariants hub. Sync: `coop.equityCents` must
+ * equal the `coop_equity` asset balance, delivered volume must cover the
+ * patronized volume, and a year can settle patronage at most once.
+ */
+function assertCoopState(state: FarmState): void {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined) return;
+  if (!Number.isSafeInteger(coop.equityCents) || coop.equityCents < 0) {
+    throw new TypeError('coop equity must be a non-negative safe integer');
+  }
+  const ledgerEquity = accountBalanceCents(state.ledger, 'coop_equity');
+  if (ledgerEquity !== coop.equityCents) {
+    throw new TypeError(
+      `coop equity ${coop.equityCents}c disagrees with coop_equity ledger ${ledgerEquity}c`,
+    );
+  }
+  const delivered = coop.deliveredBushels ?? 0;
+  const patronized = coop.patronizedBushels ?? 0;
+  if (
+    !Number.isFinite(delivered) ||
+    !Number.isFinite(patronized) ||
+    delivered < 0 ||
+    patronized < 0 ||
+    patronized > delivered + 1e-6
+  ) {
+    throw new TypeError(
+      'coop patronized bushels must not exceed delivered bushels',
+    );
+  }
+  const year = coop.lastPatronageYearIndex;
+  if (year !== undefined) {
+    if (
+      !Number.isSafeInteger(year) ||
+      year < 0 ||
+      year > state.clock.yearIndex
+    ) {
+      throw new TypeError('coop lastPatronageYearIndex must be a valid year');
+    }
+    const settlements = state.notices.filter(
+      (notice) => notice.code === 'COOP_PATRONAGE' && notice.yearIndex === year,
+    );
+    if (settlements.length > 1) {
+      throw new TypeError('coop patronage settled more than once in a year');
+    }
+  }
+}
+
+/**
+ * Validates persisted residue outcomes and bounded lot holds. Purpose: keep a
+ * forged or malformed result out of persisted state that the sale gate treats
+ * as authoritative. Owner: food-safety seam; Sync: accepts only the closed
+ * `ResidueTestResult` reason vocabulary and non-negative integer holds.
+ */
+function assertFoodSafetyState(state: FarmState): void {
+  const reasons: ReadonlySet<string> = new Set([
+    'OK',
+    'RESIDUE',
+    'FOREIGN_MATTER',
+  ]);
+  for (const lot of state.inventory ?? []) {
+    const hold = (lot as { lotHoldUntilTick?: unknown }).lotHoldUntilTick;
+    if (
+      hold !== undefined &&
+      (!Number.isSafeInteger(hold) || (hold as number) < 0)
+    ) {
+      throw new TypeError(
+        `lot ${lot.id} lotHoldUntilTick must be a non-negative safe integer`,
+      );
+    }
+    const result = (lot as { residueTestResult?: unknown }).residueTestResult;
+    if (result === undefined) continue;
+    if (
+      typeof result !== 'object' ||
+      result === null ||
+      Array.isArray(result)
+    ) {
+      throw new TypeError(`lot ${lot.id} residueTestResult must be an object`);
+    }
+    const row = result as Record<string, unknown>;
+    const tested = row['tested'];
+    const passed = row['passed'];
+    const reason = row['reason'];
+    const riskPct = row['riskPct'];
+    const fineCents = row['fineCents'];
+    if (typeof tested !== 'boolean' || typeof passed !== 'boolean') {
+      throw new TypeError(
+        `lot ${lot.id} residueTestResult tested/passed must be booleans`,
+      );
+    }
+    if (typeof reason !== 'string' || !reasons.has(reason)) {
+      throw new TypeError(`lot ${lot.id} residueTestResult reason is invalid`);
+    }
+    if (
+      typeof riskPct !== 'number' ||
+      !Number.isFinite(riskPct) ||
+      riskPct < 0 ||
+      riskPct > 100
+    ) {
+      throw new TypeError(`lot ${lot.id} residueTestResult riskPct is invalid`);
+    }
+    if (!Number.isSafeInteger(fineCents) || (fineCents as number) < 0) {
+      throw new TypeError(
+        `lot ${lot.id} residueTestResult fineCents must be a non-negative safe integer`,
+      );
+    }
+  }
 }
 
 /** Assert compliance state. */
@@ -367,6 +498,61 @@ function assertBinPrepRecord(structure: FarmState['structures'][number]): void {
 
 export const ELEVATOR_RECEIVING_STRUCTURE_ID = 'elevator';
 
+/**
+ * Guards the persisted elevator settlement seam against replay and duplicate
+ * cash postings. Purpose: a settlement ticket id must identify exactly one
+ * payment, so a repeated or fabricated id can never credit cash twice.
+ * Owner: state invariants. Sync: ids and net cents come from the deterministic
+ * key built by the settlement tool from lot id, day, year and haul order.
+ */
+function assertElevatorSettlements(state: FarmState): void {
+  const records = state.elevator?.settlements;
+  if (records === undefined) return;
+  const seen = new Set<string>();
+  for (const record of records) {
+    if (
+      typeof record.ticketId !== 'string' ||
+      record.ticketId.length === 0 ||
+      typeof record.lotId !== 'string' ||
+      record.lotId.length === 0 ||
+      !Number.isSafeInteger(record.yearIndex) ||
+      record.yearIndex < 0 ||
+      !Number.isSafeInteger(record.day) ||
+      record.day < 1 ||
+      record.day > 365 ||
+      !Number.isSafeInteger(record.netCents) ||
+      record.netCents < 0
+    ) {
+      throw new TypeError('persisted elevator settlement record is invalid');
+    }
+    if (seen.has(record.ticketId)) {
+      throw new TypeError(
+        `duplicate elevator settlement ticket id ${record.ticketId}`,
+      );
+    }
+    seen.add(record.ticketId);
+  }
+}
+
+/**
+ * Rejects machine lay-up references to structures that no longer exist.
+ * Purpose: a shed sale must never leave a laid-up machine pointing at a sold
+ * structure. Owner: state invariants. Sync: only `layUpStructureId` is a
+ * structure seam; `herd.housingId` names a `state.housings` entry and is
+ * intentionally left to the housing invariants.
+ */
+function assertStructureReferences(state: FarmState): void {
+  const structureIds = new Set(state.structures.map((item) => item.id));
+  for (const machine of state.machinery.machines) {
+    const shedId = machine.layUpStructureId;
+    if (shedId !== undefined && !structureIds.has(shedId)) {
+      throw new TypeError(
+        `machine ${machine.machineId} references unknown structure ${shedId}`,
+      );
+    }
+  }
+}
+
 /** Ensures stored lots are assigned to compatible available structures. */
 function assertStorageAssignments(state: FarmState): void {
   for (const structure of state.structures) {
@@ -386,6 +572,8 @@ function assertStorageAssignments(state: FarmState): void {
         `inventory lot ${lot.id} has an incomplete wet-holding clock`,
       );
     }
+    // A storage-sensitive lot may carry its clock from harvest before it is
+    // assigned a bin; the clock is valid for an unstored bushel lot too.
     if (
       hasWetHoldingHours &&
       (typeof lot.wetHoldingHours !== 'number' ||
@@ -394,12 +582,32 @@ function assertStorageAssignments(state: FarmState): void {
         typeof lot.wetHoldingLimitHours !== 'number' ||
         !Number.isFinite(lot.wetHoldingLimitHours) ||
         lot.wetHoldingLimitHours <= 0 ||
-        lot.unit !== 'bu' ||
-        structureId === undefined)
+        lot.unit !== 'bu')
     ) {
       throw new TypeError(
         `inventory lot ${lot.id} has an invalid wet-holding clock`,
       );
+    }
+    // A dry lot must not keep the wet clock: drying/aeration clear it, so a
+    // clock plus safe moisture means a stale timer would keep pricing wet-bin
+    // loss on grain that is already dry.
+    if (hasWetHoldingHours && typeof lot.moisturePct === 'number') {
+      const profile = grainHandlingCatalog.profiles.find(
+        (candidate) =>
+          candidate.crop_id === lot.productId &&
+          (candidate.handling_class === 'grain' ||
+            candidate.handling_class === 'oilseed'),
+      );
+      const safeMaxPct = profile?.safe_storage_moisture_pct?.max;
+      if (
+        safeMaxPct !== undefined &&
+        safeMaxPct !== null &&
+        lot.moisturePct <= safeMaxPct
+      ) {
+        throw new TypeError(
+          `inventory lot ${lot.id} is dry but still carries a wet-holding clock`,
+        );
+      }
     }
     if (structureId === undefined) continue;
     if (structureId.trim().length === 0) {
@@ -839,8 +1047,94 @@ function assertUniqueIds(state: FarmState): void {
     state.fields.map((field) => field.id),
     'field',
   );
+  assertUnique(
+    (state.leases?.agreements ?? []).map((lease) => lease.leaseId),
+    'lease',
+  );
+  assertUnique(
+    (state.leases?.agreements ?? [])
+      .filter((lease) => !lease.terminated && lease.parcelId !== undefined)
+      .map((lease) => lease.parcelId as string),
+    'leased parcel',
+  );
+  assertUnique(
+    (state.leases?.agreements ?? [])
+      .filter(
+        (lease) => !lease.terminated && lease.pastureFieldId !== undefined,
+      )
+      .map((lease) => lease.pastureFieldId as string),
+    'leased field',
+  );
+  // Hired hands share the operator-id namespace with the owner node, so a
+  // duplicate worker id must fail the canonical uniqueness sweep too.
+  assertUnique(
+    (state.labour?.workers ?? []).map((worker) => worker.id),
+    'labour worker',
+  );
   assertUnique(boundMachineIds(state.workOrders), 'bound machine');
+  assertUnique(boundAttachmentIds(state.workOrders), 'bound attachment');
   assertUnique(boundOperatorIds(state.workOrders), 'bound operator');
+}
+
+/**
+ * Guards active cash-rent leases against vanished installments or identities.
+ * Purpose: fixed and grazing leases must keep two positive due-day amounts so
+ * the Night rent sweep and obligation wall cannot silently lose rent.
+ * Owner: engine/state/invariants.ts. Sync: mirrors the structure rules and
+ * two-installment schedule owned by engine/lease-engine.ts.
+ */
+function assertLeaseRentObligations(state: FarmState): void {
+  for (const lease of state.leases?.agreements ?? []) {
+    if (
+      lease.landlordId !== undefined &&
+      (typeof lease.landlordId !== 'string' || lease.landlordId.length === 0)
+    ) {
+      throw new TypeError(`lease ${lease.leaseId} has an invalid landlordId`);
+    }
+    if (lease.terminated) continue;
+    const structure = lease.structure ?? 'fixed';
+    if (structure === 'flex' || structure === 'crop_share') continue;
+    const [first, second] = lease.installments;
+    if (
+      !Number.isSafeInteger(first) ||
+      first <= 0 ||
+      !Number.isSafeInteger(second) ||
+      second <= 0 ||
+      !Number.isSafeInteger(lease.annualRentCents) ||
+      lease.annualRentCents !== first + second
+    ) {
+      throw new TypeError(
+        `lease ${lease.leaseId} has a missing rent installment`,
+      );
+    }
+  }
+}
+
+/**
+ * Validates the installed-field seam on machinery.
+ * Purpose: a pivot cannot be bound to a field that does not exist, and an
+ * application rate cannot be negative or non-finite, so the capability gate
+ * always compares real state. Owner: engine/state/invariants.ts.
+ * Sync: stamp only from configure_machine against `state.fields`.
+ */
+function assertMachineInstallSeam(state: FarmState): void {
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  for (const machine of state.machinery.machines) {
+    if (
+      machine.installedFieldId !== undefined &&
+      !fieldIds.has(machine.installedFieldId)
+    ) {
+      throw new TypeError(
+        `machine ${machine.machineId} installed on unknown field ${machine.installedFieldId}`,
+      );
+    }
+    const rate = machine.applicationRateMmPerHour;
+    if (rate !== undefined && (!Number.isFinite(rate) || rate < 0)) {
+      throw new TypeError(
+        `machine ${machine.machineId} application rate must be finite and non-negative`,
+      );
+    }
+  }
 }
 
 /** Ensures a collection contains no repeated values. */
@@ -939,10 +1233,17 @@ function assertNonNegative(state: FarmState): void {
         value: account.creditsCents,
       },
     ]),
-    ...state.scheduled.map((item) => ({
-      label: `scheduled.${item.id}.dueDay`,
-      value: item.dueDay,
-    })),
+    ...state.scheduled.flatMap((item) => [
+      { label: `scheduled.${item.id}.dueDay`, value: item.dueDay },
+      ...(item.amountCents === null
+        ? []
+        : [
+            {
+              label: `scheduled.${item.id}.amountCents`,
+              value: item.amountCents,
+            },
+          ]),
+    ]),
     ...state.workOrders.flatMap((order) => {
       const acresLabel = `workOrders.${order.id}.acres`;
       fractionalLabels.add(acresLabel);

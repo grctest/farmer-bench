@@ -6,6 +6,7 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { HandHarvestLabourRequirement } from './scheduler/capacity.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published cart and crew capacities. */
@@ -31,6 +32,11 @@ export interface CustomCrewBooking {
   readonly startDay: number;
   readonly days: number;
   readonly costCents: number;
+  /** Crop-aware hand-picking terms when this booking supplies harvest labour. */
+  readonly cropId?: string;
+  readonly crewSize?: number;
+  readonly hoursPerAcre?: number;
+  readonly costCentsPerAcre?: number;
 }
 
 /** Optional harvest-logistics seam. */
@@ -114,6 +120,8 @@ export function bookCustomCrew(
   startDay: number,
   days: number,
   clock: SimClock,
+  requirement?: HandHarvestLabourRequirement | null,
+  acres = 1,
 ): HarvestResult {
   const current = logisticsFor(state);
   const bookingDays = days;
@@ -138,7 +146,15 @@ export function bookCustomCrew(
   ) {
     return { ok: false, state, code: 'SLOT_FULL' };
   }
-  const costCents = CUSTOM_CREW_COST_CENTS_PER_DAY * bookingDays;
+  const bookedAcres = Number.isFinite(acres) && acres > 0 ? acres : 1;
+  const labourCostCents =
+    requirement === undefined || requirement === null
+      ? 0
+      : Math.round(requirement.costCentsPerAcre * bookedAcres);
+  const costCents = Math.max(
+    CUSTOM_CREW_COST_CENTS_PER_DAY * bookingDays,
+    labourCostCents,
+  );
   if (state.finance.cashCents < costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -161,6 +177,14 @@ export function bookCustomCrew(
     startDay,
     days: bookingDays,
     costCents,
+    ...(requirement === undefined || requirement === null
+      ? {}
+      : {
+          cropId: requirement.cropId,
+          crewSize: requirement.crewSize,
+          hoursPerAcre: requirement.hoursPerAcre,
+          costCentsPerAcre: requirement.costCentsPerAcre,
+        }),
   };
   return {
     ok: true,

@@ -28,7 +28,7 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant_intercrop',
       phase: 'M/A/E',
       description:
-        'Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.',
+        'Plant a priced clover, vetch, cereal rye, oats-nurse or cover_mix interseed companion. Creates standing forage that can be grazed or terminated for a nitrogen credit; cover_mix uses the catalog 70/16/7 blend and is the only interseed-allowed crop.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -94,6 +94,25 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
         'Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.',
       invoke: (state, args) => {
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
+        const boundTerminate = state.workOrders.find(
+          (order) =>
+            order.fieldId === fieldId &&
+            order.operation === 'terminate_cover' &&
+            order.machineId !== null &&
+            (order.status === 'active' || order.status === 'reserved'),
+        );
+        if (boundTerminate === undefined) {
+          return {
+            state,
+            code: 'ENABLING_TOOL_REQUIRED',
+            data: {
+              fieldId,
+              enablingTool: 'terminate_crop',
+              alternativeTool: 'start_work_order',
+              workOrderOperation: 'terminate_cover',
+            },
+          };
+        }
         const result = terminateIntercrop(state, fieldId, state.clock);
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }

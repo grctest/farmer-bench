@@ -6,7 +6,10 @@
  * Owner: engine/finance/. Sync: call order in ../finance-system.ts must match
  * the original closure order (community, lifecycles).
  */
-import { applyCommunityComplaintEvents } from '../community.ts';
+import {
+  applyCommunityComplaintEvents,
+  resetFoodBankIntake,
+} from '../community.ts';
 import { advanceFinancialLifecycles } from '../financial-lifecycle.ts';
 import { advanceDisposalCompounding } from '../livestock-husbandry.ts';
 import type { FarmState } from '../state/types.ts';
@@ -18,7 +21,14 @@ export function communityComplaintsNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  return applyCommunityComplaintEvents(state, ctx.clock);
+  const withComplaints = applyCommunityComplaintEvents(state, ctx.clock);
+  return {
+    ...withComplaints,
+    extendedSystems: {
+      ...withComplaints.extendedSystems,
+      foodBank: resetFoodBankIntake(withComplaints, ctx.clock),
+    },
+  };
 }
 
 /** Advances scheduled financial lifecycles (interest legs, maturities, expiries). */

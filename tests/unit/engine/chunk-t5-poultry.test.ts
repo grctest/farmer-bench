@@ -166,7 +166,8 @@ describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
     // Confounder controls: same seed/day/clock, head, age (30 d -> grower),
     // feedLot phase (grower), 7-day transition (no acidosis), reserves,
     // water and health; no brooder/parasite/bunk seams on either side.
-    const base = buySpecies('broiler', 100);
+    // 300 head is the published broiler batch minimum.
+    const base = buySpecies('broiler', 300);
     const herd = herdBySpecies(base, 'broiler');
     const lot = (productId: string): string => {
       const found = base.inventory.find((lot) => lot.productId === productId);

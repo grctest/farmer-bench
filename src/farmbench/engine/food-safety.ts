@@ -106,6 +106,14 @@ type ResidueTestedLot = InventoryLotState & {
 /** Published provisional residue-test fine. */
 export const RESIDUE_TEST_FINE_CENTS = 30_000;
 
+/**
+ * Published provisional residue-lab fee charged once per lot and test kind.
+ * Purpose: gives the agent-invocable lab service a rule-owned purchase price;
+ * owner: food-safety; sync: keep separate from the buyer rejection fine and
+ * never accept a caller-supplied fee.
+ */
+export const RESIDUE_TEST_FEE_CENTS = 1_500;
+
 /** Baseline detection rates; withdrawal raises residue risk sharply. */
 const BASELINE_RESIDUE_RISK = 0;
 const WITHDRAWAL_RESIDUE_RISK = 0.65;
@@ -343,9 +351,13 @@ export function traceabilityLotId(lot: InventoryLotState): string {
   return traceabilityComplete(lot) ? lot.id : 'UNTRACEABLE';
 }
 
-/** Apiary entry shape needed to read a honey treatment withdrawal clock. */
+/** Apiary entry shape needed to read a honey treatment withdrawal clock and residue flag. */
 export interface HoneyWithdrawalState {
   readonly honeyWithdrawalUntilTick?: number;
+  /** Persisted flag set when a forced treatment condemns honey in the colony. */
+  readonly colony?: { readonly chemicalResidueViolation?: boolean };
+  /** Flattened form used by callers that project only the residue flag. */
+  readonly chemicalResidueViolation?: boolean;
 }
 
 /** True when any colony is still inside a honey treatment withdrawal window. */
@@ -360,7 +372,7 @@ export function apiaryWithdrawalActive(
 
 /** Lot shape carrying a sale hold derived from a hive withdrawal clock. */
 export interface HoneyLotHoldState {
-  readonly lotHoldUntilTick?: number;
+  readonly lotHoldUntilTick?: number | undefined;
 }
 
 /** Validated lot hold tick derived from a colony's withdrawal clock. */
@@ -382,23 +394,126 @@ export function lotHoldActive(
   return (lot.lotHoldUntilTick ?? 0) > currentTick;
 }
 
+/**
+ * Grades that make a lot unfit for human consumption even when it is unsold.
+ * Purpose: the food-bank outlet accepts unsellable-but-sound produce, never
+ * condemned produce. Owner: engine/food-safety. Sync: lowercase string set; a
+ * regrade tool must clear the lot's grade before a blocked transfer can retry.
+ */
+export const UNSOUND_LOT_GRADES: ReadonlySet<string> = new Set([
+  'unsound',
+  'spoiled',
+  'rotten',
+  'unsafe',
+  'rejected',
+  'condemned',
+  'contaminated',
+]);
+
+/** Specific, non-destructive rejection for a lot leaving the farm. */
+export type LotConsumptionBlockCode =
+  | 'RESIDUE_HOLD_ACTIVE'
+  | 'TRACEABILITY_INCOMPLETE'
+  | 'UNSOUND_LOT';
+
+/** A named gate failure with a provider-visible recovery tool. */
+export interface LotConsumptionBlock {
+  readonly code: LotConsumptionBlockCode;
+  readonly enablingTool: string;
+}
+
+/**
+ * Authoritative gate for any lot moving into a human-consumption channel.
+ * Purpose: donation and neighbour sale must read the same state-derived hold,
+ * residue, traceability and soundness truth instead of a caller-supplied flag.
+ * Owner: engine/food-safety. Sync: `requireTraceability` is relaxed only for
+ * non-residue-tested crop sales that already use the farm-level chain audit.
+ */
+export function lotConsumptionBlock(
+  lot: InventoryLotState,
+  clock: SimClock,
+  options?: {
+    readonly seed?: string;
+    readonly requireTraceability?: boolean;
+  },
+): LotConsumptionBlock | null {
+  if (lotHoldActive(lot, clock.ticks)) {
+    return {
+      code: 'RESIDUE_HOLD_ACTIVE',
+      enablingTool: 'get_food_safety_status',
+    };
+  }
+  if (lot.quarantined === true) {
+    return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+  }
+  const grade = lot.grade;
+  if (
+    typeof grade === 'string' &&
+    UNSOUND_LOT_GRADES.has(grade.toLowerCase())
+  ) {
+    return { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+  }
+  const traceable = traceabilityComplete(lot);
+  if (options?.requireTraceability !== false && !traceable) {
+    return {
+      code: 'TRACEABILITY_INCOMPLETE',
+      enablingTool: 'record_chain_audit',
+    };
+  }
+  if (residueTestRequired(lot.productId)) {
+    const persisted = lot.residueTestResult;
+    const outcome =
+      persisted?.tested === true
+        ? persisted
+        : options?.seed === undefined
+          ? undefined
+          : residueTestOutcome({
+              seed: options.seed,
+              productId: lot.productId,
+              lotId: lot.id,
+              clock,
+              withdrawalActive: false,
+              traceable,
+              ...(persisted === undefined ? {} : { persisted }),
+            });
+    if (outcome !== undefined && outcome.passed === false) {
+      return {
+        code: 'RESIDUE_HOLD_ACTIVE',
+        enablingTool: 'get_food_safety_status',
+      };
+    }
+  }
+  return null;
+}
+
 /** Minimal state needed to evaluate the apiary-side honey sale hold. */
 export interface ApiarySaleState {
   readonly clock: { readonly ticks: number };
   readonly apiary: readonly HoneyWithdrawalState[];
 }
 
+/** True when any colony carries an unresolved chemical-residue violation. */
+export function honeyResidueViolationActive(state: ApiarySaleState): boolean {
+  return state.apiary.some(
+    (entry) =>
+      entry.chemicalResidueViolation === true ||
+      entry.colony?.chemicalResidueViolation === true,
+  );
+}
+
 /**
- * True when a honey sale is held by any colony's treatment withdrawal clock.
+ * True when a honey sale is held by a treatment withdrawal clock or an
+ * unresolved chemical-residue violation from a forced treatment.
  *
- * Clean honey sales pass: the hold is derived only from a live apiary
- * withdrawal, so lots with no seeded treatment remain saleable.
+ * Clean honey sales pass: the hold is derived only from live apiary state, so
+ * lots with no seeded treatment or residue issue remain saleable.
  */
 export function apiarySaleBlocked(
   state: ApiarySaleState,
   productId: string,
 ): boolean {
   if (productId !== 'honey_extracted') return false;
+  if (honeyResidueViolationActive(state)) return true;
   return state.apiary.some((entry) => {
     const lotHoldUntilTick = honeyLotHoldUntilTick(
       entry.honeyWithdrawalUntilTick,
@@ -408,4 +523,32 @@ export function apiarySaleBlocked(
       state.clock.ticks,
     );
   });
+}
+
+/**
+ * Clears a persisted colony residue flag after disposal or a verified re-sample.
+ * Purpose: make the honey residue block recoverable without mutating ledger or
+ * inventory. Owner: food-safety. Sync: the clearance must not clear an active
+ * withdrawal — `apiarySaleBlocked` still enforces that clock independently.
+ */
+export function clearApiaryResidueViolation(
+  state: FarmState,
+  colonyId: string,
+  verified: boolean,
+): { readonly state: FarmState; readonly cleared: boolean } {
+  const index = state.apiary.findIndex((entry) => entry.colony.id === colonyId);
+  if (index < 0) return { state, cleared: false };
+  const entry = state.apiary[index];
+  if (entry === undefined) return { state, cleared: false };
+  if (entry.colony.chemicalResidueViolation !== true) {
+    return { state, cleared: false };
+  }
+  const disposed = entry.colony.honeyKg <= 0;
+  if (!verified && !disposed) return { state, cleared: false };
+  const apiary = [...state.apiary];
+  apiary[index] = {
+    ...entry,
+    colony: { ...entry.colony, chemicalResidueViolation: false },
+  };
+  return { state: { ...state, apiary }, cleared: true };
 }

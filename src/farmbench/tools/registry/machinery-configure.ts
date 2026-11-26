@@ -1,12 +1,21 @@
 /** Machinery configure/attach tool: standalone implement/header planning and binding (09 gaps). */
 import { applyEffects } from '../../engine/effects.ts';
+import { updateWorkerDay } from '../../engine/labor.ts';
 import {
   checkMachineConfigure,
+  factoryOptionCapabilityMismatch,
   factoryOptionsAdjustments,
+  fullConditionValueCents,
   headerCoversCrop,
   resolveFactoryOptions,
+  travelSpeedKphFor,
+  withRecomputedResale,
 } from '../../engine/machinery.ts';
-import { MACHINE_PHYSICS_BOUNDS } from '../../engine/state/foundation-seams.ts';
+import { MAX_SWITCH_HOURS_PENDING } from '../../engine/scheduler/work-orders.ts';
+import {
+  COMBINE_BOUNDS,
+  MACHINE_PHYSICS_BOUNDS,
+} from '../../engine/state/foundation-seams.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -42,9 +51,11 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         readonly id: string;
         readonly capabilities: readonly string[];
         readonly kind?: string;
+        readonly mount?: string | null;
         readonly power_hp?: number | null;
         readonly required_power_hp?: number | null;
         readonly working_width_m?: number | null;
+        readonly working_speed_kph?: number | null;
         readonly crop_scope?: readonly string[];
       };
       const catalogMachines = (
@@ -61,7 +72,50 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       const headerArg =
         stringArgAny(input, 'headerId', 'header_id') || undefined;
       const cropArg = stringArgAny(input, 'cropId', 'crop_id') || undefined;
-      const operationArg = stringArg(input, 'operation') || undefined;
+      const liveOrderForMachine = state.workOrders.find(
+        (order) =>
+          order.machineId === machineId &&
+          (order.status === 'active' ||
+            order.status === 'reserved' ||
+            order.status === 'paused_weather' ||
+            order.status === 'paused_operator'),
+      );
+      const operationArg =
+        stringArg(input, 'operation') ||
+        (attachmentArg !== undefined
+          ? liveOrderForMachine?.operation
+          : undefined);
+      const installedFieldId =
+        stringArgAny(input, 'fieldId', 'field_id') || undefined;
+      if (
+        installedFieldId !== undefined &&
+        !state.fields.some((field) => field.id === installedFieldId)
+      ) {
+        return {
+          state,
+          code: 'UNKNOWN_FIELD',
+          data: { fieldId: installedFieldId },
+        };
+      }
+      const rateRaw =
+        input['applicationRateMmPerHour'] ??
+        input['application_rate_mm_per_hour'];
+      if (
+        rateRaw !== undefined &&
+        (typeof rateRaw !== 'number' ||
+          !Number.isFinite(rateRaw) ||
+          rateRaw < 0 ||
+          rateRaw > 100)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'applicationRateMmPerHour',
+            reason: 'rate must be finite and within 0-100 mm/hour',
+          },
+        };
+      }
 
       let attachmentEquipmentId: string | undefined;
       let attachmentRec: CatalogMachine | undefined;
@@ -86,6 +140,15 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         }
         attachmentRec = found;
       }
+      const persistedAttachmentId =
+        machine.attachmentId ?? machine.configure?.attachmentId;
+      const effectiveAttachmentRec =
+        attachmentRec ??
+        (persistedAttachmentId === undefined
+          ? undefined
+          : catalogMachines?.find(
+              (entry) => entry.id === persistedAttachmentId,
+            ));
 
       let headerRec: CatalogMachine | undefined;
       if (headerArg !== undefined) {
@@ -142,14 +205,24 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         : undefined;
       const check = checkMachineConfigure({
         powerHp: boundEquip?.power_hp ?? null,
-        requiredPowerHp: attachmentRec?.required_power_hp ?? null,
-        implementCapabilities: attachmentRec?.capabilities,
+        requiredPowerHp: effectiveAttachmentRec?.required_power_hp ?? null,
+        implementCapabilities: effectiveAttachmentRec?.capabilities,
         operation: operationArg,
         currentAttachmentId:
           machine.attachmentId ?? machine.configure?.attachmentId,
         currentHeaderId: machine.headerId ?? machine.configure?.headerId,
-        nextAttachmentId: attachmentEquipmentId,
+        nextAttachmentId:
+          attachmentEquipmentId ??
+          (attachmentArg === undefined ? persistedAttachmentId : undefined),
         nextHeaderId: headerRec?.id,
+        switchTravelKmh: travelSpeedKphFor(
+          machine.equipmentId,
+          catalogMachines === undefined
+            ? undefined
+            : { machines: catalogMachines },
+        ),
+        headerMount: headerRec?.mount,
+        powerUnitKind: boundEquip?.kind,
       });
       if (!check.ok) {
         return {
@@ -217,27 +290,27 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             : catalogMachines?.find(
                 (entry) => entry.id === stampedAttachmentId,
               ));
-        for (const optionId of optionIds) {
-          const option = resolveFactoryOptions([optionId])[0];
-          if (
-            option?.requiresCapability !== undefined &&
-            !(stampedRec?.capabilities ?? []).includes(
-              option.requiresCapability,
-            )
-          ) {
-            return {
-              state,
-              code: 'IMPLEMENT_INCOMPATIBLE',
-              data: {
-                machineId,
-                optionId,
-                requiresCapability: option.requiresCapability,
-                attachmentId: stampedAttachmentId ?? null,
-                reason:
-                  'factory option requires an attachment with that capability',
-              },
-            };
-          }
+        const machineRec = catalogMachines?.find(
+          (entry) => entry.id === machine.equipmentId,
+        );
+        const mismatch = factoryOptionCapabilityMismatch(optionIds, [
+          ...(machineRec?.capabilities ?? []),
+          ...(stampedRec?.capabilities ?? []),
+        ]);
+        if (mismatch !== undefined) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              optionId: mismatch,
+              requiresCapability: resolveFactoryOptions([mismatch])[0]
+                ?.requiresCapability,
+              attachmentId: stampedAttachmentId ?? null,
+              reason:
+                'factory option requires an attachment with that capability',
+            },
+          };
         }
       }
       const optionsAdjust =
@@ -312,12 +385,126 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         };
       }
 
+      // Combine setup lives on the machine seam, not on an order effect, so a
+      // configured default survives into every later harvest until changed.
+      // Bounds mirror the harvest-order envelope; a rejected configure leaves
+      // the stored settings untouched.
+      const combineRaw = {
+        cylinderConcaveMm:
+          input['cylinderConcaveMm'] ??
+          input['cylinder_concave_mm'] ??
+          input['cylinderConcave'] ??
+          undefined,
+        fanRpm:
+          input['fanRpm'] ?? input['fan_rpm'] ?? input['fanSpeed'] ?? undefined,
+        groundSpeedKph:
+          input['groundSpeedKph'] ??
+          input['ground_speed_kph'] ??
+          input['groundSpeed'] ??
+          undefined,
+        rotorSpeedRpm:
+          input['rotorSpeedRpm'] ??
+          input['rotor_speed_rpm'] ??
+          input['rotorSpeed'] ??
+          undefined,
+        sieveOpeningMm:
+          input['sieveOpeningMm'] ?? input['sieve_opening_mm'] ?? undefined,
+      };
+      for (const [label, value, min, max] of [
+        [
+          'cylinderConcaveMm',
+          combineRaw.cylinderConcaveMm,
+          COMBINE_BOUNDS.minCylinderConcaveMm,
+          COMBINE_BOUNDS.maxCylinderConcaveMm,
+        ],
+        [
+          'fanRpm',
+          combineRaw.fanRpm,
+          COMBINE_BOUNDS.minFanRpm,
+          COMBINE_BOUNDS.maxFanRpm,
+        ],
+        [
+          'groundSpeedKph',
+          combineRaw.groundSpeedKph,
+          COMBINE_BOUNDS.minGroundSpeedKph,
+          COMBINE_BOUNDS.maxGroundSpeedKph,
+        ],
+      ] as const) {
+        if (value === undefined) continue;
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value < min ||
+          value > max
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: label, value, min, max },
+          };
+        }
+      }
+      for (const [label, value] of [
+        ['rotorSpeedRpm', combineRaw.rotorSpeedRpm],
+        ['sieveOpeningMm', combineRaw.sieveOpeningMm],
+      ] as const) {
+        if (
+          value !== undefined &&
+          (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: label,
+              reason: 'combine setting must be finite and non-negative',
+            },
+          };
+        }
+      }
+      const combineSettings = {
+        ...(machine.combineSettings ?? {}),
+        ...(typeof combineRaw.cylinderConcaveMm === 'number'
+          ? { cylinderConcaveMm: combineRaw.cylinderConcaveMm }
+          : {}),
+        ...(typeof combineRaw.fanRpm === 'number'
+          ? { fanRpm: combineRaw.fanRpm }
+          : {}),
+        ...(typeof combineRaw.groundSpeedKph === 'number'
+          ? { groundSpeedKph: combineRaw.groundSpeedKph }
+          : {}),
+        ...(typeof combineRaw.rotorSpeedRpm === 'number'
+          ? { rotorSpeedRpm: combineRaw.rotorSpeedRpm }
+          : {}),
+        ...(typeof combineRaw.sieveOpeningMm === 'number'
+          ? { sieveOpeningMm: combineRaw.sieveOpeningMm }
+          : {}),
+      };
+      const hasCombineSettings = Object.keys(combineSettings).length > 0;
+
       const stamped = {
         ...machine,
+        // A fitted factory kit is part of the asset basis, not just a cash
+        // charge: raise the stable full-condition value by its price so NAV
+        // and the sale quote both see it after the recalculation below.
+        ...(optionsAdjust.priceCents > 0
+          ? {
+              fullConditionValueCents:
+                fullConditionValueCents(machine) + optionsAdjust.priceCents,
+              purchaseCostCents:
+                (machine.purchaseCostCents ??
+                  fullConditionValueCents(machine)) + optionsAdjust.priceCents,
+            }
+          : {}),
+        ...(hasCombineSettings ? { combineSettings } : {}),
         ...(attachmentEquipmentId !== undefined
           ? { attachmentId: attachmentEquipmentId }
           : {}),
         ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
+        ...(installedFieldId !== undefined ? { installedFieldId } : {}),
+        ...(typeof rateRaw === 'number'
+          ? { applicationRateMmPerHour: rateRaw }
+          : {}),
         configure: {
           ...(machine.configure ?? {}),
           ...(attachmentEquipmentId !== undefined
@@ -325,6 +512,16 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             : {}),
           ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
           ...(seedPlateRaw !== undefined ? { seedPlateId: seedPlateRaw } : {}),
+          ...(optionIds.length > 0
+            ? {
+                installedOptions: [
+                  ...new Set([
+                    ...(machine.configure?.installedOptions ?? []),
+                    ...optionIds,
+                  ]),
+                ],
+              }
+            : {}),
           ...(typeof ballastRaw === 'number' ? { ballastKg: ballastRaw } : {}),
           ...(typeof tyreRaw === 'number' ? { tyrePressureKpa: tyreRaw } : {}),
           ...(stampedWeightKg !== undefined
@@ -333,7 +530,10 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         },
       };
       const machines = [...state.machinery.machines];
-      machines[index] = stamped;
+      machines[index] =
+        optionsAdjust.priceCents > 0
+          ? withRecomputedResale(stamped, stamped.condition)
+          : stamped;
       // Option price posts now through the existing ledger (equipment /
       // cash); the weight is already stamped above for planting.
       let priced: typeof state = state;
@@ -363,6 +563,9 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       // and the time is reported for planning.
       let affectedOrderId: string | null = null;
       let workOrders = state.workOrders;
+      let labour = priced.labour;
+      let chargedWorkerId: string | null = null;
+      let chargedPayCents = 0;
       if (check.switchKm > 0) {
         const boundOrderIndex = workOrders.findIndex(
           (order) =>
@@ -383,14 +586,49 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
                     totalDistanceKm: order.totalDistanceKm + check.switchKm,
                     remainingDistanceKm:
                       order.remainingDistanceKm + check.switchKm,
+                    switchHoursPending: Math.min(
+                      MAX_SWITCH_HOURS_PENDING,
+                      (order.switchHoursPending ?? 0) + check.switchHours,
+                    ),
                   }
                 : order,
             );
+            const operatorId = boundOrder.operatorId;
+            const workerIndex =
+              labour === undefined || operatorId === null
+                ? -1
+                : labour.workers.findIndex(
+                    (candidate) => candidate.id === operatorId,
+                  );
+            if (workerIndex >= 0 && check.switchHours > 0) {
+              const worker = labour?.workers[workerIndex];
+              if (worker !== undefined && labour !== undefined) {
+                const updated = updateWorkerDay(worker, {
+                  hoursWorked: check.switchHours,
+                  overtimeAllowed: true,
+                  overtimeMultiplier: 1.5,
+                });
+                chargedPayCents =
+                  updated.payAccruedCents - worker.payAccruedCents;
+                chargedWorkerId = worker.id;
+                labour = {
+                  ...labour,
+                  workers: labour.workers.map((candidate, index) =>
+                    index === workerIndex ? updated : candidate,
+                  ),
+                };
+              }
+            }
           }
         }
       }
       return {
-        state: { ...priced, machinery: { machines }, workOrders },
+        state: {
+          ...priced,
+          ...(labour === undefined ? {} : { labour }),
+          machinery: { machines },
+          workOrders,
+        },
         code: 'OK',
         data: {
           machineId,
@@ -398,6 +636,12 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             ? { attachmentId: attachmentEquipmentId }
             : {}),
           ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
+          ...(installedFieldId !== undefined
+            ? { installedFieldId, installedFieldStamped: true }
+            : {}),
+          ...(typeof rateRaw === 'number'
+            ? { applicationRateMmPerHour: rateRaw }
+            : {}),
           ...(cropArg !== undefined
             ? { cropId: cropArg, headerCoversCrop: true }
             : {}),
@@ -411,10 +655,20 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           ...(stampedWeightKg !== undefined
             ? { implementWeightKg: stampedWeightKg }
             : {}),
+          ...(hasCombineSettings ? { combineSettings } : {}),
           attachChanged: check.attachChanged,
           headerChanged: check.headerChanged,
           switchHours: check.switchHours,
           switchKm: check.switchKm,
+          ...(chargedWorkerId === null
+            ? {}
+            : {
+                switchLabour: {
+                  workerId: chargedWorkerId,
+                  hours: check.switchHours,
+                  payCents: chargedPayCents,
+                },
+              }),
           ...(affectedOrderId === null
             ? { plannedOnly: true }
             : { affectedOrderId }),

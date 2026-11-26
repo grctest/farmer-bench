@@ -1,0 +1,629 @@
+/** Acceptance regressions for the cooperative-representative fixes (OB-CR-01..OB-CR-13). */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { getBuyerStanding } from '../../../src/farmbench/engine/buyer-standing.ts';
+import {
+  COOP_CALL_DEFERRAL_CAP,
+  COOP_CAPITAL_CALL_ISSUE_DAY,
+  COOP_DELIVERY_BUYER_ID,
+  COOP_NEIGHBOUR_ID,
+  COOP_PATRONAGE_CENTS_PER_BU,
+  COOP_REJOIN_COOLDOWN_DAYS,
+  coopDaysSinceDeparture,
+  coopEquityValueCents,
+  retainedMarginCents,
+} from '../../../src/farmbench/engine/coop.ts';
+import {
+  coopCallDebtKey,
+  coopCapitalCallTerms,
+  coopPatronageCents,
+  scheduleEngineCoopCapitalCall,
+  scheduleEngineCoopFailure,
+  settleDueCoopCapitalCalls,
+  writeDownCoopFailure,
+} from '../../../src/farmbench/engine/coop-system.ts';
+import { patronageNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
+import {
+  applyDeliveryWindowMisses,
+  deliveryMissKey,
+} from '../../../src/farmbench/engine/market-system.ts';
+import { counterpartyKind } from '../../../src/farmbench/engine/negotiation.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+} from '../../../src/farmbench/engine/reputation.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { TOOL_ARG_KEYS_BY_NAME } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
+import { haulDistanceKm } from '../../../src/farmbench/tools/registry/logistics.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
+
+const catalog = await loadCatalogBundle();
+const SEED = 'workers-cooperative-representative';
+const LOT_ID = 'L-COOP-REP';
+
+function invoke(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown> = {},
+): ToolInvocationResult {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`missing tool ${name}`);
+  return tool.invoke(state, args, { seed: SEED, catalog });
+}
+
+function dataOf(result: ToolInvocationResult): Record<string, unknown> {
+  return typeof result.data === 'object' && result.data !== null
+    ? (result.data as Record<string, unknown>)
+    : {};
+}
+
+function memberState(shares = 1): FarmState {
+  const base = buildStartingState(catalog);
+  const priced: FarmState = {
+    ...base,
+    market: {
+      ...(base.market ?? {}),
+      pricesCents: { ...(base.market?.pricesCents ?? {}), corn: 500 },
+    },
+  };
+  const joined = invoke('join_coop', priced, { shares });
+  if (joined.code !== 'OK') throw new Error(`join_coop failed: ${joined.code}`);
+  return joined.state;
+}
+
+function withLot(
+  state: FarmState,
+  overrides: Partial<{
+    moisturePct: number;
+    grade: string;
+    quantity: number;
+  }> = {},
+): FarmState {
+  return {
+    ...state,
+    inventory: [
+      ...state.inventory,
+      {
+        id: LOT_ID,
+        productId: 'corn',
+        quantity: overrides.quantity ?? 1000,
+        unit: 'bu' as const,
+        valueCents: (overrides.quantity ?? 1000) * 500,
+        grade: overrides.grade ?? 'US No. 1',
+        moisturePct: overrides.moisturePct ?? 14,
+      },
+    ],
+  };
+}
+
+function deliver(state: FarmState, bushels = 1000): ToolInvocationResult {
+  return invoke('deliver_to_coop', state, { lotId: LOT_ID, bushels });
+}
+
+function trustedState(state: FarmState): FarmState {
+  const withReputation = adjustReputation(
+    state,
+    COUNTERPARTY.coopContract,
+    50,
+    'trusted co-op member',
+    state.clock,
+  );
+  return {
+    ...withReputation,
+    extendedSystems: {
+      ...withReputation.extendedSystems,
+      marketSalePaths: {
+        contracts: 0,
+        ...(withReputation.extendedSystems?.marketSalePaths ?? {}),
+        counterpartyStanding: { [COOP_DELIVERY_BUYER_ID]: 100 },
+      },
+    },
+  };
+}
+
+function suspendedState(state: FarmState): FarmState {
+  const low = adjustReputation(
+    state,
+    COUNTERPARTY.coopContract,
+    -50,
+    'blacklisted co-op member',
+    state.clock,
+  );
+  return {
+    ...low,
+    extendedSystems: {
+      ...low.extendedSystems,
+      marketSalePaths: {
+        contracts: 0,
+        ...(low.extendedSystems?.marketSalePaths ?? {}),
+        counterpartyStanding: { [COOP_DELIVERY_BUYER_ID]: 0 },
+      },
+    },
+  };
+}
+
+describe('cooperative representative: patronage and quality gates', () => {
+  test('OB-CR-01 positive: 1000 bu earn exactly one 5000c patronage split', async () => {
+    const before = memberState();
+    const equityBefore = before.extendedSystems?.coop?.equityCents ?? 0;
+    const cashBefore = before.finance.cashCents;
+    const result = deliver(withLot(before));
+    expect(result.code).toBe('OK');
+    const data = dataOf(result) as {
+      patronageCents: {
+        cashCents: number;
+        equityCents: number;
+        totalCents: number;
+      };
+      revenueCents: number;
+    };
+    expect(data.patronageCents).toEqual({
+      cashCents: 2500,
+      equityCents: 2500,
+      totalCents: 5000,
+    });
+    expect(result.state.extendedSystems?.coop?.equityCents).toBe(
+      equityBefore + 2500,
+    );
+    expect(result.state.finance.cashCents).toBe(
+      cashBefore + data.revenueCents + 2500,
+    );
+    const night = patronageNight(result.state, {
+      clock: { ...result.state.clock, day: 365, phase: 'night' as const },
+      seed: SEED,
+      inspectionProbability: 0,
+    });
+    expect(night.extendedSystems?.coop?.equityCents).toBe(
+      result.state.extendedSystems?.coop?.equityCents,
+    );
+    expect(night.finance.cashCents).toBe(result.state.finance.cashCents);
+    assertStateInvariants(night);
+  });
+
+  test('OB-CR-01 negative: repeated Night sweep and corrupt equity are rejected', async () => {
+    const first = deliver(withLot(memberState()));
+    const night = patronageNight(first.state, {
+      clock: { ...first.state.clock, day: 365, phase: 'night' as const },
+      seed: SEED,
+      inspectionProbability: 0,
+    });
+    const second = patronageNight(night, {
+      clock: { ...night.clock, day: 365, phase: 'night' as const },
+      seed: SEED,
+      inspectionProbability: 0,
+    });
+    expect(second.extendedSystems?.coop?.equityCents).toBe(
+      night.extendedSystems?.coop?.equityCents,
+    );
+    const coop = night.extendedSystems?.coop;
+    if (coop === undefined) throw new Error('missing coop seam');
+    expect(() =>
+      assertStateInvariants({
+        ...night,
+        extendedSystems: {
+          ...night.extendedSystems,
+          coop: { ...coop, equityCents: coop.equityCents + 1 },
+        },
+      }),
+    ).toThrow(/coop equity/);
+  });
+
+  test('OB-CR-02 positive: wet and low-grade lots settle through a dockage ticket', async () => {
+    const wet = deliver(withLot(memberState(), { moisturePct: 18 }));
+    expect(wet.code).toBe('OK');
+    const wetData = dataOf(wet) as {
+      revenueCents: number;
+      conformingBushels: number;
+      settlementTicket: {
+        netCents: number;
+        lines: readonly { label: string }[];
+      };
+      patronageCents: { totalCents: number };
+    };
+    expect(wetData.conformingBushels).toBeLessThan(1000);
+    expect(wetData.settlementTicket.lines.map((line) => line.label)).toEqual(
+      expect.arrayContaining(['moisture_shrink', 'drying_charge']),
+    );
+    expect(wetData.revenueCents).toBe(wetData.settlementTicket.netCents);
+    expect(wetData.patronageCents.totalCents).toBeLessThan(5000);
+    const lowGrade = deliver(withLot(memberState(), { grade: 'feed' }));
+    const lowData = dataOf(lowGrade) as {
+      gradeAdjustedPriceCentsPerBu: number;
+    };
+    expect(lowData.gradeAdjustedPriceCentsPerBu).toBeLessThan(500);
+  });
+
+  test('OB-CR-02 negative: severe moisture is refused before any state moves', async () => {
+    const state = withLot(memberState(), { moisturePct: 25 });
+    const result = deliver(state);
+    expect(result.code).toBe('ELEVATOR_REJECTED');
+    expect((dataOf(result) as { enablingTool: string }).enablingTool).toBe(
+      'manage_storage',
+    );
+    expect(result.state).toBe(state);
+  });
+});
+
+describe('cooperative representative: obligation, standing and premium', () => {
+  test('OB-CR-03 positive: a booked co-op delivery clears its booking without penalty', async () => {
+    const state = withLot(memberState());
+    const booked: FarmState = {
+      ...state,
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'DELIVERY-COOP-1',
+          kind: 'delivery',
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          amountCents: null,
+          productId: 'elevator',
+          rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+          quantity: 1000,
+          unit: 'bu',
+        },
+      ],
+    };
+    const result = deliver(booked);
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['bookingCleared']).toBe('DELIVERY-COOP-1');
+    expect(
+      result.state.scheduled.some((item) => item.id === 'DELIVERY-COOP-1'),
+    ).toBe(false);
+    expect(
+      result.state.notices.some((n) => n.code === 'DELIVERY_WINDOW_MISSED'),
+    ).toBe(false);
+  });
+
+  test('OB-CR-03 negative: a missed co-op booking docks coop_contract, not elevator', async () => {
+    const state = memberState();
+    const booked: FarmState = {
+      ...state,
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'DELIVERY-COOP-MISS',
+          kind: 'delivery',
+          dueDay: 1,
+          dueYearIndex: state.clock.yearIndex,
+          amountCents: null,
+          productId: 'elevator',
+          rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+          quantity: 100,
+          unit: 'bu',
+        },
+      ],
+    };
+    const clock = { ...state.clock, day: 2, phase: 'night' as const };
+    const elevatorBefore =
+      booked.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
+        'elevator'
+      ];
+    const missed = applyDeliveryWindowMisses(booked, clock);
+    const standing =
+      missed.extendedSystems?.marketSalePaths?.counterpartyStanding ?? {};
+    expect(standing[COOP_DELIVERY_BUYER_ID]).toBeLessThan(70);
+    expect(standing['elevator']).toBe(elevatorBefore);
+    expect(
+      missed.programsState?.funds?.[deliveryMissKey(COOP_DELIVERY_BUYER_ID)],
+    ).toBe(0);
+    expect(
+      missed.notices.some((n) => n.code === 'DELIVERY_WINDOW_MISSED'),
+    ).toBe(true);
+    const replay = applyDeliveryWindowMisses(missed, clock);
+    expect(replay.notices.length).toBe(missed.notices.length);
+  });
+
+  test('OB-CR-05/06 positive: a trusted member earns the published premium', async () => {
+    const before = trustedState(withLot(memberState()));
+    const result = deliver(before);
+    expect(result.code).toBe('OK');
+    const data = dataOf(result) as {
+      premiumPct: number;
+      premiumCents: number;
+      gradeAdjustedPriceCentsPerBu: number;
+      priceCentsPerBu: number;
+      standingBand: string;
+    };
+    expect(data.premiumPct).toBe(2);
+    expect(data.premiumCents).toBeGreaterThan(0);
+    expect(data.priceCentsPerBu).toBeGreaterThan(
+      data.gradeAdjustedPriceCentsPerBu,
+    );
+    expect(data.standingBand).toBe('trusted');
+    expect(getBuyerStanding(before, COOP_DELIVERY_BUYER_ID).band).toBe(
+      'trusted',
+    );
+  });
+
+  test('OB-CR-05/06 negative: suspended members are blocked and caller terms ignored', async () => {
+    const state = withLot(suspendedState(memberState()));
+    const result = invoke('deliver_to_coop', state, {
+      lotId: LOT_ID,
+      bushels: 1000,
+      standing: 100,
+      premium: 50,
+      price: 99999,
+    });
+    expect(result.code).toBe('BUYER_SUSPENDED');
+    expect((dataOf(result) as { enablingTool: string }).enablingTool).toBe(
+      'appeal_contract_default',
+    );
+    expect(result.state).toBe(state);
+    expect(COUNTERPARTY.coopContract).toBe('coop_contract');
+    expect(counterpartyKind(COOP_DELIVERY_BUYER_ID)).toBe('coop_buyer');
+    expect(counterpartyKind('npc-prairie')).toBe('npc_farm');
+  });
+
+  test('OB-CR-07 positive: co-op freight uses the neighbour distance and capacity is published', async () => {
+    const state = memberState();
+    expect(haulDistanceKm(COOP_DELIVERY_BUYER_ID, state)).toBeCloseTo(4.2);
+    const channel = catalog.markets.channels.find(
+      (entry) => entry.id === COOP_DELIVERY_BUYER_ID,
+    );
+    expect(channel?.daily_capacity_units).toBeGreaterThan(0);
+    const full: FarmState = {
+      ...withLot(state),
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'DELIVERY-FULL',
+          kind: 'delivery',
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          amountCents: null,
+          productId: 'elevator',
+          rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+          quantity: channel?.daily_capacity_units ?? 4000,
+          unit: 'bu',
+        },
+      ],
+    };
+    const result = deliver(full, 10);
+    expect(result.code).toBe('SLOT_FULL');
+    expect((dataOf(result) as { capacityBu: number }).capacityBu).toBe(
+      channel?.daily_capacity_units ?? 4000,
+    );
+  });
+});
+
+describe('cooperative representative: calls, failure and recovery', () => {
+  test('OB-CR-04 positive: engine schedules a state-derived call that settles once', async () => {
+    const state = memberState();
+    const terms = coopCapitalCallTerms(state, {
+      ...state.clock,
+      day: COOP_CAPITAL_CALL_ISSUE_DAY,
+    });
+    expect(terms.callPct).toBe(0.1);
+    expect(terms.amountCents).toBe(10_000);
+    const issued = scheduleEngineCoopCapitalCall(state, {
+      ...state.clock,
+      day: COOP_CAPITAL_CALL_ISSUE_DAY,
+      phase: 'night' as const,
+    });
+    expect(
+      issued.scheduled.some(
+        (item) =>
+          item.kind === 'coop_capital_call' && item.amountCents === 10_000,
+      ),
+    ).toBe(true);
+    const equityBefore = issued.extendedSystems?.coop?.equityCents ?? 0;
+    const settled = settleDueCoopCapitalCalls(issued, {
+      ...state.clock,
+      day: terms.dueDay,
+      phase: 'night' as const,
+    });
+    expect(settled.extendedSystems?.coop?.equityCents).toBe(
+      equityBefore + terms.amountCents,
+    );
+    expect(settled.notices.some((n) => n.code === 'COOP_CAPITAL_CALL')).toBe(
+      true,
+    );
+    assertStateInvariants(settled);
+  });
+
+  test('OB-CR-04 negative: caller callPct and dueDay are ignored and reported', async () => {
+    const state = memberState();
+    const scheduled = invoke('schedule_coop_capital_call', state, {
+      callPct: 1,
+      dueDay: 7,
+      dueYearIndex: 3,
+    });
+    expect(scheduled.code).toBe('OK');
+    const data = dataOf(scheduled) as {
+      callCents: number;
+      dueDay: number;
+      dueYearIndex: number;
+      ignoredArgs: string[];
+    };
+    expect(data.ignoredArgs).toEqual(
+      expect.arrayContaining(['callPct', 'dueDay', 'dueYearIndex']),
+    );
+    expect(data.callCents).toBe(10_000);
+    expect(data.dueDay).not.toBe(7);
+    expect(data.dueYearIndex).not.toBe(3);
+    const immediate = invoke('coop_capital_call', state, { callPct: 1 });
+    expect(
+      (dataOf(immediate) as { ignoredArgs: string[] }).ignoredArgs,
+    ).toContain('callPct');
+  });
+
+  test('OB-CR-04/08 positive: an unpaid call defaults once and is recoverable', async () => {
+    let state = memberState(100);
+    let clock = {
+      ...state.clock,
+      day: COOP_CAPITAL_CALL_ISSUE_DAY,
+      phase: 'night' as const,
+    };
+    state = scheduleEngineCoopCapitalCall(state, clock);
+    for (let i = 0; i < COOP_CALL_DEFERRAL_CAP + 1; i += 1) {
+      clock = { ...clock, day: 30 + 14 + i * 7 };
+      state = settleDueCoopCapitalCalls(state, clock);
+    }
+    expect(
+      state.notices.filter((n) => n.code === 'COOP_CALL_DEFAULT'),
+    ).toHaveLength(1);
+    expect(
+      state.programsState?.funds?.[coopCallDebtKey(state.clock.yearIndex)],
+    ).toBeGreaterThan(0);
+    assertStateInvariants(state);
+    const coopStandingBefore = getBuyerStanding(
+      state,
+      COOP_DELIVERY_BUYER_ID,
+    ).score;
+    expect(coopStandingBefore).toBeLessThan(60);
+    const replay = settleDueCoopCapitalCalls(state, clock);
+    expect(
+      replay.notices.filter((n) => n.code === 'COOP_CALL_DEFAULT'),
+    ).toHaveLength(1);
+    const withCash = {
+      ...state,
+      finance: { ...state.finance, cashCents: 2_000_000 },
+      ledger: state.ledger,
+    };
+    const paid = invoke('pay_coop_call', withCash, {});
+    expect(paid.code).toBe('OK');
+    expect(
+      paid.state.programsState?.funds?.[
+        coopCallDebtKey(state.clock.yearIndex)
+      ] ?? 0,
+    ).toBe(0);
+    expect(paid.state.notices.some((n) => n.code === 'COOP_CALL_PAID')).toBe(
+      true,
+    );
+  });
+
+  test('OB-CR-08 positive: an engine-queued failure writes down once and docks standing', async () => {
+    let state = memberState(100);
+    let clock = {
+      ...state.clock,
+      day: COOP_CAPITAL_CALL_ISSUE_DAY,
+      phase: 'night' as const,
+    };
+    state = scheduleEngineCoopCapitalCall(state, clock);
+    for (let i = 0; i < COOP_CALL_DEFERRAL_CAP + 1; i += 1) {
+      clock = { ...clock, day: 44 + i * 7 };
+      state = settleDueCoopCapitalCalls(state, clock);
+    }
+    const neighbourBefore =
+      state.neighbours?.find((n) => n.id === COOP_NEIGHBOUR_ID)?.standing ?? 0;
+    clock = { ...clock, day: 365 };
+    state = scheduleEngineCoopFailure(state, clock);
+    const written = writeDownCoopFailure(state, clock);
+    expect(written.extendedSystems?.coop?.equityCents).toBe(0);
+    expect(written.extendedSystems?.coop?.membershipShares).toBe(0);
+    expect(
+      written.neighbours?.find((n) => n.id === COOP_NEIGHBOUR_ID)?.standing,
+    ).toBeLessThan(neighbourBefore);
+    expect(
+      written.notices.filter((n) => n.code === 'COOP_FAILURE'),
+    ).toHaveLength(1);
+    expect(written.notices.some((n) => n.message.includes('join_coop'))).toBe(
+      true,
+    );
+    const again = writeDownCoopFailure(written, clock);
+    expect(again.notices.filter((n) => n.code === 'COOP_FAILURE')).toHaveLength(
+      1,
+    );
+    assertStateInvariants(written);
+  });
+});
+
+describe('cooperative representative: observation, schema and cooldown', () => {
+  test('OB-CR-09/10 positive: observation publishes value, standing, next action and advisory helpers', async () => {
+    const state = withLot(memberState());
+    const view = buildObservation(state).coop;
+    if (view === undefined) throw new Error('missing coop observation');
+    expect(view.valueCents).toBe(
+      coopEquityValueCents(state.extendedSystems?.coop?.equityCents ?? 0),
+    );
+    expect(view.band).toBeTypeOf('string');
+    expect(view.enablingTool).toBe('deliver_to_coop');
+    expect(view.prerequisite).toContain('deliver_to_coop');
+    expect(view.communityTermsMultiplier).toBeGreaterThan(0);
+    const delivered = deliver(state);
+    const after = buildObservation(delivered.state).coop;
+    if (after === undefined) throw new Error('missing coop observation');
+    expect(after.retainedMarginCents).toBe(
+      retainedMarginCents(1000, COOP_PATRONAGE_CENTS_PER_BU),
+    );
+  });
+
+  test('OB-CR-09 negative: no co-op seam means no co-op observation block', async () => {
+    expect(buildObservation(buildStartingState(catalog)).coop).toBeUndefined();
+  });
+
+  test('OB-CR-11 positive/negative: co-op tool schema keys are explicit', async () => {
+    expect(TOOL_ARG_KEYS_BY_NAME['deliver_to_coop']).toEqual(
+      expect.arrayContaining(['lotId', 'bushels']),
+    );
+    expect(TOOL_ARG_KEYS_BY_NAME['schedule_coop_capital_call']).toEqual(
+      expect.arrayContaining(['dueDay', 'dueYearIndex', 'callPct']),
+    );
+    expect(TOOL_ARG_KEYS_BY_NAME['record_coop_failure']).toBeDefined();
+    const equityKeys = TOOL_ARG_KEYS_BY_NAME['get_coop_equity'] ?? [];
+    expect(equityKeys).not.toContain('equityCents');
+    expect(equityKeys).not.toContain('haircutPct');
+    const ignored = invoke('get_coop_equity', memberState(), {
+      equityCents: 1,
+      haircutPct: 0.9,
+    });
+    expect((dataOf(ignored) as { ignoredArgs: string[] }).ignoredArgs).toEqual([
+      'equityCents',
+      'haircutPct',
+    ]);
+  });
+
+  test('OB-CR-12 positive/negative: one published patronage rate drives both paths', async () => {
+    expect(coopPatronageCents(1000)).toBe(
+      Math.round(1000 * COOP_PATRONAGE_CENTS_PER_BU),
+    );
+    expect(coopPatronageCents(1000, 1)).toBe(1000);
+    const delivered = deliver(withLot(memberState()));
+    expect(
+      (dataOf(delivered) as { patronageCents: { totalCents: number } })
+        .patronageCents.totalCents,
+    ).toBe(coopPatronageCents(1000));
+  });
+
+  test('OB-CR-13 positive: leaving records a departure and blocks a same-tick rejoin', async () => {
+    const state = memberState();
+    const neighbourBefore =
+      state.neighbours?.find((n) => n.id === COOP_NEIGHBOUR_ID)?.standing ?? 0;
+    const left = invoke('leave_coop', state, {});
+    expect(left.code).toBe('OK');
+    const coop = left.state.extendedSystems?.coop;
+    if (coop === undefined) throw new Error('missing coop seam');
+    expect(coop.equityCents).toBe(0);
+    expect(coop.membershipShares).toBe(0);
+    expect(coopDaysSinceDeparture(left.state)).toBe(0);
+    const readout = dataOf(invoke('get_coop_equity', left.state, {}));
+    const departed = readout['departed'] as {
+      cooldownDaysRemaining: number;
+    };
+    expect(departed.cooldownDaysRemaining).toBe(COOP_REJOIN_COOLDOWN_DAYS);
+    expect(
+      left.state.neighbours?.find((n) => n.id === COOP_NEIGHBOUR_ID)?.standing,
+    ).toBeLessThan(neighbourBefore);
+    const rejoined = invoke('join_coop', left.state, { shares: 1 });
+    expect(rejoined.code).toBe('COOP_REJOIN_COOLDOWN');
+    assertStateInvariants(left.state);
+  });
+
+  test('OB-CR-13 negative: departure forfeits equity without minting cash', async () => {
+    const state = memberState();
+    const cashBefore = state.finance.cashCents;
+    const left = invoke('leave_coop', state, {});
+    expect(left.state.finance.cashCents).toBe(cashBefore);
+    expect(left.state.extendedSystems?.coop?.equityCents).toBe(0);
+    expect(
+      left.state.ledger.postings.some((posting) =>
+        posting.memo.includes('Co-op departure forfeiture'),
+      ),
+    ).toBe(true);
+  });
+});

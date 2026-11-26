@@ -1,5 +1,7 @@
 /** Manages inventory movement, storage capacity, and grain logistics across the farm. */
+import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   FarmState,
   InventoryLotState,
@@ -22,6 +24,10 @@ declare module './state/storage-state.ts' {
     readonly stormDamagePct?: number;
     readonly lastStormDamageDay?: number;
     readonly floodProtected?: boolean;
+    readonly floodProtectedThroughDay?: number;
+    readonly floodProtectedYearIndex?: number;
+    readonly lastFloodDamageYearIndex?: number;
+    readonly lastFloodDamageEventId?: string;
     readonly fullResaleValueCents?: number;
     readonly cause?: string;
   }
@@ -81,6 +87,103 @@ export function rootQuantityFromCwt(cwt: number, unit: string): number {
   if (unit === 't') return cwt / CWT_PER_TONNE;
   if (unit === 'short_ton') return cwt / CWT_PER_SHORT_TON;
   return cwt;
+}
+
+/**
+ * Provisional 60 lb/bu equivalence used only to price weight-denominated root
+ * stores against the calibrated per-bushel bin capital band. Purpose: give both
+ * root-store creation paths one state/catalog-derived price instead of a caller
+ * number. Owner: engine/storage-logistics; Sync: mirrors the calibrated bin
+ * capital band in calibrated-livestock.ts, never a per-agent quote.
+ */
+const ROOT_STORE_LB_PER_BU_EQUIVALENT = 60;
+
+/** Converts root hundredweight into the published bushel-equivalent basis. */
+export function rootCwtToBuEquivalent(cwt: number): number {
+  return (cwt * 100) / ROOT_STORE_LB_PER_BU_EQUIVALENT;
+}
+
+/** Owner hours charged once for installing a ventilated root store. */
+export const ROOT_STORE_BUILD_OWNER_HOURS = 4;
+
+/** Catalog/calibration-derived capital quote for a root store of this capacity. */
+export function rootStoreBuildQuoteCents(
+  capacity: number,
+  capacityUnit: string,
+): number {
+  if (!Number.isFinite(capacity) || capacity <= 0) {
+    throw new RangeError('root store capacity must be finite and positive');
+  }
+  const band = CALIBRATED_MACHINERY.binCapitalCostCentsPerBu;
+  const perBu = (band.min + band.max) / 2;
+  const quote = Math.round(
+    rootCwtToBuEquivalent(rootQuantityCwt(capacity, capacityUnit)) * perBu,
+  );
+  if (!Number.isSafeInteger(quote) || quote <= 0) {
+    throw new RangeError(
+      'root store build quote exceeds the safe integer range',
+    );
+  }
+  return quote;
+}
+
+/** First free root-structure id across both historical prefixes. */
+export function nextRootStructureId(
+  structures: readonly { readonly id: string }[],
+): string {
+  let sequence = 1;
+  while (
+    structures.some(
+      (structure) =>
+        structure.id === `ROOT-STORAGE-${sequence}` ||
+        structure.id === `ROOT-STORE-${sequence}`,
+    )
+  ) {
+    sequence += 1;
+  }
+  return `ROOT-STORAGE-${sequence}`;
+}
+
+/**
+ * Bounded decay multiplier for a storm-damaged or failed root cellar.
+ * Purpose: a low-condition structure spoils roots faster than a sound one in
+ * the single authoritative Night decay path. Owner: engine/storage-logistics;
+ * Sync: reads StructureState.condition (0..100) and is bounded to 2x.
+ */
+export function rootStructureConditionFactor(condition: number): number {
+  if (!Number.isFinite(condition)) return 1;
+  return 1 + Math.max(0, Math.min(100, 100 - condition)) / 100;
+}
+
+/**
+ * Posts the funded root-store capital once and returns the reconciled state.
+ * Purpose: both the build tool and the auto-create path settle through one
+ * ledger/balance seam so no root cellar is minted at a zero cash basis.
+ * Owner: engine/storage-logistics; Sync: uses the calibrated quote above and
+ * the shared `structures`/`cash` ledger accounts.
+ */
+export function fundRootStore(
+  state: FarmState,
+  structure: StructureState,
+  costCents: number,
+): FarmState {
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Root storage ${structure.id}`,
+    [
+      { accountId: 'structures', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
 }
 
 /** Occupied hundredweight in one structure, excluding an in-flight lot. */
@@ -207,6 +310,45 @@ export function binPrepSpoilageMultiplier(
   return binBaited === true
     ? BIN_PREP_MULTIPLIER_BAITED
     : BIN_PREP_MULTIPLIER_PREPPED;
+}
+
+/**
+ * Days of bin-prep freshness left at the supplied clock. Purpose: publish the
+ * same freshness window the Night multiplier reads so an agent can see prep
+ * expiring before committing wet grain; owner: storage-logistics; sync: shares
+ * `BIN_PREP_FRESH_DAYS` and the absolute year/day arithmetic with
+ * `binPrepSpoilageMultiplier`; stale, future or absent records read 0.
+ */
+export function binPrepFreshDaysRemaining(
+  structure:
+    | Pick<StructureState, 'lastBinPrepYearIndex' | 'lastBinPrepDay'>
+    | undefined,
+  clock: Pick<SimClock, 'yearIndex' | 'day'> | undefined,
+): number {
+  if (structure === undefined || clock === undefined) return 0;
+  const { lastBinPrepYearIndex, lastBinPrepDay } = structure;
+  if (
+    lastBinPrepYearIndex === undefined ||
+    lastBinPrepDay === undefined ||
+    !Number.isSafeInteger(lastBinPrepYearIndex) ||
+    !Number.isSafeInteger(lastBinPrepDay) ||
+    !Number.isSafeInteger(clock.yearIndex) ||
+    !Number.isSafeInteger(clock.day)
+  ) {
+    return 0;
+  }
+  const elapsed =
+    clock.yearIndex * 365 +
+    clock.day -
+    (lastBinPrepYearIndex * 365 + lastBinPrepDay);
+  if (
+    !Number.isFinite(elapsed) ||
+    elapsed < 0 ||
+    elapsed > BIN_PREP_FRESH_DAYS
+  ) {
+    return 0;
+  }
+  return BIN_PREP_FRESH_DAYS - elapsed;
 }
 
 /** Calculates the number of truckloads needed for the supplied quantity. */
@@ -437,11 +579,32 @@ export function grainQualityDecayBu(
   return Math.max(0, decayed);
 }
 
-/** Reports whether warm, moist grain is at risk of silo heating. */
+/** Grain silo-heating gate; shared with the proposed event roll rule. */
+export const SILO_HEATING_GRAIN_THRESHOLDS = {
+  moisturePctAbove: 20,
+  temperatureCAbove: 20,
+  holdingHoursAbove: 24,
+} as const;
+
+/**
+ * Oilseed silo-heating gate (provisional estimate/low): high oil content
+ * self-heats sooner, so the same predicate fires at lower moisture, warmth and
+ * holding time. Purpose: the Night notice and the proposed event read one gate.
+ * Owner: storage-logistics; Sync: keep the event proposal fields derived from
+ * these constants rather than copied literals.
+ */
+export const SILO_HEATING_OILSEED_THRESHOLDS = {
+  moisturePctAbove: 15,
+  temperatureCAbove: 15,
+  holdingHoursAbove: 12,
+} as const;
+
+/** Reports whether warm, moist grain or oilseed is at risk of silo heating. */
 export function siloHeatingRisk(
   moisturePct: number,
   temperatureC: number,
   hours: number,
+  oilseed = false,
 ): boolean {
   if (!Number.isFinite(moisturePct) || moisturePct < 0 || moisturePct > 100) {
     throw new RangeError('moisture must be between 0 and 100');
@@ -452,7 +615,14 @@ export function siloHeatingRisk(
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError('holding hours must be finite and non-negative');
   }
-  return moisturePct > 20 && temperatureC > 20 && hours > 24;
+  const gate = oilseed
+    ? SILO_HEATING_OILSEED_THRESHOLDS
+    : SILO_HEATING_GRAIN_THRESHOLDS;
+  return (
+    moisturePct > gate.moisturePctAbove &&
+    temperatureC > gate.temperatureCAbove &&
+    hours > gate.holdingHoursAbove
+  );
 }
 
 /**
@@ -465,6 +635,7 @@ export function siloHeatingRiskLots(
     readonly id: string;
     readonly moisturePct?: number | null;
     readonly wetHoldingHours?: number;
+    readonly storageQuality?: { readonly handlingClass?: string };
   }[],
   grainTemperatureC: number,
 ): readonly string[] {
@@ -480,6 +651,7 @@ export function siloHeatingRiskLots(
           lot.moisturePct,
           grainTemperatureC,
           lot.wetHoldingHours,
+          lot.storageQuality?.handlingClass === 'oilseed',
         ),
     )
     .map((lot) => lot.id);
@@ -513,15 +685,24 @@ export const SILO_HEATING_EVENT_PROPOSAL = {
   },
   rollRule: {
     gate: 'fires only when siloHeatingRiskLots(inventory, 25) is non-empty',
-    moisturePctAbove: 20,
-    temperatureCAbove: 20,
-    holdingHoursAbove: 24,
+    moisturePctAbove: SILO_HEATING_GRAIN_THRESHOLDS.moisturePctAbove,
+    temperatureCAbove: SILO_HEATING_GRAIN_THRESHOLDS.temperatureCAbove,
+    holdingHoursAbove: SILO_HEATING_GRAIN_THRESHOLDS.holdingHoursAbove,
+    oilseedGate: SILO_HEATING_OILSEED_THRESHOLDS,
     stream:
       'events (existing; per-lot coordinate silo_heating:<lotId>) or fully deterministic gate — 26 decides',
   },
   determinismNote:
-    'predicate is a pure function of lot moisture/hours plus the provisional 25 C warm-grain assumption; no new stream required.',
+    'predicate is a pure function of lot moisture/hours plus the provisional 25 C warm-grain assumption; no new stream required. Grain and oilseed gates are shared constants with siloHeatingRisk so the notice cannot disagree with a future event.',
 } as const;
+
+/**
+ * Provisional one-night silo-heating loss rate. Purpose: gives the Night
+ * heating notice a real bushel consequence instead of an advisory-only string.
+ * Owner: storage-logistics; Sync: estimate/low pending calibration, shared by
+ * the market-system Night pass so grade aging and the shrink ledger agree.
+ */
+export const SILO_HEATING_LOSS_RATE_PER_DAY = 0.002;
 
 /** Estimates grain lost to silo heating over the supplied holding period. */
 export function siloHeatingLossBu(

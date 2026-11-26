@@ -25,13 +25,17 @@ export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.',
-      invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
+      invoke: (
+        state: FarmState,
+        args: unknown,
+        context?: { readonly seed?: string },
+      ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         switch (action) {
           case 'enable':
             return {
-              state: enableWorkWindows(state),
+              state: enableWorkWindows(state, context?.seed ?? 'farmbench'),
               code: 'OK' as const,
               data: { enabled: true },
             };

@@ -20,6 +20,8 @@ import {
   sweepMmpDeadlines,
 } from '../compliance.ts';
 import {
+  scheduleEngineCoopCapitalCall,
+  scheduleEngineCoopFailure,
   settleDueCoopCapitalCalls,
   writeDownCoopFailure,
 } from '../coop-system.ts';
@@ -41,7 +43,11 @@ import {
 } from '../finance.ts';
 import { settleDuePreventedPlanting } from '../insurance-engine.ts';
 import { renewLeasesOnNoticeDay, settleDueCropShare } from '../lease-engine.ts';
-import { checkLenderCovenants, rolloverOperatingLine } from '../lender.ts';
+import {
+  checkLenderCovenants,
+  lenderLineSpreadPts,
+  rolloverOperatingLine,
+} from '../lender.ts';
 import { settleDueNonCropPremiums } from '../non-crop-insurance.ts';
 import { postFsaArcPlc } from '../programs.ts';
 import { computeNav } from '../scoring.ts';
@@ -65,10 +71,15 @@ export function interestAccrualNight(
   );
   const stepUpPts =
     state.programsState?.funds?.['lender_spread_step_up_pts'] ?? 0;
+  const packageSpreadPts = lenderLineSpreadPts(
+    state.programsState?.funds ?? {},
+    clock.yearIndex,
+  );
   const lineRateBps = Math.round(
     (DEFAULT_PRIME_PCT +
       creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
-      stepUpPts) *
+      stepUpPts +
+      packageSpreadPts) *
       100,
   );
   let next = accrueInterest(state, lineRateBps, 1, clock);
@@ -100,7 +111,9 @@ export function settlementSweepsNight(
   const clock = ctx.clock;
   let next = settleDuePreventedPlanting(state, clock);
   next = settleDueNonCropPremiums(next, clock);
+  next = scheduleEngineCoopCapitalCall(next, clock);
   next = settleDueCoopCapitalCalls(next, clock);
+  next = scheduleEngineCoopFailure(next, clock);
   next = writeDownCoopFailure(next, clock);
   next = sweepComplianceFilings(
     next,
@@ -118,7 +131,9 @@ export function settlementSweepsNight(
   if (certifications !== undefined && certifications.applications.length > 0) {
     const audited = auditCertificationsNight({
       state: next,
-      definitions: certificationsWithTransitional([]),
+      definitions: certificationsWithTransitional(
+        ctx.certificationDefinitions ?? [],
+      ),
       seed: ctx.seed,
       clock,
       recordViolation,

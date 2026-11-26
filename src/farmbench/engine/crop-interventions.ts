@@ -6,7 +6,11 @@ import {
   reiOverrideConsequence,
 } from './application-constraints.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
-import { recordNeighbourComplaint } from './community.ts';
+import {
+  driftComplaintRisk,
+  neighbourIsDriftExposed,
+  recordNeighbourComplaint,
+} from './community.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   WorkOrderEffectData,
@@ -49,6 +53,11 @@ export function plantingSeedbedFactor(input: {
   readonly effectData: PlantEffect;
   /** Seedbed saturation 0..1; unknown soil defaults to a neutral 0.5. */
   readonly saturation?: number;
+  /** Same-year cultivated seedbed from `applyFieldOperationCompletion`. */
+  readonly seedbedPrepared?: boolean;
+  readonly seedbedQuality?: number;
+  readonly seedbedYearIndex?: number;
+  readonly currentYearIndex?: number;
 }): number {
   const timing = timingSlopeForCrop(input.cropId);
   let factor = 1;
@@ -75,8 +84,25 @@ export function plantingSeedbedFactor(input: {
         : 0.5,
     );
   }
-  return Math.max(0, Math.min(1, factor));
+  // A prepared seedbed is a bounded establishment credit only in the year it
+  // was worked. A previous-year flag or an unworked field earns no bonus, and
+  // the ceiling keeps a stale label from manufacturing yield.
+  const currentSeedbed =
+    input.seedbedPrepared === true &&
+    input.currentYearIndex !== undefined &&
+    input.seedbedYearIndex === input.currentYearIndex;
+  const bonus = currentSeedbed
+    ? Math.max(0, Math.min(1, input.seedbedQuality ?? 0)) *
+      SEEDEBED_ESTABLISHMENT_BONUS_PCT
+    : 0;
+  return Math.max(
+    0,
+    Math.min(1 + SEEDEBED_ESTABLISHMENT_BONUS_PCT, factor * (1 + bonus)),
+  );
 }
+
+/** Maximum establishment uplift from a same-year prepared seedbed. */
+export const SEEDEBED_ESTABLISHMENT_BONUS_PCT = 0.08;
 
 /**
  * executed down-force factor. Correct band is 40..150 psi;
@@ -251,16 +277,12 @@ export function applySprayDriftComplaints(
     appliedAt.yearIndex,
     appliedAt.day,
   );
+  const sprayedCropId = field.cropStand?.cropId;
   const notices = [...state.notices];
   let next = state;
   let complained = false;
   for (const neighbour of state.neighbours ?? []) {
-    if (
-      !neighbour.sensitiveCrop &&
-      neighbour.kind !== 'beekeeper' &&
-      neighbour.kind !== 'water_body' &&
-      neighbour.kind !== 'town'
-    ) {
+    if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) {
       continue;
     }
     const distanceM = Math.max(1, neighbour.distanceKm * 1000);
@@ -285,7 +307,19 @@ export function applySprayDriftComplaints(
       `drift:${order.id}:${neighbour.id}`,
       0,
     );
-    if (roll > Math.min(1, factor * 1.5 * driftCover * driftMultiplier)) {
+    const risk = driftComplaintRisk(
+      { neighbours: [neighbour] },
+      {
+        windMs: weather.windMs,
+        windDirectionDeg: weather.windDirectionDeg,
+      },
+      sprayedCropId,
+    );
+    const probability = Math.min(
+      1,
+      factor * 1.5 * driftCover * driftMultiplier * (1 + risk),
+    );
+    if (roll > probability) {
       continue;
     }
     const noticeId = `NOTICE-SPRAY-DRIFT-${order.id}-${neighbour.id}`;
@@ -297,6 +331,7 @@ export function applySprayDriftComplaints(
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
       code: 'SPRAY_DRIFT_COMPLAINT',
+      neighbourId: neighbour.id,
       message: `${neighbour.name} reported spray drift from ${field.id}`,
     });
     complained = true;

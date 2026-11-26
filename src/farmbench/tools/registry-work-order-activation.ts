@@ -1,36 +1,66 @@
 /** Activates and resumes work orders after binding machine and operator resources. */
 import {
   isRowCrop,
+  MIN_WEED_SEEDBANK_FOR_PASS,
   reiEntryBlocked,
   reiOverrideConsequence,
   weedStageFromSeedbank,
+  weedToolForOrder,
 } from '../engine/application-constraints.ts';
+import { axleLimitLb } from '../engine/calibrated-livestock.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { cropOrdinal } from '../engine/crop-operations.ts';
+import {
+  DEFAULT_BUSHEL_WEIGHT_LB,
+  truckCapacityBu,
+} from '../engine/elevator.ts';
+import { combineSettingsInBounds } from '../engine/harvest.ts';
+import { OWNER_OPERATOR_BANDS } from '../engine/labor.ts';
+import {
+  ppeHazardFactor,
+  sprayPPEStocked,
+} from '../engine/labour-compliance.ts';
 import {
   type ConfigureCheck,
   checkMachineConfigure,
   DEFAULT_TRANSPORT_WIDTH_M,
   headerCoversCrop,
+  lowFuelReserveObservation,
   machineDelivered,
   machineGrounded,
+  machineLaidUpForYear,
+  travelSpeedKphFor,
 } from '../engine/machinery.ts';
+import { workOrderFuelBurnL } from '../engine/machinery-system.ts';
+import { calendarMonthForCropYearDay } from '../engine/manure-management.ts';
 import { evaluateWorkSafety } from '../engine/safety.ts';
 import {
   type CapacityResources,
   capacityResourcesForState,
   crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
+  ownerHoursAfterBinding,
   phaseCapacity,
   resolveOverheadReserveHours,
 } from '../engine/scheduler/capacity.ts';
+import {
+  FIELD_WORK_MIN_SKILL,
+  HAUL_MIN_SKILL,
+  haulComplianceVerdict,
+  operatorQualifiedForOperation,
+  SPECIALTY_FOR_OPERATION,
+} from '../engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../engine/scheduler/machine-capability.ts';
 import {
   activateWorkOrder,
+  boundAttachmentIds,
   boundMachineIds,
   boundOperatorIds,
+  MAX_SWITCH_HOURS_PENDING,
   queueWorkOrder,
   reserveWorkOrder,
   resumeWorkOrder,
+  type WorkOrderState,
 } from '../engine/scheduler/work-orders.ts';
 import {
   plantingBlocked,
@@ -44,16 +74,51 @@ import {
   FARM_CDL_EXEMPT_MILES,
   haulDistanceKmForDest,
 } from '../engine/task-assignments.ts';
+import { ROLL_WINDOW_DAYS } from '../engine/timing-curves.ts';
 import {
   isOwnerUnavailable,
   ownerWellbeingScore,
 } from '../engine/wellbeing-system.ts';
+import {
+  WORKER_SPECIALTIES,
+  workerCommittedToSprayDuty,
+} from '../engine/workforce.ts';
 import {
   asRecord,
   stringArgAny,
   type ToolInvocationResult,
 } from './registry-types.ts';
 import { checkStandardSprayBlocks } from './work-order-label-checks.ts';
+
+/**
+ * Axles on the standard grain truck used by the delivery path.
+ * Purpose: converts a published spring axle limit into a per-load bushel cap.
+ * Owner: tools work-order activation. Sync: pair with `DEFAULT_BUSHEL_WEIGHT_LB`
+ * and `truckCapacityBu`; a different rig needs its own published axle count.
+ */
+const GRAIN_TRUCK_AXLES = 3;
+
+/**
+ * Hours of work the fuel pre-flight must cover before an order may start.
+ * Purpose: proves the tank can fund a real first session above the reserve
+ * floor without refusing multi-phase orders that refuel between phases.
+ * Owner: tools work-order activation. Sync: the reserve and burn rate come
+ * from `engine/machinery.ts`, never from caller-supplied economics.
+ */
+const FUEL_PREFLIGHT_SESSION_HOURS = 1;
+
+/**
+ * Regulatory distance for a haul order, derived only from persisted state.
+ * Purpose: the CDL exemption gate must not trust a caller-supplied distance,
+ * so both activation and the scheduler read this same order-derived value.
+ * Owner: the activation/compliance seam. Sync: uses the destination table in
+ * `engine/task-assignments.ts`, shared with fuel burn and freight.
+ */
+export function regulatoryHaulDistanceKm(order: WorkOrderState): number {
+  return order.effectData?.kind === 'haul_grain'
+    ? haulDistanceKmForDest(order.effectData.dest)
+    : haulDistanceKmForDest('elevator');
+}
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Activates an operation's queued work order when its prerequisites are satisfied. */
@@ -66,6 +131,8 @@ export function activateOperationWorkOrder(
       readonly machines: readonly {
         readonly id: string;
         readonly capabilities: readonly string[];
+        readonly payload_tons?: number | null;
+        readonly required_power_hp?: number | null;
       }[];
     };
     readonly crops?: {
@@ -139,6 +206,41 @@ export function activateOperationWorkOrder(
       },
     };
   }
+  // A roll pass after sowing only earns its crust-breaking leg inside the
+  // published window. Refuse a late pass up front rather than charging fuel,
+  // wear and attach time for a no-op; a pre-plant roll stays explicitly legal.
+  if (order.operation === 'roll') {
+    const field = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const stand = field?.cropStand;
+    if (stand !== undefined) {
+      const plantingOrdinal = cropOrdinal(
+        stand.plantingYear,
+        stand.plantingDay,
+      );
+      const currentOrdinal = cropOrdinal(
+        state.clock.yearIndex,
+        state.clock.day,
+      );
+      const daysAfterPlanting = currentOrdinal - plantingOrdinal;
+      if (daysAfterPlanting < 0 || daysAfterPlanting > ROLL_WINDOW_DAYS) {
+        return {
+          state,
+          code: 'ROLL_WINDOW_CLOSED',
+          data: {
+            id: order.id,
+            fieldId: order.fieldId,
+            daysAfterPlanting,
+            windowStartDay: stand.plantingDay,
+            windowEndDay: Math.min(365, stand.plantingDay + ROLL_WINDOW_DAYS),
+            windowDays: ROLL_WINDOW_DAYS,
+            enablingTool: 'manage_work_windows',
+          },
+        };
+      }
+    }
+  }
   // Attach/change binding: optional attachmentId/headerId args
   // bind an implement or header to the power unit with power/header
   // validation. Switching at the field edge costs time (extra switch
@@ -189,6 +291,20 @@ export function activateOperationWorkOrder(
         };
       }
     }
+    const projectedHours = ownerHoursAfterBinding(state);
+    if (projectedHours > OWNER_OPERATOR_BANDS.maxHoursPerDay) {
+      return {
+        state,
+        code: 'OWNER_HOURS_EXCEEDED',
+        data: {
+          operatorId,
+          projectedHours,
+          maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+          overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
+          enablingTool: 'end_day',
+        },
+      };
+    }
   }
   // Fatigue + onboarding + certification enforcement (owner exempt from certs).
   if (operatorId !== 'W-owner') {
@@ -200,7 +316,11 @@ export function activateOperationWorkOrder(
         return {
           state,
           code: 'OPERATOR_EXHAUSTED',
-          data: { operatorId, fatigue: worker.fatigue },
+          data: {
+            operatorId,
+            fatigue: worker.fatigue,
+            enablingTool: 'rest_worker',
+          },
         };
       }
       // An injured hand cannot be booked — mirrors the assign_task injury
@@ -210,7 +330,11 @@ export function activateOperationWorkOrder(
         return {
           state,
           code: 'OPERATOR_EXHAUSTED',
-          data: { operatorId, reason: 'worker_injured' },
+          data: {
+            operatorId,
+            reason: 'worker_injured',
+            enablingTool: 'rest_worker',
+          },
         };
       }
       if (order.operation === 'spray') {
@@ -253,36 +377,155 @@ export function activateOperationWorkOrder(
       if (
         (order.operation === 'haul' ||
           order.operation === 'transport_machine') &&
-        worker.skill < 0.5
+        worker.skill < HAUL_MIN_SKILL
       ) {
         return {
           state,
           code: 'INSUFFICIENT_SKILL',
-          data: { operatorId, skill: worker.skill },
+          data: { operatorId, skill: worker.skill, required: HAUL_MIN_SKILL },
         };
       }
     }
   }
+  // A spray hand already rostered for the current duty window cannot bind a
+  // second order; the code names the roster as the thing to change.
+  if (
+    order.operation === 'spray' &&
+    workerCommittedToSprayDuty(state, operatorId)
+  ) {
+    return {
+      state,
+      code: 'OPERATOR_COMMITTED',
+      data: {
+        id,
+        operatorId,
+        operation: order.operation,
+        reason: 'worker is assigned to a spray standing duty today',
+        enablingTool: 'manage_workforce',
+      },
+    };
+  }
+  // A spray booking requires the earned specialty even when a credential
+  // happens to satisfy the scheduler's operation-level shortcut. The code and
+  // enabling tool tell the agent which roster action to take.
+  if (order.operation === 'spray' && operatorId !== 'W-owner') {
+    const assignedSpecialty = state.workerSeams?.find(
+      (entry) => entry.workerId === operatorId,
+    )?.specialty;
+    if (assignedSpecialty !== 'spray_hand') {
+      return {
+        state,
+        code: 'SPECIALTY_REQUIRED',
+        data: {
+          id,
+          operatorId,
+          operation: order.operation,
+          specialty: 'spray_hand',
+          minSkill: WORKER_SPECIALTIES.spray_hand.minSkill,
+          enablingTool: 'manage_workforce',
+        },
+      };
+    }
+  }
+  // The engine qualification predicate is authoritative at binding too: a
+  // proposed order must not be reserved by a hand who lacks the operation's
+  // published specialty or skill floor before the next tick re-checks it.
+  if (
+    !operatorQualifiedForOperation(state, operatorId, order.operation, order)
+  ) {
+    const requiredSpecialty = SPECIALTY_FOR_OPERATION[order.operation];
+    const seam = state.workerSeams?.find(
+      (entry) => entry.workerId === operatorId,
+    );
+    const worker = state.labour?.workers.find(
+      (candidate) => candidate.id === operatorId,
+    );
+    const missingSpecialty =
+      requiredSpecialty !== undefined && seam?.specialty !== requiredSpecialty;
+    const minSkill =
+      requiredSpecialty === undefined
+        ? FIELD_WORK_MIN_SKILL
+        : WORKER_SPECIALTIES[requiredSpecialty].minSkill;
+    return {
+      state,
+      code: missingSpecialty ? 'SPECIALTY_REQUIRED' : 'INSUFFICIENT_SKILL',
+      data: {
+        id,
+        operatorId,
+        operation: order.operation,
+        ...(requiredSpecialty === undefined
+          ? {}
+          : { specialty: requiredSpecialty, minSkill }),
+        ...(worker === undefined ? {} : { skill: worker.skill }),
+      },
+    };
+  }
+  // PPE gate for machine work: a hired operator may not bind a machine order
+  // while the crew has no protective stock. The hazard factor is state-derived
+  // from published PPE profiles; a caller-declared `ppe` cannot substitute for
+  // stock, and the enabling tool names the priced purchase path.
+  const machineOperation =
+    SPECIALTY_FOR_OPERATION[order.operation] === 'machine_operator';
+  const ppeFactor = machineOperation ? ppeHazardFactor(state) : 1;
+  if (machineOperation && operatorId !== 'W-owner' && ppeFactor >= 1) {
+    const declaredPpe = input['ppe'];
+    return {
+      state,
+      code: 'PPE_REQUIRED',
+      data: {
+        id,
+        operatorId,
+        operation: order.operation,
+        enablingTool: 'buy_ppe',
+        ...(declaredPpe === undefined
+          ? {}
+          : { ignoredArgs: { ppe: declaredPpe } }),
+      },
+    };
+  }
+  // Spray-specific PPE gate: pesticide handling needs an applicator respirator
+  // line in stock for every spray binding, including the owner. Generic PPE
+  // stock does not clear this gate, and a caller-declared `ppe` is ignored.
+  if (order.operation === 'spray' && !sprayPPEStocked(state)) {
+    const declaredPpe = input['ppe'];
+    return {
+      state,
+      code: 'PPE_REQUIRED',
+      data: {
+        id,
+        operatorId,
+        operation: order.operation,
+        requiredPpe: 'applicator_respirator',
+        enablingTool: 'buy_ppe',
+        ...(declaredPpe === undefined
+          ? {}
+          : { ignoredArgs: { ppe: declaredPpe } }),
+      },
+    };
+  }
   // CDL/roadside gate: hauling past the farm exemption distance needs a CDL
   // driver. Enforced through the shared safety gate for hired hands and the
   // owner alike; short elevator runs stay inside the exemption and pass.
+  // Purpose: the regulatory distance is derived from the persisted order
+  // destination, never from a caller-supplied `distanceKm`, so the exemption
+  // cannot be forged by the agent. Owner: the activation/compliance seam; the
+  // echoed `ignoredArgs` only reports what was discarded. Sync: must use the
+  // same destination table as fuel burn and freight.
   if (order.operation === 'haul' || order.operation === 'transport_machine') {
     const worker =
       operatorId === 'W-owner'
         ? undefined
         : state.labour?.workers.find((worker) => worker.id === operatorId);
-    const explicitKm =
+    const ignoredCallerKm =
       typeof input['distanceKm'] === 'number'
         ? input['distanceKm']
         : typeof input['distance_km'] === 'number'
           ? input['distance_km']
           : undefined;
-    const distanceKm =
-      explicitKm !== undefined && Number.isFinite(explicitKm) && explicitKm > 0
-        ? explicitKm
-        : order.effectData?.kind === 'haul_grain'
-          ? haulDistanceKmForDest(order.effectData.dest)
-          : haulDistanceKmForDest('elevator');
+    const distanceKm = regulatoryHaulDistanceKm(order);
+    // The fallback is the sole authority for agent-authored state. A seam
+    // radius is engine/test-only and bounded below 150 by the invariants, so a
+    // hire-time declaration can never widen the published exemption.
     const exemptMiles =
       (operatorId === 'W-owner'
         ? undefined
@@ -304,7 +547,63 @@ export function activateOperationWorkOrder(
           distanceKm,
           exemptMiles,
           reasons: gate.reasons,
+          ...(ignoredCallerKm === undefined
+            ? {}
+            : { ignoredArgs: { distanceKm: ignoredCallerKm } }),
         },
+      };
+    }
+    // Spring-frost axle limit: a full grain truck exceeds the published per-axle
+    // cap in months 2-4. A `hauling` hire is recorded only and never reaches
+    // this delivery gate; real grain hauls must use a lighter load or the
+    // farm-exemption path.
+    if (order.effectData?.kind === 'haul_grain') {
+      const month = calendarMonthForCropYearDay(state.clock.day);
+      const axleLimit = axleLimitLb(month);
+      if (axleLimit !== null) {
+        const loadBu = Math.min(order.effectData.bushels, truckCapacityBu());
+        const perAxleLb = Math.ceil(
+          (loadBu * DEFAULT_BUSHEL_WEIGHT_LB) / GRAIN_TRUCK_AXLES,
+        );
+        if (perAxleLb > axleLimit) {
+          const maxBu = Math.floor(
+            (axleLimit * GRAIN_TRUCK_AXLES) / DEFAULT_BUSHEL_WEIGHT_LB,
+          );
+          return {
+            state,
+            code: 'AXLE_FROST_LIMIT',
+            data: {
+              id,
+              month,
+              axleLimitLb: axleLimit,
+              perAxleLb,
+              reasons: [
+                `spring frost axle limit ${axleLimit}lb exceeded: split into lighter loads of at most ${maxBu} bu or use the farm-exemption path`,
+              ],
+            },
+          };
+        }
+      }
+    }
+    // The shared verdict adds the GVW and catalog-payload gates to the axle
+    // gate above. With no catalog it is neutral for payload but still checks
+    // the published GVW, so a caller cannot activate an overweight load.
+    const compliance = haulComplianceVerdict(
+      state,
+      order,
+      machine,
+      catalog?.equipment === undefined
+        ? undefined
+        : {
+            machines: catalog.equipment.machines,
+            ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
+          },
+    );
+    if (!compliance.ok) {
+      return {
+        state,
+        code: compliance.code,
+        data: { id, ...compliance.data },
       };
     }
   }
@@ -523,13 +822,16 @@ export function activateOperationWorkOrder(
   // steel over large weeds is a scenic drive that spreads seed. Both fail
   // closed with explicit codes instead of identical quality resets.
   if (order.operation === 'weed' && targetField !== undefined) {
-    const attachment = (
-      order.configuredAttachmentId ??
-      machine.equipmentId ??
-      ''
-    ).toLowerCase();
     const toolIsHoe =
-      attachment.includes('hoe') && !attachment.includes('weeder');
+      weedToolForOrder(state, {
+        machineId: machine.machineId,
+        ...(order.configuredAttachmentId === undefined
+          ? {}
+          : { configuredAttachmentId: order.configuredAttachmentId }),
+        ...(binding.attachmentEquipmentId === undefined
+          ? {}
+          : { attachmentEquipmentId: binding.attachmentEquipmentId }),
+      }) === 'hoe';
     const cropId = targetField.cropStand?.cropId;
     if (toolIsHoe && cropId !== undefined && !isRowCrop(cropId)) {
       return {
@@ -543,7 +845,22 @@ export function activateOperationWorkOrder(
         },
       };
     }
-    const stage = weedStageFromSeedbank(targetField.weedSeedbank ?? 0.15);
+    const seedbank = targetField.weedSeedbank ?? 0.15;
+    if (seedbank < MIN_WEED_SEEDBANK_FOR_PASS) {
+      return {
+        state,
+        code: 'WEED_PRESSURE_BELOW_THRESHOLD',
+        data: {
+          id,
+          fieldId: order.fieldId,
+          weedSeedbank: seedbank,
+          minSeedbank: MIN_WEED_SEEDBANK_FOR_PASS,
+          reason: 'no priced pass on a clean field; scout before dispatching',
+          enablingTool: 'scout_field',
+        },
+      };
+    }
+    const stage = weedStageFromSeedbank(seedbank);
     if (stage === 'large') {
       return {
         state,
@@ -560,12 +877,76 @@ export function activateOperationWorkOrder(
   }
   // Shared capability/header gate: the same verdict drives scheduler dispatch.
   if (catalog?.equipment !== undefined) {
-    const verdict = machineCapabilityVerdict(state, order, machine, {
-      machines: catalog.equipment.machines,
-      ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
-    });
+    const verdict = machineCapabilityVerdict(
+      state,
+      order,
+      machine,
+      {
+        machines: catalog.equipment.machines,
+        ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
+      },
+      binding.attachmentEquipmentId === undefined
+        ? {}
+        : { attachmentId: binding.attachmentEquipmentId },
+    );
     if (!verdict.ok) {
       return { state, code: verdict.code, data: verdict.data };
+    }
+  }
+  // Combine setup is bounded at binding as well as at order creation: a direct
+  // `start_work_order` or resume path must not smuggle out-of-window settings
+  // into the priced loss at settlement.
+  if (
+    order.effectData?.kind === 'harvest_crop' &&
+    !combineSettingsInBounds(order.effectData)
+  ) {
+    return {
+      state,
+      code: 'COMBINE_SETTINGS_OUT_OF_BOUNDS',
+      data: {
+        id,
+        bounds: {
+          cylinderConcaveMm: [0, 30],
+          fanRpm: [400, 1500],
+          groundSpeedKph: [2, 12],
+        },
+      },
+    };
+  }
+  // Pre-flight fuel gate: the reserve is otherwise only enforced after a work
+  // tick has progressed. A fuelled machine must cover a first work session
+  // above the 5 L floor before it is allowed to take the order at all; longer
+  // orders still pause and refuel between phases as before.
+  if (machine.fuelTankL !== undefined) {
+    const usableL = lowFuelReserveObservation(machine).usableL;
+    const fullOrderHours =
+      order.areaRateAcH > 0 ? order.acres / order.areaRateAcH : 1;
+    const sessionHours = Math.max(
+      0,
+      Math.min(fullOrderHours, FUEL_PREFLIGHT_SESSION_HOURS),
+    );
+    const projectedBurnL = workOrderFuelBurnL({
+      state,
+      machineId,
+      operation: order.operation,
+      hours: sessionHours,
+      clock: state.clock,
+      fieldId: order.fieldId,
+      trafficOverride: order.trafficOverride === true,
+      effectData: order.effectData,
+    });
+    if (projectedBurnL > usableL + 1e-9) {
+      return {
+        state,
+        code: 'FUEL_RESERVE_INSUFFICIENT',
+        data: {
+          id,
+          machineId,
+          requiredL: projectedBurnL,
+          usableL,
+          enablingTool: 'refuel',
+        },
+      };
     }
   }
   const otherOrders = gatedState.workOrders.filter(
@@ -590,6 +971,22 @@ export function activateOperationWorkOrder(
   ).slots;
   if (boundMachineIds(otherOrders).includes(machineId)) {
     return { state: gatedState, code: 'MACHINE_BUSY', data: { machineId } };
+  }
+  const busyAttachment = boundAttachmentIds(otherOrders).find(
+    (id) =>
+      id === binding.attachmentEquipmentId ||
+      (order.configuredAttachmentId !== undefined &&
+        id === order.configuredAttachmentId),
+  );
+  if (busyAttachment !== undefined) {
+    const busyOrder = otherOrders.find(
+      (candidate) => candidate.configuredAttachmentId === busyAttachment,
+    );
+    return {
+      state: gatedState,
+      code: 'MACHINE_BUSY',
+      data: { attachmentId: busyAttachment, workOrderId: busyOrder?.id },
+    };
   }
   if (boundOperatorIds(otherOrders).includes(operatorId)) {
     return { state: gatedState, code: 'OPERATOR_BUSY', data: { operatorId } };
@@ -622,6 +1019,11 @@ export function activateOperationWorkOrder(
     if (reiOverrideBy !== undefined) {
       active = { ...active, reiAcknowledgedBy: reiOverrideBy };
     }
+    // Persist the state-derived PPE readiness of the bound operator so the
+    // order can be audited after stock is depleted at Night.
+    if (machineOperation && ppeFactor < 1) {
+      active = { ...active, ppeReady: true };
+    }
     // Persist the attach/change binding: stamp the configured implement and
     // header on the order and the machine, and charge field-edge switch
     // time as extra travel on newly activated (not resumed) orders.
@@ -639,6 +1041,18 @@ export function activateOperationWorkOrder(
           : {}),
       };
     }
+    if (binding.attachmentEquipmentId !== undefined) {
+      const implement = catalog?.equipment?.machines.find(
+        (entry) => entry.id === binding.attachmentEquipmentId,
+      );
+      if (
+        implement?.required_power_hp !== undefined &&
+        implement.required_power_hp !== null &&
+        active.machineId !== null
+      ) {
+        active = { ...active, powerUnitId: active.machineId };
+      }
+    }
     if (
       binding.switchKm > 0 &&
       active.status === 'active' &&
@@ -650,6 +1064,10 @@ export function activateOperationWorkOrder(
         ...active,
         totalDistanceKm: active.totalDistanceKm + binding.switchKm,
         remainingDistanceKm: active.remainingDistanceKm + binding.switchKm,
+        switchHoursPending: Math.min(
+          MAX_SWITCH_HOURS_PENDING,
+          (active.switchHoursPending ?? 0) + binding.switchHours,
+        ),
       };
     }
     const workOrders = [...gatedState.workOrders];
@@ -703,9 +1121,11 @@ type BindingCatalog = {
       readonly id: string;
       readonly capabilities: readonly string[];
       readonly kind?: string;
+      readonly mount?: string;
       readonly power_hp?: number | null;
       readonly required_power_hp?: number | null;
       readonly working_width_m?: number | null;
+      readonly working_speed_kph?: number | null;
       readonly crop_scope?: readonly string[];
     }[];
   };
@@ -718,6 +1138,7 @@ type MachineBinding =
       readonly headerEquipmentId?: string;
       readonly machineStampChanged: boolean;
       readonly switchKm: number;
+      readonly switchHours: number;
       readonly transportWidthM: number;
       readonly transportKind?: string;
     }
@@ -761,9 +1182,62 @@ function resolveMachineBinding(
   const boundEquip = machine.equipmentId
     ? machines?.find((entry) => entry.id === machine.equipmentId)
     : undefined;
+  const stampedAttachmentId =
+    machine.attachmentId ?? machine.configure?.attachmentId;
+  const stampedAttachment = stampedAttachmentId
+    ? machines?.find((entry) => entry.id === stampedAttachmentId)
+    : undefined;
+  const stampedTractorImplement =
+    stampedAttachment?.mount === 'tractor' &&
+    stampedAttachment.capabilities.includes(order.operation);
   const attachmentArg =
-    stringArgAny(input, 'attachmentId', 'attachment_id') || undefined;
+    stringArgAny(input, 'attachmentId', 'attachment_id') ||
+    (stampedTractorImplement &&
+    order.operation !== 'transport_machine' &&
+    order.operation !== 'custom_hire'
+      ? stampedAttachmentId
+      : undefined) ||
+    undefined;
+  // Till and roll need a tractor-mounted implement. The catalog publishes
+  // `mount: 'tractor'` with the operation's capability on those rows, so a
+  // bare power unit cannot claim deep-tillage or crust-breaking effects by
+  // omitting `attachmentId`. The power-unit check below then reads the
+  // roller's published 75 hp requirement from the same catalog row.
+  const tractorImplement =
+    order.operation === 'till' || order.operation === 'roll'
+      ? machines?.find(
+          (entry) =>
+            entry.mount === 'tractor' &&
+            entry.capabilities.includes(order.operation),
+        )
+      : undefined;
+  const needsTractorImplement =
+    tractorImplement !== undefined &&
+    boundEquip?.capabilities.includes(order.operation) !== true;
+  if (needsTractorImplement && attachmentArg === undefined) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        id: order.id,
+        operation: order.operation,
+        reason: `attachment required for ${order.operation}`,
+        ...(tractorImplement?.required_power_hp !== undefined &&
+        tractorImplement.required_power_hp !== null
+          ? { requiredPowerHp: tractorImplement.required_power_hp }
+          : {}),
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
   const headerArg = stringArgAny(input, 'headerId', 'header_id') || undefined;
+  const rootHarvestCropId =
+    order.operation === 'harvest' &&
+    order.effectData?.kind === 'harvest_crop' &&
+    (order.effectData.cropId === 'sugar_beet' ||
+      order.effectData.cropId === 'potato')
+      ? order.effectData.cropId
+      : null;
 
   let attachmentEquipmentId: string | undefined;
   let attachmentRec:
@@ -775,9 +1249,42 @@ function resolveMachineBinding(
     | undefined;
   if (attachmentArg !== undefined) {
     const fleetMachine = state.machinery.machines.find(
-      (candidate) => candidate.machineId === attachmentArg,
+      (candidate) =>
+        candidate.machineId === attachmentArg ||
+        candidate.equipmentId === attachmentArg,
     );
-    attachmentEquipmentId = fleetMachine?.equipmentId ?? attachmentArg;
+    if (fleetMachine === undefined) {
+      return {
+        ok: false,
+        code: 'UNKNOWN_MACHINE',
+        data: { id: order.id, attachmentId: attachmentArg },
+      };
+    }
+    attachmentEquipmentId = fleetMachine.equipmentId ?? attachmentArg;
+    if (machineGrounded(fleetMachine)) {
+      return {
+        ok: false,
+        code: 'MACHINE_OUT_OF_SERVICE',
+        data: {
+          id: order.id,
+          machineId: fleetMachine.machineId,
+          reason: 'grounded_until_serviced',
+          enablingTool: 'repair_machine',
+        },
+      };
+    }
+    if (machineLaidUpForYear(fleetMachine, state.clock.yearIndex)) {
+      return {
+        ok: false,
+        code: 'MACHINE_LAID_UP',
+        data: {
+          id: order.id,
+          machineId: fleetMachine.machineId,
+          layUpYearIndex: fleetMachine.layUpYearIndex ?? null,
+          enablingTool: 'unlay_machine',
+        },
+      };
+    }
     const found = machines?.find((entry) => entry.id === attachmentEquipmentId);
     if (machines !== undefined && found === undefined) {
       return {
@@ -790,6 +1297,28 @@ function resolveMachineBinding(
         },
       };
     }
+    // BDL-001: an explicitly bound harvest implement must cover the crop
+    // itself. Owning a scoped lifter elsewhere in the fleet cannot make an
+    // incompatible attachment (e.g. the beet set on a potato job) legal.
+    if (
+      order.operation === 'harvest' &&
+      order.effectData?.kind === 'harvest_crop' &&
+      found !== undefined &&
+      (found.kind === 'header' || found.kind === 'specialist') &&
+      !harvestImplementCoversCrop(found, order.effectData.cropId)
+    ) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          id: order.id,
+          attachmentId: attachmentEquipmentId,
+          cropId: order.effectData.cropId,
+          reason: 'bound harvest implement does not cover this crop',
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
     attachmentRec = found;
   }
 
@@ -797,6 +1326,7 @@ function resolveMachineBinding(
     | {
         readonly id: string;
         readonly kind?: string;
+        readonly mount?: string | null;
         readonly crop_scope?: readonly string[];
       }
     | undefined;
@@ -847,6 +1377,31 @@ function resolveMachineBinding(
         },
       };
     }
+  } else if (
+    rootHarvestCropId !== null &&
+    machine.headerId === undefined &&
+    machine.configure?.headerId === undefined &&
+    machines !== undefined &&
+    !state.machinery.machines.some((owned) =>
+      harvestImplementCoversCrop(
+        owned.equipmentId === undefined
+          ? undefined
+          : machines.find((entry) => entry.id === owned.equipmentId),
+        rootHarvestCropId,
+      ),
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        id: order.id,
+        cropId: rootHarvestCropId,
+        reason:
+          'root-crop harvest requires an owned scoped lifter or a bound header',
+        enablingTool: 'buy_machine',
+      },
+    };
   }
 
   const check: ConfigureCheck = checkMachineConfigure({
@@ -859,6 +1414,12 @@ function resolveMachineBinding(
     currentHeaderId: machine.headerId ?? machine.configure?.headerId,
     nextAttachmentId: attachmentEquipmentId,
     nextHeaderId: headerRec?.id,
+    switchTravelKmh:
+      machines === undefined
+        ? undefined
+        : travelSpeedKphFor(machine.equipmentId, { machines }),
+    headerMount: headerRec?.mount,
+    powerUnitKind: boundEquip?.kind,
   });
   if (!check.ok) {
     return {
@@ -873,6 +1434,7 @@ function resolveMachineBinding(
     ...(headerRec?.id !== undefined ? { headerEquipmentId: headerRec.id } : {}),
     machineStampChanged: check.attachChanged || check.headerChanged,
     switchKm: check.switchKm,
+    switchHours: check.switchHours,
     transportWidthM:
       attachmentRec?.working_width_m ??
       boundEquip?.working_width_m ??

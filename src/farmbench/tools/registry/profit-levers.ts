@@ -2,6 +2,9 @@
 // @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 
+import { findCropDefinition } from '../../catalog/crops.ts';
+import { specialtyCropEconomicsBand } from '../../engine/crop-quality.ts';
+import { PROVISIONAL_HARVEST_COST_RATE } from '../../engine/crop-valuation.ts';
 import { visibleValidatedProfitOpportunities } from '../../engine/profit-opportunities.ts';
 import {
   asRecord,
@@ -21,20 +24,52 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'List currently relevant revenue and cost-saving levers with their prerequisite tool names and seasonal caveats. Read-only; never reveals hidden yields, prices or weather.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const focus = stringArg(input, 'focus');
         const levers = visibleValidatedProfitOpportunities(state)
           .filter((lever) => focus.length === 0 || lever.id === focus)
           .map((lever) => ({ ...lever }));
+        const crop =
+          focus.length === 0 || context?.catalog === undefined
+            ? undefined
+            : findCropDefinition(context.catalog.crops, focus);
+        const advisoryBand =
+          crop === undefined ||
+          crop.base_price === null ||
+          crop.yield_ceiling === null
+            ? null
+            : {
+                cropId: crop.id,
+                ...specialtyCropEconomicsBand({
+                  cropId: crop.id,
+                  centralYieldPerAcre: crop.yield_ceiling.quantity,
+                  priceCentsPerUnit: crop.base_price.amount_cents,
+                  costCentsPerAcre: Math.round(
+                    crop.yield_ceiling.quantity *
+                      crop.base_price.amount_cents *
+                      PROVISIONAL_HARVEST_COST_RATE,
+                  ),
+                }),
+              };
         return {
           state,
           code: 'OK',
           data: {
             levers,
+            ...(advisoryBand === null
+              ? {}
+              : {
+                  advisoryBand: {
+                    ...advisoryBand,
+                    settlementAuthority: false,
+                    note: 'Catalog-derived pre-season estimate only; no sale path reads this band to set cash. Settled prices come from settledLotPriceCents and the graded lot.',
+                  },
+                }),
             caveats: [
               'Capital enterprises may not pay back inside a 365-day attempt.',
               'Most levers require cash, labour or an existing enterprise; prerequisites are listed per lever.',
+              'advisoryBand is informational and never overrides settled lot cash.',
             ],
           },
         };

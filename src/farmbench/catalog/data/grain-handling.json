@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "provenance": "User-supplied agricultural engineering summaries received 2026-11-05 and 2026-11-06; no original publication or source URL was provided. Values are provisional and unverified. Field drydown uses neutral VPD on rainless days and pauses on rainy days because relative humidity is not generated. Severe elevator moisture gates are treated as rejection thresholds for spot sales. Corn drying-fee and corn/soy shrink ranges are settled at their midpoints.",
+  "provenance": "User-supplied agricultural engineering summaries received 2026-11-05 and 2026-11-06; no original publication or source URL was provided. Values are provisional and unverified. Field drydown uses neutral VPD on rainless days and pauses on rainy days because relative humidity is not generated. Severe elevator moisture gates are treated as rejection thresholds for spot sales. Corn drying-fee and corn/soy shrink ranges are settled at their midpoints. Canola drying-fee and shrink bands are provisional oilseed estimates (estimate/low) that price the 10-13% moisture gap before the severe gate; they await a buyer quote. Sunflower drying-fee and shrink bands are provisional oilseed estimates (estimate/low) on the 30 lb/bu test-weight basis pending a buyer quote.",
   "profiles": [
     {
       "crop_id": "corn",
@@ -145,8 +145,8 @@
       "ideal_harvest_moisture_pct": { "min": 8, "max": 9 },
       "elevator_drying_gate_pct": 10,
       "elevator_severe_moisture_pct": 13,
-      "elevator_drying_fee_cents_per_bu_per_point": null,
-      "elevator_shrink_pct_per_moisture_point": null,
+      "elevator_drying_fee_cents_per_bu_per_point": { "min": 4, "max": 6 },
+      "elevator_shrink_pct_per_moisture_point": { "min": 1, "max": 1.2 },
       "short_term_holding_hours": { "min": 24, "max": 72 },
       "short_term_holding_temperature_c": { "min": 15, "max": 20 },
       "safe_storage_moisture_pct": { "min": 8, "max": 10 },
@@ -233,8 +233,8 @@
       "ideal_harvest_moisture_pct": { "min": 8, "max": 10 },
       "elevator_drying_gate_pct": 10,
       "elevator_severe_moisture_pct": 15,
-      "elevator_drying_fee_cents_per_bu_per_point": null,
-      "elevator_shrink_pct_per_moisture_point": null,
+      "elevator_drying_fee_cents_per_bu_per_point": { "min": 4, "max": 8 },
+      "elevator_shrink_pct_per_moisture_point": { "min": 0.8, "max": 1.2 },
       "short_term_holding_hours": { "min": 24, "max": 48 },
       "short_term_holding_temperature_c": { "min": 15, "max": 20 },
       "safe_storage_moisture_pct": { "min": 8, "max": 10 },

@@ -172,6 +172,20 @@ export function herdWelfare(
     0,
     Math.min(10, careScore + Math.floor((facilityScore - 10) / 5)),
   );
+  // A working dog's persisted yard siting is a real welfare input: an
+  // unsecured, unshaded or waterless post erodes care just as a poor facility
+  // does, without changing the component ceiling for other species.
+  const siting = herd.yardSiting;
+  if (siting !== undefined) {
+    const sitingPenalty =
+      (!siting.secured ? 2 : 0) +
+      (!siting.sheltered ? 2 : 0) +
+      (!siting.water ? 1 : 0);
+    if (sitingPenalty > 0) {
+      careScore = Math.max(0, careScore - sitingPenalty);
+      issues.push('inadequate guard yard');
+    }
+  }
 
   const procedureScore = husbandryProcedureScore(herd.procedures, clock.day);
   const procedurePoints = Math.round((procedureScore - 0.5) * 6);

@@ -7,7 +7,6 @@
  */
 import { PROVISIONAL_REGISTER } from '../catalog/provisional.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
-import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
@@ -15,14 +14,32 @@ import {
   POND_SEASON_END_DAY,
   POND_SEASON_START_DAY,
 } from './lifecycle-chains.ts';
-import { settledLotPriceCents } from './market-sale-paths.ts';
+import { gradeMultiplier, settledLotPriceCents } from './market-sale-paths.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
+import { dailyWeather } from './weather.ts';
 
 /** Published wool yield and price (provisional). */
 export const WOOL_KG_PER_HEAD = 3.5;
 export const WOOL_CENTS_PER_LB = 113;
 export const KG_PER_LB = 0.45359237;
+
+/**
+ * Wool clip grade from the fleece state the flock already carries. Health is
+ * the persisted consequence of strike and prolonged heat, so a healthy clip
+ * grades A, a 70-85% flockgrades B and a sick flock grades C. The published
+ * grade discounts then pay a worse clip less at sale instead of every clip
+ * silently earning the full A price.
+ */
+export function woolGradeForHerd(
+  herd: FarmState['livestock'][number],
+  _clock: SimClock,
+): 'A' | 'B' | 'C' {
+  const health = herd.healthPct ?? 100;
+  if (health >= 85) return 'A';
+  if (health >= 70) return 'B';
+  return 'C';
+}
 
 /** Published aquaculture economics (provisional). */
 export const POND_CAPITAL_CENTS_PER_ACRE = 400_000;
@@ -30,7 +47,14 @@ export const FINGERLING_COST_CENTS = 200;
 export const FISH_FEED_CENTS_PER_FINGERLING = 100;
 export const FISH_GROWTH_DAYS = 120;
 export const FISH_LB_PER_FINGERLING = 1.5;
-export const FISH_CENTS_PER_LB = 180;
+/**
+ * Provisional farm-gate fish price. Recalibrated so a carefully managed pond
+ * clears a positive margin: 1.5 lb x 500c/lb x 1.1 A-grade premium exceeds the
+ * 300c fingerling+feed charge even after roughly 45% grow-out mortality.
+ * Owner: animal-enterprises. Sync: must match the `fish-cents-per-lb` catalog
+ * row and its calibration band, since the catalog is the runtime authority.
+ */
+export const FISH_CENTS_PER_LB = 500;
 
 /**
  * Catalog provisional binding for the fish price. The engine fallback is used
@@ -79,7 +103,13 @@ export const FISH_GRADE_MULTIPLIER: Readonly<Record<string, number>> = {
   B: 1,
   C: 0.85,
 };
+/** Plural alias kept for callers that expect the published table name. */
+export const FISH_GRADE_MULTIPLIERS = FISH_GRADE_MULTIPLIER;
 export const POND_CARE_COST_CENTS = 500;
+/** Bounded disposal charge per integer fish lost at Night. */
+export const POND_MORTALITY_DISPOSAL_CENTS_PER_FISH = 5;
+/** Bounded nutrient residue retained per harvested survivor. */
+export const POND_RESIDUE_LB_PER_FISH = 0.1;
 
 /** Upper bound on fish ponds. */
 export const MAX_FISH_PONDS = 20;
@@ -160,6 +190,13 @@ export interface FishPondState {
   readonly lastCareYearIndex?: number;
   readonly lastCareDay?: number;
   readonly waterLPerAcreToday?: number;
+  /** Ration plan followed since the last husbandry visit (FP-05). */
+  readonly ration?: 'plan' | 'under' | 'over';
+  /** Bounded nutrient/residue mass retained after harvest (FP-10). */
+  readonly residueLb?: number;
+  /** Delivered and required litres from the last stocked Night (FP-03). */
+  readonly waterDeliveredLToday?: number;
+  readonly waterShortagePct?: number;
 }
 
 /** Aquaculture collection on extended state. */
@@ -209,7 +246,10 @@ export function shearWool(
   }
   if (herd.head <= 0) return { ok: false, code: 'EMPTY_HERD' };
   const quantityLb = Math.round((herd.head * WOOL_KG_PER_HEAD) / KG_PER_LB);
-  const valueCents = quantityLb * WOOL_CENTS_PER_LB;
+  const grade = woolGradeForHerd(herd, clock);
+  const valueCents = Math.round(
+    quantityLb * WOOL_CENTS_PER_LB * gradeMultiplier(grade),
+  );
   const livestock = [...state.livestock];
   livestock[index] = { ...herd, woolLastShearYearIndex: clock.yearIndex };
   return {
@@ -227,7 +267,7 @@ export function shearWool(
           quantity: quantityLb,
           unit: 'lb',
           valueCents,
-          grade: 'A',
+          grade,
         },
       ],
     },
@@ -255,7 +295,9 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
   const daysGrowing =
     (clock.yearIndex - (pond.stockedYearIndex ?? clock.yearIndex)) * 365 +
     (clock.day - (pond.stockedDay ?? clock.day));
-  const growthDays = Math.max(pond.growthDays ?? 0, daysGrowing);
+  // Growth is driven by real Night ticks, not by wall-clock elapsed days: a
+  // ration-stunted pond must not look mature just because the season advanced.
+  const growthDays = pond.growthDays ?? 0;
   return {
     id: pond.id,
     fieldId: pond.fieldId,
@@ -268,7 +310,95 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
       pond.fingerlings !== undefined && growthDays >= FISH_GROWTH_DAYS,
     healthPct: pond.healthPct ?? 100,
     survivalPct: pond.survivalPct ?? 100,
+    ration: pond.ration ?? 'plan',
+    waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY,
+    waterLToday: (pond.acres ?? 0) * POND_WATER_L_PER_ACRE_DAY,
+    seasonStartDay: POND_SEASON_START_DAY,
+    seasonEndDay: POND_SEASON_END_DAY,
+    growthTargetDays: FISH_GROWTH_DAYS,
+    inSeason:
+      clock.day >= POND_SEASON_START_DAY && clock.day <= POND_SEASON_END_DAY,
+    lateHarvestMortalityEstimatePct: Math.max(
+      0,
+      Math.round(
+        100 *
+          (1 -
+            (1 - FISH_DAILY_MORTALITY_RATE) **
+              Math.max(0, growthDays - FISH_GROWTH_DAYS)),
+      ),
+    ),
   };
+}
+
+/**
+ * Season gate for pond actions. A pond stocked in an earlier year may finish
+ * its grow-out in the early days of the next year, so carry-over harvests stay
+ * legal; starting a fresh cycle outside the published window is refused.
+ */
+function pondActionInSeason(clock: SimClock, pond?: FishPondState): boolean {
+  if (clock.day >= POND_SEASON_START_DAY && clock.day <= POND_SEASON_END_DAY) {
+    return true;
+  }
+  return (
+    pond !== undefined &&
+    pond.stockedYearIndex !== undefined &&
+    pond.stockedYearIndex < clock.yearIndex &&
+    clock.day < POND_SEASON_START_DAY
+  );
+}
+
+/** Drought severity read from live weather, used to cut pond water supply. */
+function pondDroughtSeverity(seed: string, day: number): number {
+  const weather = dailyWeather(seed, Math.max(1, Math.min(365, day)));
+  if (weather.precipMm > 2) return 0;
+  const heat = Math.max(0, Math.min(1, (weather.tMaxC - 25) / 15));
+  const dryness = Math.max(0, Math.min(1, 1 - weather.precipMm / 2));
+  return Math.max(0, Math.min(1, heat * dryness));
+}
+
+/**
+ * Delivered litres for one pond. An absent water system means an unmetered
+ * natural catchment that meets demand; explicit rights or wells are metered,
+ * curtailed and drought-cut so a real shortfall can reach growth and health.
+ */
+function pondWaterDeliveredL(
+  state: FarmState,
+  pond: FishPondState,
+  droughtSeverity: number,
+): number {
+  const demandL = pond.acres * POND_WATER_L_PER_ACRE_DAY;
+  const water = state.water;
+  const wells = water?.wells ?? [];
+  const rights = water?.rights ?? [];
+  if (wells.length === 0 && rights.length === 0) return demandL;
+  let delivered = 0;
+  if (wells.length > 0) {
+    for (const well of wells) {
+      const condition = Math.max(0, Math.min(1, (well.condition ?? 100) / 100));
+      delivered +=
+        Math.max(0, well.capacityLpm) *
+        1440 *
+        condition *
+        (1 - droughtSeverity * 0.25);
+    }
+  } else {
+    for (const right of rights) {
+      const allocationMl = Math.max(
+        0,
+        right.allocationMl ?? right.annualLimitMl ?? 0,
+      );
+      const curtailment = Math.max(
+        0,
+        Math.min(1, (right.curtailmentPct ?? 0) / 100),
+      );
+      delivered +=
+        (allocationMl / 365) *
+        1_000_000 *
+        (1 - curtailment) *
+        (1 - droughtSeverity * 0.5);
+    }
+  }
+  return Math.max(0, delivered);
 }
 
 /** Books a harvest work order so pond harvests obey the scheduler. */
@@ -354,48 +484,103 @@ export function advanceAquacultureNight(
     );
   }
 
+  const drought = pondDroughtSeverity(seed, clock.day);
+  const weatherDay = Math.max(1, Math.min(365, clock.day));
+  const weather = dailyWeather(seed, weatherDay);
+  const hotDry = weather.tMaxC >= 30 && weather.precipMm < 1;
+  let mortalityDisposalCents = 0;
   const ponds = aquaculture.ponds.map((pond) => {
     if (pond.fingerlings === undefined) return pond;
-    const coordinate = rngPhaseCoordinate(
-      clock.yearIndex,
-      'night',
-      'pond',
-      pond.id,
-    );
-    const weather = uniform(seed, 'weather', clock.day, coordinate, 0);
     const caredRecently =
       pond.lastCareYearIndex === clock.yearIndex &&
       clock.day - (pond.lastCareDay ?? -30) <= 3;
+    const ration = pond.ration ?? 'plan';
+    const demandL = pond.acres * POND_WATER_L_PER_ACRE_DAY;
+    const deliveredL = pondWaterDeliveredL(state, pond, drought);
+    const shortage = Math.max(
+      0,
+      Math.min(1, (demandL - deliveredL) / Math.max(1, demandL)),
+    );
+    const effectiveShortage = Math.min(
+      1,
+      shortage + (ration === 'over' ? 0.2 : 0),
+    );
     const healthPct = Math.max(
       30,
-      Math.min(100, (pond.healthPct ?? 100) + (caredRecently ? 3 : -2)),
+      Math.min(
+        100,
+        (pond.healthPct ?? 100) +
+          (caredRecently ? 3 : -2) +
+          (ration === 'over' ? -3 : 0) -
+          effectiveShortage * 5,
+      ),
     );
-    const stress = (100 - healthPct) / 100 + (weather < 0.2 ? 0.5 : 0);
+    const stress =
+      (100 - healthPct) / 100 + (hotDry ? 0.5 : 0) + effectiveShortage * 0.5;
     const mortality = FISH_DAILY_MORTALITY_RATE * (1 + stress);
+    const previousSurvival = pond.survivalPct ?? 100;
     const survivalPct = Math.max(
       40,
-      Math.min(100, (pond.survivalPct ?? 100) * (1 - mortality)),
+      Math.min(100, previousSurvival * (1 - mortality)),
     );
+    const survivingCount = Math.max(
+      0,
+      Math.min(
+        pond.fingerlings,
+        Math.round(pond.fingerlings * (survivalPct / previousSurvival)),
+      ),
+    );
+    const deaths = pond.fingerlings - survivingCount;
+    mortalityDisposalCents += deaths * POND_MORTALITY_DISPOSAL_CENTS_PER_FISH;
     const growthDays = Math.min(
       FISH_GROWTH_DAYS,
-      (pond.growthDays ?? 0) + (healthPct >= 50 ? 1 : 0),
+      (pond.growthDays ?? 0) +
+        (healthPct >= 50 ? (ration === 'under' ? 0.5 : 1) : 0),
     );
     return {
       ...pond,
+      fingerlings: survivingCount,
       healthPct,
       survivalPct,
       growthDays,
       waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY,
+      waterDeliveredLToday: Math.round(deliveredL),
+      waterShortagePct: Math.round(effectiveShortage * 100),
     };
   });
 
+  let ledger = state.ledger;
+  if (mortalityDisposalCents > 0) {
+    ledger = postLedgerEntry(ledger, clock, 'Fish pond mortality disposal', [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: mortalityDisposalCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: mortalityDisposalCents,
+      },
+    ]);
+  }
+
   for (const pond of ponds) {
     if (pond.fingerlings === undefined) continue;
+    if ((pond.waterShortagePct ?? 0) > 5) {
+      addNotice(
+        'POND_WATER_SHORTAGE',
+        `${pond.id} received ${pond.waterDeliveredLToday ?? 0} L against ${Math.round(pond.acres * POND_WATER_L_PER_ACRE_DAY)} L demand`,
+      );
+    }
+    if (mortalityDisposalCents > 0 && pond.survivalPct !== undefined) {
+      addNotice('POND_MORTALITY', `${pond.id} lost stock overnight`);
+    }
     const careOverdue = !(
       pond.lastCareYearIndex === clock.yearIndex &&
       clock.day - (pond.lastCareDay ?? -30) <= 3
     );
-    if (pond.growthDays === FISH_GROWTH_DAYS) {
+    if ((pond.growthDays ?? 0) >= FISH_GROWTH_DAYS) {
       addNotice('POND_HARVEST_READY', `${pond.id} is ready to harvest`);
     } else if ((pond.survivalPct ?? 100) < 70 || (pond.healthPct ?? 100) < 60) {
       addNotice('POND_HEALTH_ALERT', `${pond.id} needs care`);
@@ -406,6 +591,11 @@ export function advanceAquacultureNight(
 
   return {
     ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     notices,
     extendedSystems: { ...state.extendedSystems, aquaculture: { ponds } },
   };
@@ -511,6 +701,13 @@ export function stockFishPond(
   if (pond.fingerlings !== undefined) {
     return { ok: false, code: 'ALREADY_STOCKED' };
   }
+  if (!pondActionInSeason(clock, pond)) {
+    return {
+      ok: false,
+      code: 'OUT_OF_SEASON',
+      enablingTool: 'get_lifecycle_chain',
+    };
+  }
   if (!Number.isSafeInteger(fingerlings) || fingerlings < 1) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
@@ -546,6 +743,7 @@ export function stockFishPond(
     survivalPct: 100,
     lastCareYearIndex: clock.yearIndex,
     lastCareDay: clock.day,
+    ration: 'plan',
   };
   return {
     ok: true,
@@ -583,6 +781,13 @@ export function harvestFishPond(
   ) {
     return { ok: false, code: 'POND_NOT_STOCKED' };
   }
+  if (!pondActionInSeason(clock, pond)) {
+    return {
+      ok: false,
+      code: 'OUT_OF_SEASON',
+      enablingTool: 'get_lifecycle_chain',
+    };
+  }
   const order = state.workOrders.find((entry) => entry.id === workOrderId);
   if (workOrderId === undefined || order === undefined) {
     return {
@@ -603,15 +808,27 @@ export function harvestFishPond(
     };
   }
   const status = fishPondStatus(pond, clock);
-  if (!status.harvestReady) return { ok: false, code: 'NOT_READY' };
-  const surviving = Math.round(pond.fingerlings * (status.survivalPct / 100));
+  if (status.growthDays <= 0) return { ok: false, code: 'NOT_READY' };
+  // Nightly mortality already removed integer deaths from `fingerlings`, so
+  // applying survivalPct again here would double-count the loss.
+  const surviving = pond.fingerlings;
   const growthFactor = Math.min(1, status.growthDays / FISH_GROWTH_DAYS);
   const quantityLb = Math.max(
     0,
     Math.round(surviving * FISH_LB_PER_FINGERLING * growthFactor),
   );
   if (quantityLb <= 0) return { ok: false, code: 'NO_SURVIVORS' };
-  const grade = fishGrade(pond.healthPct);
+  let grade = fishGrade(pond.healthPct);
+  if (status.growthDays < FISH_GROWTH_DAYS) {
+    const immatureGrade: 'B' | 'C' =
+      status.growthDays < FISH_GROWTH_DAYS / 2 ? 'C' : 'B';
+    if (
+      (FISH_GRADE_MULTIPLIER[immatureGrade] ?? 1) <
+      (FISH_GRADE_MULTIPLIER[grade] ?? 1)
+    ) {
+      grade = immatureGrade;
+    }
+  }
   const valueCents = Math.round(
     quantityLb *
       fishProvisionalPrice().centsPerLb *
@@ -658,6 +875,9 @@ export function harvestFishPond(
                 lastCareYearIndex: _careYear,
                 lastCareDay: _careDay,
                 waterLPerAcreToday: _water,
+                waterDeliveredLToday: _delivered,
+                waterShortagePct: _shortage,
+                ration: _ration,
                 ...rest
               } = entry;
               void _harvested;
@@ -667,7 +887,16 @@ export function harvestFishPond(
               void _careYear;
               void _careDay;
               void _water;
-              return rest;
+              void _delivered;
+              void _shortage;
+              void _ration;
+              // Residue is retained as a bounded nutrient seam; the pond
+              // structure keeps its capital resale basis (safe exclusion:
+              // the asset is still a real, reusable pond after harvest).
+              return {
+                ...rest,
+                residueLb: Math.round(surviving * POND_RESIDUE_LB_PER_FISH),
+              };
             },
           ),
         },
@@ -681,6 +910,7 @@ export function careForFishPond(
   state: FarmState,
   pondId: string,
   clock: SimClock,
+  ration: 'plan' | 'under' | 'over' = 'plan',
 ): AnimalEnterpriseResult {
   const pond = pondById(state, pondId);
   if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
@@ -692,8 +922,9 @@ export function careForFishPond(
     healthPct: Math.min(100, (pond.healthPct ?? 100) + 10),
     lastCareYearIndex: clock.yearIndex,
     lastCareDay: clock.day,
+    ration,
   };
-  const costCents = Math.round(POND_CARE_COST_CENTS * Math.max(1, pond.acres));
+  const costCents = POND_CARE_COST_CENTS;
   const ledger = postLedgerEntry(state.ledger, clock, `Pond care: ${pondId}`, [
     { accountId: 'feed', direction: 'debit', amountCents: costCents },
     { accountId: 'cash', direction: 'credit', amountCents: costCents },
@@ -750,6 +981,20 @@ export function sellFish(
     (lot) => lot.productId === 'fish' && lot.unit === 'lb',
   );
   const available = lots.reduce((total, lot) => total + lot.quantity, 0);
+  if (
+    available > 0 &&
+    lots.some(
+      (lot) =>
+        lot.quantity <= 0 ||
+        (typeof lot.grade === 'string' && lot.grade.toLowerCase() === 'dead'),
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'DEAD_FISH_NOT_SALEABLE',
+      enablingTool: 'harvest_fish_pond',
+    };
+  }
   if (quantityLb > available) {
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
@@ -765,12 +1010,25 @@ export function sellFish(
       lot.quantity > 0
         ? lot.valueCents / lot.quantity
         : fishProvisionalPrice().centsPerLb;
+    // Fish grades carry their own multiplier table, distinct from the general
+    // GRADE_DISCOUNTS. Price at 'US No. 1' (neutral) with a lot-grade-adjusted
+    // market quote so the A premium and C discount both reach cash; no caller
+    // price is accepted by this handler.
+    const lotGrade =
+      typeof lot.grade === 'string' && lot.grade.length > 0
+        ? lot.grade
+        : 'US No. 1';
+    const multiplier = FISH_GRADE_MULTIPLIER[lotGrade] ?? 1;
+    const gradedQuoteCents = Math.max(
+      1,
+      Math.round(fishProvisionalPrice().centsPerLb * multiplier),
+    );
     const settledPerLb = settledLotPriceCents({
       quantity: take,
       valueCents: lot.valueCents,
       valueCentsPerUnit: perLb,
       grade: 'US No. 1',
-      marketPriceCentsPerUnit: fishProvisionalPrice().centsPerLb,
+      marketPriceCentsPerUnit: gradedQuoteCents,
     }).priceCentsPerUnit;
     revenueCents += Math.max(0, Math.round(settledPerLb * take));
     if (take >= lot.quantity) inventory.splice(index, 1);

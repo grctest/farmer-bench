@@ -2,11 +2,15 @@
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 
+import { creditCareReserves, recordCareTask } from '../../engine/care.ts';
 import { recordCertificationPractice } from '../../engine/certifications.ts';
+import type { SimClock } from '../../engine/clock.ts';
+import { dumpedMilkLossCents } from '../../engine/dairy-operations.ts';
 import {
   canSupervise,
   foremanCanAssign,
   ORG_OWNER_ID,
+  OWNER_SPAN_OF_CONTROL,
 } from '../../engine/delegation.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import { ppeStatus } from '../../engine/labour-compliance.ts';
@@ -19,13 +23,16 @@ import {
   hireMarketCandidate,
   hireMarketPoolSize,
   hireSurgeMultiplier,
+  hireWorker,
   hiringCostCents,
   isPeakHirePhase,
   NIGHT_EMERGENCY_HOURS,
   NIGHT_EMERGENCY_KINDS,
   type NightEmergencyKind,
+  ROLE_WAGE_BAND,
   resolveNightEmergency,
   setLabourReserve,
+  type WorkerRole,
 } from '../../engine/labour-management.ts';
 import {
   onboardingRampDays,
@@ -41,6 +48,12 @@ import {
 } from '../../engine/safety.ts';
 import { workerStrainExposure } from '../../engine/safety-system.ts';
 import {
+  appendScoutingRecord,
+  createScoutingRecord,
+  scoutingObservation,
+} from '../../engine/scouting.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
   appendInstructionAudit,
   appendTaskAssignment,
   bonusEffect,
@@ -55,6 +68,8 @@ import {
   unattendedLossCoverFactor,
   upsertWorkerSeam,
 } from '../../engine/task-assignments.ts';
+import { recordChoreUpkeep, type UpkeepCategory } from '../../engine/upkeep.ts';
+import { recordWateringRound } from '../../engine/water-operations.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   isOwnerUnavailable,
@@ -62,7 +77,6 @@ import {
 } from '../../engine/wellbeing-system.ts';
 import { workerPerformanceReport } from '../../engine/worker-performance.ts';
 import {
-  CERT_EXAM_IDS,
   crewHoursAfterReserve,
   reserveHoursForState,
   workerSkillFactor,
@@ -84,6 +98,208 @@ function clampMorale(morale: number): number {
   return Math.max(0, Math.min(100, Math.round(morale)));
 }
 
+/** Chore kinds whose advertised domain effect needs a resolvable target. */
+const DOMAIN_EFFECT_CHORES = new Set([
+  'water_round',
+  'water_rounds',
+  'feeding_assist',
+  'forage_cut_check',
+  'parts_run',
+  'ditch_mowing',
+  'fence_patrol',
+  'lane_culvert_check',
+]);
+
+/** Validates a chore target against current state before any ticket is written. */
+function choreTargetError(
+  state: FarmState,
+  kind: string,
+  targetId: string | undefined,
+): Record<string, unknown> | undefined {
+  const invalid = (reason: string): Record<string, unknown> => ({
+    field: 'targetId',
+    kind,
+    reason,
+    enablingTool: 'assign_task',
+  });
+  if (targetId === undefined || targetId.length === 0) {
+    return kind === 'scouting_transect' || DOMAIN_EFFECT_CHORES.has(kind)
+      ? invalid(`${kind} requires a resolvable target`)
+      : undefined;
+  }
+  if (kind === 'scouting_transect') {
+    return state.fields.some((field) => field.id === targetId)
+      ? undefined
+      : invalid(`unknown field ${targetId}`);
+  }
+  if (!DOMAIN_EFFECT_CHORES.has(kind)) return undefined;
+  if (kind === 'water_round' || kind === 'water_rounds') {
+    return state.fields.some((field) => field.id === targetId)
+      ? undefined
+      : invalid(`unknown field ${targetId}`);
+  }
+  if (kind === 'feeding_assist' || kind === 'forage_cut_check') {
+    return state.livestock.some((herd) => herd.id === targetId)
+      ? undefined
+      : invalid(`unknown herd ${targetId}`);
+  }
+  const upkeepIds = (state.upkeep?.items ?? []).map((item) => item.id);
+  return upkeepIds.includes(targetId) ||
+    state.fields.some((field) => field.id === targetId)
+    ? undefined
+    : invalid(`unknown upkeep item or field ${targetId}`);
+}
+
+/** Applies the persisted chore target to the matching domain engine seam. */
+function applyChoreEffect(
+  state: FarmState,
+  kind: string,
+  targetId: string,
+  clock: SimClock,
+  hours: number,
+): { readonly state: FarmState; readonly effect: Record<string, unknown> } {
+  if (kind === 'water_round' || kind === 'water_rounds') {
+    const watered = recordWateringRound(state, targetId, clock);
+    return {
+      state: watered.ok ? watered.state : state,
+      effect: watered.ok ? { wateredFieldId: targetId } : {},
+    };
+  }
+  if (kind === 'feeding_assist' || kind === 'forage_cut_check') {
+    const task = kind === 'feeding_assist' ? 'feed' : 'inspect';
+    let next = recordCareTask(state, targetId, task, clock);
+    if (kind === 'feeding_assist') {
+      const feedLot = state.inventory.find(
+        (lot) =>
+          lot.unit === 'kg' && /hay|forage|silage|feed/i.test(lot.productId),
+      );
+      next = creditCareReserves(next, targetId, 'feed', {
+        ...(feedLot === undefined ? {} : { inventoryLotId: feedLot.id }),
+      });
+    }
+    return { state: next, effect: { careHerdId: targetId, careTask: task } };
+  }
+  const items = state.upkeep?.items ?? [];
+  const existing = items.find((item) => item.id === targetId);
+  const itemId =
+    existing === undefined
+      ? `UPKEEP-${kind}-${targetId}-${clock.day}`
+      : existing.id;
+  const category: UpkeepCategory =
+    kind === 'parts_run'
+      ? 'machinery'
+      : kind === 'fence_patrol'
+        ? 'fences'
+        : kind === 'ditch_mowing'
+          ? 'land'
+          : 'structures';
+  return {
+    state: recordChoreUpkeep(state, {
+      id: itemId,
+      kind,
+      category,
+      hours,
+      clock,
+    }),
+    effect: { upkeepItemId: itemId },
+  };
+}
+
+/**
+ * Worker-bound scouting transect: persists a seeded noisy read on the field.
+ * Purpose: a hired hand's walk changes the crop observations the agent reads,
+ * instead of being a bookkeeping-only ticket. Owner: tools/registry/labor.ts;
+ * the chore handler already charged hours, fatigue and pay to the worker, so
+ * the retained visit records zero owner hours and the worker's priced pay.
+ * Sync: uses the shared scouting engine's history bounds and observation model;
+ * the target must resolve to a live field in current state.
+ */
+function applyWorkerScoutingEffect(
+  state: FarmState,
+  fieldId: string,
+  taskId: string,
+  payCents: number,
+  seed: string,
+): { readonly state: FarmState; readonly effect: Record<string, unknown> } {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return { state, effect: {} };
+  const observation = scoutingObservation({
+    seed,
+    field,
+    clock: state.clock,
+    focus: 'pest',
+    noiseMultiplier: 1,
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+  });
+  const pressure =
+    Math.round(
+      Math.max(
+        observation.values['weeds'] ?? 0,
+        observation.values['insects'] ?? 0,
+        observation.values['disease'] ?? 0,
+      ) * 1000,
+    ) / 1000;
+  const id = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}-${taskId}`;
+  const entry = {
+    id,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    pressure,
+    uncertainty: Math.round((1 - observation.precision) * 1000) / 1000,
+    source: 'walk' as const,
+    note: `worker scouting transect ${taskId}`,
+  };
+  const visit = {
+    ...createScoutingRecord({
+      id,
+      field,
+      clock: state.clock,
+      focus: 'pest',
+      seed,
+      noiseMultiplier: 1,
+      ...(state.climate === undefined ? {} : { climate: state.climate }),
+    }),
+    costCents: Math.max(0, Math.round(payCents)),
+    ownerHours: 0,
+  };
+  const info = state.extendedSystems?.infoNetwork;
+  return {
+    state: {
+      ...state,
+      ...(info === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              infoNetwork: {
+                ...info,
+                scoutingHistory: appendScoutingRecord(
+                  info.scoutingHistory ?? [],
+                  visit,
+                ),
+              },
+            },
+          }),
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? {
+              ...candidate,
+              scoutingHistory: [
+                entry,
+                ...(candidate.scoutingHistory ?? []),
+              ].slice(0, 12),
+            }
+          : candidate,
+      ),
+    },
+    effect: {
+      scoutingFieldId: fieldId,
+      scoutingRecordId: id,
+      scoutingPressure: pressure,
+    },
+  };
+}
+
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared labor tool entries constant used across labor calculations. */
@@ -101,8 +317,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const existing = state.labour?.workers ?? [];
-        if (existing.filter((worker) => worker.employed).length >= 10) {
-          return { state, code: 'HEADCOUNT_EXCEEDED', data: { max: 10 } };
+        const requestedWorkerId = stringArg(input, 'workerId');
+        if (requestedWorkerId === ORG_OWNER_ID) {
+          return {
+            state,
+            code: 'WORKER_ID_RESERVED',
+            data: { field: 'workerId', reason: 'reserved owner id' },
+          };
+        }
+        if (
+          existing.filter((worker) => worker.employed).length >=
+          OWNER_SPAN_OF_CONTROL
+        ) {
+          return {
+            state,
+            code: 'HEADCOUNT_EXCEEDED',
+            data: { max: OWNER_SPAN_OF_CONTROL },
+          };
         }
         const role = stringArg(input, 'role') || 'operator';
         const validRoles = [
@@ -143,7 +374,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           seasonPhase,
           marketWeek,
         );
-        const requestedIndex = numberArg(input, 'index', Number.NaN);
+        const requestedIndex = numberArg(
+          input,
+          'index',
+          numberArg(input, 'candidateIndex', Number.NaN),
+        );
         const marketIndex = Number.isSafeInteger(requestedIndex)
           ? Math.max(0, Math.min(marketPoolSize - 1, requestedIndex))
           : undefined;
@@ -156,10 +391,33 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 marketWeek,
                 marketIndex,
               );
+        // A declared skill must stay inside the band the seeded market actually
+        // publishes for this week. Without this an agent could synthesize a
+        // nominal high-skill operator for the role's specialty floor at no
+        // market cost; the discarded value is echoed as `ignoredArgs`.
+        const declaredSkillRaw = input['skill'];
+        const marketSkillCeiling =
+          marketCandidate === undefined && declaredSkillRaw !== undefined
+            ? Math.max(
+                ...Array.from(
+                  { length: marketPoolSize },
+                  (_, slot) =>
+                    hireMarketCandidate(
+                      marketSeed,
+                      seasonPhase,
+                      marketWeek,
+                      slot,
+                    ).skill,
+                ),
+              )
+            : undefined;
+        const requestedSkill = numberArg(input, 'skill', 1);
         const skill =
-          marketCandidate !== undefined && input['skill'] === undefined
+          marketCandidate !== undefined && declaredSkillRaw === undefined
             ? marketCandidate.skill
-            : numberArg(input, 'skill', 1);
+            : marketSkillCeiling === undefined
+              ? requestedSkill
+              : Math.min(requestedSkill, marketSkillCeiling);
         if (!Number.isFinite(skill) || skill < 0.3 || skill > 2) {
           return {
             state,
@@ -167,21 +425,42 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { skill, range: [0.3, 2] },
           };
         }
+        // Validate against the role's catalogue band when present. The role
+        // string is not itself a band key: `operator` is paid from `machinery`.
+        const bands = context?.catalog?.labour?.wage_bands;
+        const bandKey = ROLE_WAGE_BAND[role as WorkerRole] ?? role;
+        const band = bands?.find((candidate) => candidate.skill === bandKey);
+        const min = band?.min_cents_per_hour ?? 0;
+        const max = band?.max_cents_per_hour ?? Number.MAX_SAFE_INTEGER;
+        const clampToBand = (value: number): number =>
+          band === undefined || !Number.isFinite(value)
+            ? value
+            : Math.round(Math.min(max, Math.max(min, value)));
+        // A seeded market candidate's published ask is the default wage when
+        // no explicit wage is supplied; a caller override remains authoritative.
+        const marketWageAskCents =
+          marketCandidate === undefined
+            ? undefined
+            : clampToBand(marketCandidate.wageAskCents);
         const wage = numberArg(
           input,
           'hourlyWageCents',
-          numberArg(input, 'hourly_wage_cents', 2000),
+          numberArg(input, 'hourly_wage_cents', marketWageAskCents ?? 2000),
         );
-        // Validate against the widest catalog band (1500-3200) when catalog is present.
-        const bands = context?.catalog?.labour?.wage_bands;
+        const marketWageAskOverridden =
+          marketWageAskCents !== undefined &&
+          (input['hourlyWageCents'] !== undefined ||
+            input['hourly_wage_cents'] !== undefined);
+        const wageBasis =
+          marketWageAskCents !== undefined && !marketWageAskOverridden
+            ? 'market'
+            : 'caller';
         if (bands !== undefined) {
-          const min = Math.min(...bands.map((band) => band.min_cents_per_hour));
-          const max = Math.max(...bands.map((band) => band.max_cents_per_hour));
           if (!Number.isSafeInteger(wage) || wage < min || wage > max) {
             return {
               state,
               code: 'WAGE_OUT_OF_BAND',
-              data: { wage, min, max },
+              data: { wage, min, max, role, band: bandKey },
             };
           }
         } else if (!Number.isSafeInteger(wage) || wage <= 0 || wage > 10000) {
@@ -199,27 +478,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'VALIDATION_ERROR', data: { shiftHours } };
         }
+        // Exam credentials are earned, never declared at hire: every entry in
+        // CERT_EXAM_IDS costs a seeded 6,000c roll through manage_workforce.
         const rawCerts = input['certifications'] ?? input['certs'];
-        const certifications: string[] = Array.isArray(rawCerts)
-          ? rawCerts.filter((c): c is string => typeof c === 'string')
-          : [];
-        // Credentials declared at hire must come from the seeded exam
-        // vocabulary; a caller cannot invent an arbitrary certification.
-        if (
-          certifications.some(
-            (cert) => !(CERT_EXAM_IDS as readonly string[]).includes(cert),
-          )
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              field: 'certifications',
-              validCertifications: [...CERT_EXAM_IDS],
-              enablingTool: 'manage_workforce',
-            },
-          };
+        if (rawCerts !== undefined && rawCerts !== null) {
+          if (!Array.isArray(rawCerts) || rawCerts.length > 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'certifications',
+                reason: 'credentials must be earned through the paid exam',
+                enablingTool: 'manage_workforce',
+              },
+            };
+          }
         }
+        const certifications: string[] = [];
         // Reliability pricing: cheap-but-unreliable hires name their odds up
         // front; the seam records them instead of hiding them in morale.
         const reliabilityScore =
@@ -268,21 +543,14 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'escalationContact', reason: 'max 64 chars' },
           };
         }
-        const cdlExemptMiles = numberArg(
-          input,
-          'cdlExemptMiles',
-          numberArg(input, 'cdl_exempt_miles', Number.NaN),
-        );
-        if (
-          Number.isFinite(cdlExemptMiles) &&
-          (cdlExemptMiles < 0 || cdlExemptMiles > 1000)
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'cdlExemptMiles' },
-          };
-        }
+        // The road exemption radius is a published authority, never a hiring
+        // term. Purpose: an agent cannot widen the 150-mile CDL exemption by
+        // declaring `cdlExemptMiles` at hire; gates read the catalog constant
+        // (or a tightly bounded engine-authored seam) instead. Owner: the
+        // activation/compliance seam. Sync: echo the discarded argument so the
+        // agent sees why a long haul still requires an earned CDL.
+        const ignoredCdlExemptMiles =
+          input['cdlExemptMiles'] ?? input['cdl_exempt_miles'];
         // T11 crunch hiring: the season phase selects the surge band
         // (planting/harvest/calving); anything else prices off peak so
         // existing calls keep the $50 base exactly.
@@ -322,7 +590,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const worker: WorkerState = {
-          id: stringArg(input, 'workerId') || `W-${existing.length + 1}`,
+          id: requestedWorkerId || `W-${existing.length + 1}`,
           role,
           skill,
           hourlyWageCents: wage,
@@ -341,7 +609,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'DUPLICATE_WORKER', data: { id: worker.id } };
         }
         const labour = {
-          workers: [...existing, worker],
+          workers: hireWorker(existing, worker),
           wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
         };
         const seamState = upsertWorkerSeam(
@@ -355,9 +623,22 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             noShowProb,
             workersCompCovered,
             ...(escalationContact.length === 0 ? {} : { escalationContact }),
-            ...(Number.isFinite(cdlExemptMiles) ? { cdlExemptMiles } : {}),
           },
         );
+        const ignoredHireArgs: Record<string, unknown> = {
+          ...(requestedSeasonPhase.length > 0 &&
+          requestedSeasonPhase !== clockDerivedSeasonPhase
+            ? { seasonPhase: requestedSeasonPhase }
+            : {}),
+          ...(ignoredCdlExemptMiles === undefined
+            ? {}
+            : { cdlExemptMiles: ignoredCdlExemptMiles }),
+          ...(marketWageAskOverridden ? { hourlyWageCents: wage } : {}),
+          ...(marketSkillCeiling !== undefined &&
+          requestedSkill > marketSkillCeiling
+            ? { skill: requestedSkill }
+            : {}),
+        };
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -401,18 +682,20 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             hiringBaseCents: HIRE_MARKET_BASE_COST_CENTS,
             seasonPhase,
             clockDerivedSeasonPhase,
-            ...(requestedSeasonPhase.length > 0 &&
-            requestedSeasonPhase !== clockDerivedSeasonPhase
-              ? { ignoredArgs: { seasonPhase: requestedSeasonPhase } }
+            ...(Object.keys(ignoredHireArgs).length > 0
+              ? { ignoredArgs: ignoredHireArgs }
               : {}),
             surgeMultiplier,
             marketPoolSize,
+            wageBasis,
             ...(marketIndex === undefined
               ? {}
               : {
                   marketIndex,
                   marketSkill: marketCandidate?.skill,
                   marketReliabilityScore: marketCandidate?.reliabilityScore,
+                  marketWageAskCents:
+                    marketWageAskCents ?? worker.hourlyWageCents,
                 }),
             onboardingDays: onboardingRampDays(worker, clockDerivedSeasonPhase),
             rampDaysRemaining: onboardingRampDaysRemaining(
@@ -486,6 +769,56 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 47.05,
+    tool: {
+      name: 'rest_worker',
+      domain: 'labor',
+      action: 'rest_worker',
+      phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
+      description:
+        'Send an exhausted hired hand off duty until fatigue recovers: books timeOffDays on the worker and the normal Night cascade sheds fatigue (12 per rested night), with no cash movement. Use this for hired operators; rest_until_fit is owner-only. Reassign paused work with delegate_work_order.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId =
+          stringArg(input, 'workerId') || stringArg(input, 'worker_id');
+        const worker = state.labour?.workers.find(
+          (candidate) => candidate.id === workerId,
+        );
+        if (worker === undefined || state.labour === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        if (!worker.employed) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workerId, reason: 'worker is not employed' },
+          };
+        }
+        const restNights = Math.max(1, Math.ceil((worker.fatigue - 89) / 12));
+        const workers = state.labour.workers.map((candidate) =>
+          candidate.id === workerId
+            ? {
+                ...candidate,
+                timeOffDays: Math.max(candidate.timeOffDays ?? 0, restNights),
+              }
+            : candidate,
+        );
+        return {
+          state: { ...state, labour: { ...state.labour, workers } },
+          code: 'OK',
+          data: {
+            workerId,
+            timeOffDays: restNights,
+            fatigue: worker.fatigue,
+            enablingTool: 'delegate_work_order',
+          },
+        };
+      },
+    },
+  },
+  {
     order: 47.1,
     tool: {
       name: 'rest_until_fit',
@@ -498,8 +831,27 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           state.extendedSystems?.ownerLifecycle,
         ),
       description:
-        'Recover from an owner injury without hiring anyone: rests through the published recovery nights using the normal night cascade while owner-operated work orders stay paused, and wakes when the owner is fit again (or when a critical alert or the run horizon intervenes). Available only while the owner is unavailable.',
-      invoke: (state) => {
+        'Recover from an owner injury without hiring anyone: rests through the published recovery nights using the normal night cascade while owner-operated work orders stay paused, and wakes when the owner is fit again (or when a critical alert or the run horizon intervenes). Available only while the owner is unavailable. For hired hands use rest_worker.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId =
+          stringArg(input, 'workerId') || stringArg(input, 'worker_id');
+        if (
+          workerId.length > 0 &&
+          state.labour?.workers.some(
+            (worker) => worker.id === workerId && worker.employed,
+          ) === true
+        ) {
+          return {
+            state,
+            code: 'TOOL_NOT_AVAILABLE',
+            data: {
+              workerId,
+              reason: 'rest_until_fit is owner-only',
+              enablingTool: 'rest_worker',
+            },
+          };
+        }
         const guidance = ownerRecoveryGuidance(state);
         return {
           state,
@@ -733,7 +1085,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         externalLaborAllowed(state) &&
         (state.labour?.workers.some((worker) => worker.employed) ?? false),
       description:
-        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
+        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind') || stringArg(input, 'task');
@@ -753,6 +1105,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 'parts_run',
                 'forage_cut_check',
                 'feeding_assist',
+                'spray',
                 'spray_guard',
                 'harvest_support',
                 'fence_patrol',
@@ -783,14 +1136,22 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'OPERATOR_EXHAUSTED',
-            data: { workerId, fatigue: worker.fatigue },
+            data: {
+              workerId,
+              fatigue: worker.fatigue,
+              enablingTool: 'rest_worker',
+            },
           };
         }
         if (worker.injury !== undefined) {
           return {
             state,
             code: 'OPERATOR_EXHAUSTED',
-            data: { workerId, reason: 'worker is injured' },
+            data: {
+              workerId,
+              reason: 'worker is injured',
+              enablingTool: 'rest_worker',
+            },
           };
         }
         const managerId =
@@ -855,6 +1216,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: planned.code, data: planned.data };
         }
         const plan = planned.plan;
+        const choreTargetId =
+          stringArg(input, 'targetId') ||
+          stringArg(input, 'target_id') ||
+          stringArg(input, 'herdId') ||
+          stringArg(input, 'fieldId') ||
+          undefined;
+        const targetError = choreTargetError(state, kind, choreTargetId);
+        if (targetError !== undefined) {
+          return { state, code: 'VALIDATION_ERROR', data: targetError };
+        }
         const taskId = nextTaskId(state);
         const auditId = nextAuditId(state);
         const instructionText =
@@ -942,20 +1313,34 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               }),
           instructionAuditId: auditId,
         });
-        if (kind === 'night_check' || kind === 'lambing_watch') {
+        const nightChore = kind === 'night_check' || kind === 'lambing_watch';
+        const workerBearsNight = nightChore && worker.id !== 'W-owner';
+        if (nightChore) {
           const guarded =
             plan.instructionQuality === 'specific' &&
             (contactArg.length > 0 || worker.skill >= 0.8);
-          next = resolveOwnerExposure(
-            next,
-            {
-              id: `EXPOSURE-NIGHT-${taskId}`,
-              kind: 'night_work',
-              guarded,
-              sourceId: taskId,
-            },
-            state.clock,
-          );
+          // A hired hand's night work is a worker-side exposure. The owner's
+          // capability-blocking seam is only charged when the owner works.
+          if (!workerBearsNight) {
+            next = resolveOwnerExposure(
+              next,
+              {
+                id: `EXPOSURE-NIGHT-${taskId}`,
+                kind: 'night_work',
+                guarded,
+                sourceId: taskId,
+              },
+              state.clock,
+            );
+          }
+          if (plan.attendance !== 'no_show') {
+            next = upsertWorkerSeam(next, {
+              workerId: worker.id,
+              nightExposureCount:
+                (next.workerSeams?.find((seam) => seam.workerId === worker.id)
+                  ?.nightExposureCount ?? 0) + 1,
+            });
+          }
         }
         const updatedWorker: WorkerState = {
           ...worker,
@@ -967,6 +1352,12 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           ),
           payAccruedCents: worker.payAccruedCents + plan.payCents,
           morale: clampMorale((worker.morale ?? 75) + plan.moraleDelta),
+          ...(workerBearsNight && plan.attendance !== 'no_show'
+            ? {
+                nightWorkExposure: (worker.nightWorkExposure ?? 0) + 1,
+                nightWorkRecoveryDays: 1,
+              }
+            : {}),
         };
         next = {
           ...next,
@@ -1024,6 +1415,37 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             filedApplicationId = undefined;
           }
         }
+        let choreEffect: Record<string, unknown> = {};
+        if (
+          choreTargetId !== undefined &&
+          DOMAIN_EFFECT_CHORES.has(kind) &&
+          plan.attendance !== 'no_show'
+        ) {
+          const applied = applyChoreEffect(
+            next,
+            kind,
+            choreTargetId,
+            next.clock,
+            Math.min(24, plan.effectiveHours ?? 0),
+          );
+          next = applied.state;
+          choreEffect = applied.effect;
+        }
+        if (
+          kind === 'scouting_transect' &&
+          choreTargetId !== undefined &&
+          plan.attendance !== 'no_show'
+        ) {
+          const applied = applyWorkerScoutingEffect(
+            next,
+            choreTargetId,
+            taskId,
+            plan.payCents,
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          );
+          next = applied.state;
+          choreEffect = { ...choreEffect, ...applied.effect };
+        }
         return {
           state: next,
           code: plan.attendance === 'no_show' ? 'NO_SHOW' : 'OK',
@@ -1037,6 +1459,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             requestedHours: plan.requestedHours,
             effectiveHours: plan.effectiveHours,
             payCents: plan.payCents,
+            nightPremiumCents: plan.nightPremiumCents,
             workQuality: plan.workQuality,
             ...(supervisorId === undefined ? {} : { supervisorId }),
             onboarding: plan.onboarding,
@@ -1044,6 +1467,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             reliabilityScore: reliabilityScoreFor(state, worker.id),
             noShowProb: noShowProbFor(state, worker.id),
             ...(filedApplicationId === undefined ? {} : { filedApplicationId }),
+            ...choreEffect,
           },
         };
       },
@@ -1285,8 +1709,41 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         if (emergency === 'cooler_failure' && outcome.productLostUnits > 0) {
+          let ledger = next.ledger;
+          for (const herd of next.livestock) {
+            if (herd.speciesId !== 'dairy_cow') continue;
+            const lossCents = dumpedMilkLossCents({
+              productUnits: outcome.productLostUnits,
+              ...(herd.milkFatPct === undefined
+                ? {}
+                : { fatPct: herd.milkFatPct }),
+              ...(herd.milkProteinPct === undefined
+                ? {}
+                : { proteinPct: herd.milkProteinPct }),
+              ...(herd.scc === undefined ? {} : { scc: herd.scc / 1000 }),
+            });
+            if (lossCents <= 0) continue;
+            ledger = postLedgerEntry(
+              ledger,
+              next.clock,
+              `Dumped bulk milk loss: ${herd.id}`,
+              [
+                {
+                  accountId: 'losses',
+                  direction: 'debit',
+                  amountCents: lossCents,
+                },
+                {
+                  accountId: 'livestock_sales',
+                  direction: 'credit',
+                  amountCents: lossCents,
+                },
+              ],
+            );
+          }
           next = {
             ...next,
+            ledger,
             livestock: next.livestock.map((herd) =>
               herd.speciesId === 'dairy_cow'
                 ? { ...herd, productUnits: 0 }
@@ -1345,7 +1802,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'audit_packet',
       phase: 'M/A/E',
       description:
-        'Compile the inspection-ready packet from records filings and run the deterministic inspection: filed farms keep their certification premium, unfiled claims suspend and lose it.',
+        'Compile the inspection-ready packet from records filings. With enforceInspection=true a seeded draw decides each unfiled claim (same published audit probability as Night and sale); only caught claims suspend and lose the premium. The draw result is returned. Audits are seeded by the run seed, never scheduled.',
       invoke: (state, args, context) => {
         const definitions =
           context?.catalog?.certifications.certifications ?? [];
@@ -1358,10 +1815,13 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         if (!enforce) {
           return { state, code: 'OK', data: { ...packet, enforced: false } };
         }
+        const inspectionSeed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const inspection = applyCertificationInspection(
           state,
           definitions,
           state.clock,
+          inspectionSeed,
         );
         return {
           state: {
@@ -1396,6 +1856,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             enforced: true,
             passedApplicationIds: inspection.passedApplicationIds,
             suspendedApplicationIds: inspection.suspendedApplicationIds,
+            auditDrawFiredApplicationIds:
+              inspection.auditDrawFiredApplicationIds,
+            auditDrawMissedApplicationIds:
+              inspection.auditDrawMissedApplicationIds,
+            seed: inspectionSeed,
           },
         };
       },

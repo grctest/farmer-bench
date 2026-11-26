@@ -15,12 +15,12 @@ import {
   PADDOCK_REST_DAYS_REQUIRED,
   type PaddockState,
   RESIDUAL_AFTER_GRAZE_CM,
-  RESIDUAL_MIN_CM,
   restPaddockGrowth,
 } from './grazing.ts';
 import { auPerHeadForSpecies } from './housing-grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
+import { COVER_MIX_FULL_BIOMASS_KG_HA } from './phenology.ts';
 import { applyNutrients } from './soil.ts';
 import type { CoverGrazingRecord, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -60,6 +60,26 @@ export const INTERCROP_PROFILES = {
     nitrogenCreditKgHa: 25,
     forageKgHa: 3_000,
   },
+  oats_nurse: {
+    label: 'Oats nurse crop',
+    seedCostCentsPerAcre: 2_200,
+    competitionFactor: 0.9,
+    nitrogenCreditKgHa: 20,
+    forageKgHa: 1_800,
+  },
+  // Interseed seam for the catalog `cover_mix` (rye 70 / clover 16 / radish 7
+  // lb/ac). Purpose: makes the only `interseed_allowed` crop seedable through
+  // `plant_intercrop` with its own catalog-derived N and biomass rather than
+  // a sole-crop drill. Owner: engine/intercropping. Sync: nitrogen/biomass and
+  // stand fraction mirror cover_mix.json; seed cost is provisional estimate/low
+  // pending a sourced seed-lot price (M2-14/M2-20).
+  cover_mix: {
+    label: 'Cover crop mix (crimson clover / rye / radish)',
+    seedCostCentsPerAcre: 4_600,
+    competitionFactor: 0.6,
+    nitrogenCreditKgHa: 43,
+    forageKgHa: COVER_MIX_FULL_BIOMASS_KG_HA,
+  },
 } as const;
 
 /** One companion crop id. */
@@ -77,8 +97,8 @@ export const FORAGE_KG_PER_HEAD_DAY = 25;
 /** manureKgHa returned per head per grazing day. */
 export const MANURE_KG_PER_HEAD_DAY = 12;
 
-/** Minimum standing cover forage left after a graze, in kg/ha. */
-export const MIN_COVER_FORAGE_KG_HA = RESIDUAL_MIN_CM * 100;
+/** Minimum standing cover forage left after a graze, in kg/ha. Sync: 8 cm residual × 100 (grazing.RESIDUAL_MIN_CM); literal avoids a top-level cycle. */
+export const MIN_COVER_FORAGE_KG_HA = 800;
 
 /** Species that can graze standing cover. */
 export const RUMINANT_SPECIES: ReadonlySet<string> = new Set([
@@ -204,7 +224,8 @@ function coverPaddockFor(field: FieldState, clock: SimClock): PaddockState {
     fenceOk: field.coverGrazingPaddock?.fenceOk ?? true,
     waterHeated: field.coverGrazingPaddock?.waterHeated ?? false,
   };
-  const last = field.intercrop?.grazing.at(-1);
+  const last =
+    field.intercrop?.grazing.at(-1) ?? field.coverGrazingHistory?.at(-1);
   if (last !== undefined) {
     const elapsed =
       (clock.yearIndex - last.yearIndex) * 365 + clock.day - last.day;
@@ -235,13 +256,21 @@ export function grazeCoverCrop(
   const field = state.fields[fieldIndex];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   const intercrop = field.intercrop;
-  if (intercrop === undefined || intercrop.terminatedYearIndex !== undefined) {
+  const coverStand =
+    field.cropStand?.cropId === 'cover_mix' ? field.cropStand : undefined;
+  // A whole-field cover_mix stand is a valid grazing source even without a
+  // companion intercrop seam; its standing biomass is the shared forage truth.
+  if (
+    (intercrop === undefined || intercrop.terminatedYearIndex !== undefined) &&
+    coverStand === undefined
+  ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (!Number.isInteger(days) || days < 1 || days > 30) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  const last = intercrop.grazing.at(-1);
+  const grazing = intercrop?.grazing ?? field.coverGrazingHistory ?? [];
+  const last = grazing.at(-1);
   if (last !== undefined) {
     const since =
       (clock.yearIndex - last.yearIndex) * 365 + clock.day - last.day;
@@ -274,7 +303,7 @@ export function grazeCoverCrop(
     FORAGE_KG_PER_HEAD_DAY * herd.head * days,
   );
   if (consumedKgHa <= 0) return { ok: false, code: 'PRECONDITION_FAILED' };
-  if (intercrop.grazing.length >= MAX_GRAZING_RECORDS) {
+  if (grazing.length >= MAX_GRAZING_RECORDS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const costCents = Math.max(1, Math.round(consumedKgHa * 0.4));
@@ -294,7 +323,7 @@ export function grazeCoverCrop(
   });
   const manureKgHa = MANURE_KG_PER_HEAD_DAY * herd.head * days;
   const record: CoverGrazingRecord = {
-    id: `GRAZE-${fieldId}-${clock.yearIndex}-${clock.day}-${intercrop.grazing.length + 1}`,
+    id: `GRAZE-${fieldId}-${clock.yearIndex}-${clock.day}-${grazing.length + 1}`,
     herdId,
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -314,7 +343,14 @@ export function grazeCoverCrop(
     }),
     forageKgHa: Math.round(graze.paddock.forageKgHa * 100) / 100,
     coverGrazingPaddock: graze.paddock,
-    intercrop: { ...intercrop, grazing: [...intercrop.grazing, record] },
+    ...(intercrop === undefined
+      ? { coverGrazingHistory: [...grazing, record] }
+      : {
+          intercrop: {
+            ...intercrop,
+            grazing: [...intercrop.grazing, record],
+          },
+        }),
   } as FieldState;
   const addedFeedKg = consumedKgHa * areaHa;
   const livestock = [...state.livestock];

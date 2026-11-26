@@ -9,11 +9,15 @@
 
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
+import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
+import { evaluateRation } from './livestock-ration.ts';
 import {
   type TransportCondition,
   type TransportWelfareResult,
   transportWelfare,
   WELFARE_MINIMUM_STANDARD,
+  WELFARE_PREMIUM_FLOOR,
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
@@ -164,22 +168,93 @@ export function processorWeightBounds(
       }
     | undefined,
   fallbackWeightKg: number,
+  marketWeightKg?: number,
 ): ProcessorWeightBounds {
   const catalogWeight = animalSpec?.weight_kg;
-  const fallback =
-    Number.isFinite(fallbackWeightKg) && fallbackWeightKg > 0
-      ? fallbackWeightKg
-      : (catalogWeight ?? 0);
-  const minWeightKg =
-    animalSpec?.min_weight_kg ??
-    (catalogWeight === undefined ? fallback : catalogWeight * 0.6);
-  const maxWeightKg =
-    animalSpec?.max_weight_kg ??
-    (catalogWeight === undefined ? fallback : catalogWeight * 1.4);
+  // A catalog row without weight_kg must still have live bounds: use the
+  // published market weight so early/late loads are rejected rather than
+  // making min=max=current weight (which accepted every load).
+  const basis =
+    catalogWeight ??
+    (Number.isFinite(marketWeightKg) && (marketWeightKg ?? 0) > 0
+      ? (marketWeightKg ?? 0)
+      : Number.isFinite(fallbackWeightKg) && fallbackWeightKg > 0
+        ? fallbackWeightKg
+        : 0);
+  const minWeightKg = animalSpec?.min_weight_kg ?? basis * 0.6;
+  const maxWeightKg = animalSpec?.max_weight_kg ?? basis * 1.4;
   return {
     minWeightKg: Math.max(0, minWeightKg),
     maxWeightKg: Math.max(minWeightKg, maxWeightKg),
   };
+}
+
+/** Beef carcass grade ladder emitted by the state-derived grading helper. */
+export type BeefCarcassGrade = 'prime' | 'choice' | 'select' | 'standard';
+
+const BEEF_GRADE_ORDER: Readonly<Record<BeefCarcassGrade, number>> = {
+  standard: 0,
+  select: 1,
+  choice: 2,
+  prime: 3,
+};
+
+/**
+ * Derives a beef carcass grade from persisted pen state, never from a caller
+ * label. Purpose: the graded-carcass outlet must pay a finished, well-fed,
+ * healthy pen more than a grass-only or sick one. Owner: livestock processing;
+ * Sync: the weight ladder uses the published feedlot market weight, the ration
+ * uses SPECIES_RATIONS, and the returned labels must exist in GRADE_DISCOUNTS.
+ */
+export function beefCarcassGrade(input: {
+  readonly avgWeightKg: number;
+  readonly feedLotComponents?: readonly string[] | undefined;
+  readonly healthPct?: number | undefined;
+  readonly disease?: unknown;
+}): BeefCarcassGrade {
+  const marketWeightKg =
+    SPECIES_GROWTH_CURVES['feedlot']?.marketWeightKg ?? 650;
+  const weight = Number.isFinite(input.avgWeightKg)
+    ? Math.max(0, input.avgWeightKg)
+    : 0;
+  const share = marketWeightKg > 0 ? weight / marketWeightKg : 0;
+  const byWeight: BeefCarcassGrade =
+    share >= 0.95
+      ? 'prime'
+      : share >= 0.85
+        ? 'choice'
+        : share >= 0.7
+          ? 'select'
+          : 'standard';
+  const ration = evaluateRation('feedlot', input.feedLotComponents ?? []);
+  const health = Number.isFinite(input.healthPct)
+    ? Math.max(0, Math.min(100, input.healthPct ?? 0))
+    : 100;
+  const activeDisease = input.disease !== undefined && input.disease !== null;
+  let ceiling: BeefCarcassGrade = 'prime';
+  if (!ration.complete || health < 70 || activeDisease) {
+    ceiling = 'standard';
+  } else if (health < 85) {
+    ceiling = 'select';
+  }
+  return BEEF_GRADE_ORDER[byWeight] <= BEEF_GRADE_ORDER[ceiling]
+    ? byWeight
+    : ceiling;
+}
+
+/** Beef grade for a persisted herd, shared by the processing outlets. */
+export function beefCarcassGradeForHerd(herd: {
+  readonly avgWeightKg?: number;
+  readonly healthPct?: number | undefined;
+  readonly disease?: unknown;
+  readonly feedLot?: { readonly components?: readonly string[] } | undefined;
+}): BeefCarcassGrade {
+  return beefCarcassGrade({
+    avgWeightKg: herd.avgWeightKg ?? 0,
+    feedLotComponents: herd.feedLot?.components ?? [],
+    healthPct: herd.healthPct,
+    disease: herd.disease,
+  });
 }
 
 /** Auction spread derived from persisted buyer standing (no caller lever). */
@@ -598,6 +673,42 @@ export function processorDeliverySlots(input: {
   };
 }
 
+/** Grade ladder for state-derived meat-chicken lots (canonical grade haircuts). */
+export type MeatChickenGrade = 'A' | 'B' | 'C' | 'processing';
+
+/**
+ * Single authority for meat-chicken grade. Purpose: both processing outlets
+ * and the sale path price the same live condition instead of one outlet
+ * forging grade A. Owner: engine/livestock-processing.ts. Sync: uses the
+ * published market weight, welfare bands and cull-health threshold; never a
+ * caller-supplied label.
+ */
+export function meatChickenGrade(input: {
+  readonly avgWeightKg: number;
+  readonly healthPct: number;
+  readonly welfareScore: number;
+  readonly diseaseActive?: boolean;
+  readonly quarantined?: boolean;
+}): MeatChickenGrade {
+  const weight = Number.isFinite(input.avgWeightKg)
+    ? Math.max(0, input.avgWeightKg)
+    : 0;
+  const health = Number.isFinite(input.healthPct)
+    ? Math.max(0, input.healthPct)
+    : 0;
+  const target = COHORT_MARKET_WEIGHT_KG['broiler'] ?? 0;
+  if (
+    input.diseaseActive === true ||
+    input.quarantined === true ||
+    input.welfareScore < WELFARE_MINIMUM_STANDARD
+  ) {
+    return 'processing';
+  }
+  if (health < 70 || weight < target * 0.9) return 'C';
+  if (input.welfareScore < WELFARE_PREMIUM_FLOOR || health < 85) return 'B';
+  return 'A';
+}
+
 /** Structured delivery acceptance input exchanged between livestock processing callers. */
 export interface DeliveryAcceptanceInput {
   readonly head: number;
@@ -609,6 +720,8 @@ export interface DeliveryAcceptanceInput {
   readonly withdrawalActive?: boolean;
   readonly slotDay?: number;
   readonly day?: number;
+  /** State-derived carcass grade supplied by the calling outlet; caller args ignored. */
+  readonly carcassGrade?: string;
 }
 
 /** Structured delivery acceptance result exchanged between livestock processing callers. */
@@ -617,6 +730,8 @@ export interface DeliveryAcceptanceResult {
   readonly priceMultiplier: number;
   readonly reasons: readonly string[];
   readonly nextSlotDay: number | null;
+  /** Grade carried into the outlet's price multiplier (A keeps legacy lots neutral). */
+  readonly grade: string;
 }
 
 /** Processor gate for live animals: weight, welfare, disease and residue. */
@@ -661,7 +776,43 @@ export function processorDeliveryAcceptance(
     priceMultiplier,
     reasons,
     nextSlotDay: accepted ? (input.slotDay ?? null) : null,
+    grade: input.carcassGrade ?? 'A',
   };
+}
+
+/** Structured inputs for a state-derived calf/cull carcass grade. */
+export interface CalfCullGradeInput {
+  readonly avgWeightKg: number;
+  readonly conditionScore: number;
+  readonly welfareScore: number;
+  readonly epds?: { readonly marbling?: number } | undefined;
+}
+
+/**
+ * Calf/cull grade from persisted weight, condition, welfare and marbling EPD.
+ * Purpose: processing lots carry a real grade so the sale path's canonical
+ * `gradeMultiplier` prices a thin, low-welfare cull below a finished animal.
+ * Owner: livestock processing; grade vocabulary is the shared grade table.
+ * Sync: only emit grades present in market-sale-paths `GRADE_DISCOUNTS`.
+ */
+export function calfCullGrade(input: CalfCullGradeInput): 'A' | 'B' | 'C' {
+  const bodyCondition = Number.isFinite(input.conditionScore)
+    ? input.conditionScore
+    : 3;
+  const welfare = Number.isFinite(input.welfareScore) ? input.welfareScore : 75;
+  const weight = Number.isFinite(input.avgWeightKg) ? input.avgWeightKg : 0;
+  let demerits = 0;
+  if (bodyCondition < 2.5 || welfare < 60) demerits += 1;
+  if (bodyCondition < 2 || welfare < 40 || weight <= 0) demerits += 1;
+  const marbling = input.epds?.marbling;
+  if (
+    typeof marbling === 'number' &&
+    Number.isFinite(marbling) &&
+    marbling >= 0.4
+  ) {
+    demerits = Math.max(0, demerits - 1);
+  }
+  return demerits >= 2 ? 'C' : demerits === 1 ? 'B' : 'A';
 }
 
 /** Structured transport-parity outcome for a processor-bound live load. */

@@ -10,10 +10,85 @@ import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './registry/markets.ts';
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
+/** Water sub-action keys the generated fallback omits from the per-tool surface. */
+const WATER_ACTION_ARG_KEYS: readonly string[] = [
+  'waterAction',
+  'nitratePpm',
+  'salinityPpt',
+  'quantityL',
+  'costCents',
+  'feeCents',
+  'tMinC',
+  'hours',
+];
+
+/**
+ * Handler-key surfaces for community counterparty tools the generated table
+ * records too narrowly. Purpose: native callers must be able to name the food
+ * bank and the transferred lot. Owner: tools/input-schema-fallbacks. Sync: keep
+ * in step with the `stringArgAny`/`numberArg` reads in `registry/community.ts`.
+ */
+const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  donate: [
+    'neighbourId',
+    'neighbour_id',
+    'recipient',
+    'product',
+    'productId',
+    'lotId',
+    'lot_id',
+    'quantity',
+    'qty',
+    'amountCents',
+    'amount_cents',
+    'amount',
+    'actingAs',
+    'operator',
+    'operatorId',
+  ],
+  trade_with_neighbour: [
+    'neighbourId',
+    'neighbour_id',
+    'action',
+    'product',
+    'productId',
+    'lotId',
+    'lot_id',
+    'quantity',
+    'qty',
+  ],
+  get_reputation: ['counterpartyId', 'counterparty_id', 'id'],
+  share_equipment: [
+    'neighbourId',
+    'neighbour_id',
+    'machineId',
+    'machine_id',
+    'direction',
+    'mode',
+    'feeCents',
+  ],
+};
+
 /** Observed closed argument surface per tool. */
 export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>
-> = raw.tools;
+> = {
+  ...raw.tools,
+  ...COMMUNITY_COUNTERPARTY_ARG_KEYS,
+  ...Object.fromEntries(
+    ['manage_livestock', 'manage_water'].map((name) => [
+      name,
+      [
+        ...new Set([
+          ...((raw.tools as Record<string, readonly string[]>)[name] ?? []),
+          ...WATER_ACTION_ARG_KEYS,
+        ]),
+      ],
+    ]),
+  ),
+};
 
 /** Caller price aliases derived from the sale-handler ignored-argument sets. */
 export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
@@ -116,6 +191,8 @@ export const ENV_READINESS_HANDLER_ARG_KEYS: readonly string[] = [
   'reversal_pct',
   'airTemperatureC',
   'relativeHumidityPct',
+  'ventilationOn',
+  'ventilation_on',
   'airflowHours',
   'exchangeRatePerHour',
   'capacityBuPerHour',
@@ -185,6 +262,11 @@ export const ENV_READINESS_HANDLER_ARG_KEYS: readonly string[] = [
   'pasture_acres',
   'pastureAcres',
   'verb',
+  'payForSandbags',
+  'structureId',
+  'structure_id',
+  'transportCents',
+  'transport_cents',
 ];
 
 /** Handler keys closed by the v4 schema/cheat-sheet audit (`input-schema-fallbacks.json`). */
@@ -391,6 +473,8 @@ export const V6_HANDLER_ARG_KEYS: readonly string[] = [
   'ppeStock',
   'heatFactor',
   'strainFactor',
+  'mismatchOverride',
+  'mismatch_override',
 ];
 
 /** Public `manage_livestock` action values added by the v6 wiring pass. */
@@ -425,8 +509,12 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'id',
   'field_id',
   'fieldId',
+  'housingId',
+  'facilityId',
   'herd_id',
   'herdId',
+  'guardianHerdId',
+  'guardian_herd_id',
   'animal_id',
   'animalId',
   'lot_id',
@@ -513,6 +601,9 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'deniedCents',
   'claimId',
   'eventId',
+  'event',
+  'incidentId',
+  'incident_id',
   'campaignId',
   'housing_kind',
   'deliveryDays',
@@ -570,6 +661,50 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'grainTemperatureC',
 ];
 
+/**
+ * Contractor-booking handler keys added after the generated fallback table was
+ * cut. `hire_contractor` records crop/seed intent in the written spec plus
+ * the product/rate an immediate spraying pass needs, and `plant_field`
+ * accepts the booking id its enabling order must fulfil.
+ */
+const DEALER_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
+  get_advice: ['sourceId', 'source_id', 'recommendationId'],
+  buy_machine: ['options', 'optionIds', 'option_ids', 'recommendationId'],
+  lease_machine: ['options', 'optionIds', 'option_ids'],
+};
+
+/**
+ * Spray-handler aliases added after the generated fallback table was cut.
+ * `strict`/`strictLabelMode` are read by the shared zone label context, and
+ * `rateLPerAc` is the published camelCase alias for the per-acre rate.
+ * @lat: [[tool-domains#Tool domains#Schema fallbacks]]
+ */
+const SPRAY_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
+  spray_field: ['rateLPerAc', 'strict', 'strictLabelMode'],
+};
+
+const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  hire_contractor: [
+    'cropId',
+    'crop_id',
+    'rateLPerAcre',
+    'rateLPerAc',
+    'rate_l_ac',
+    'seedUnits',
+    'seedUnit',
+    'seed_unit',
+    'seedLotId',
+  ],
+  plant_field: [
+    'contractorBookingId',
+    'contractor_booking_id',
+    'bookingId',
+    'booking_id',
+  ],
+};
+
 /** Fallback argument keys for one tool, including the shared handler keys. */
 export function fallbackArgKeysFor(name: string): readonly string[] {
   const allowedPrices = PRICE_ARGS_USED_BY_TOOL[name] ?? [];
@@ -579,6 +714,9 @@ export function fallbackArgKeysFor(name: string): readonly string[] {
       ...(TOOL_ARG_KEYS_BY_NAME[name] ?? ['action']),
       ...COMMON_TOOL_ARG_KEYS,
       ...(isLivestock ? V6_MANAGE_LIVESTOCK_ACTION_KEYS : []),
+      ...(CONTRACTOR_BOOKING_HANDLER_ARG_KEYS[name] ?? []),
+      ...(DEALER_HANDLER_ARG_KEYS[name] ?? []),
+      ...(SPRAY_HANDLER_ARG_KEYS[name] ?? []),
     ]),
   ]
     .filter(
@@ -614,6 +752,8 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'spray_now_override',
   'schedulePickup',
   'trafficOverride',
+  'strict',
+  'strictLabelMode',
   'waterHeated',
   'clearDeficiencies',
   'clear_deficiencies',
@@ -656,7 +796,9 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
   'windbreak',
   'operator',
   'grade',
+  'seedUnit',
   'source',
+  'signalRef',
   'dutyCode',
   'duty_code',
   'applicationMethod',
@@ -664,6 +806,8 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
   'beneficial',
   'task',
   'verb',
+  'growthStage',
+  'growth_stage',
 ]);
 
 /** Documented numeric arguments whose names lack a recognised numeric suffix. */
@@ -677,6 +821,8 @@ const NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
   'mm',
   'depthMm',
   'depth_mm',
+  'uniformityPct',
+  'uniformity_pct',
   'hours',
   'brooderTempC',
   'brooder_temp_c',
@@ -760,6 +906,31 @@ const NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
 
 /** Structured argument shapes the audits require to be typed, not opaque. */
 const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
+  /**
+   * Dairy milking cadence: 2 or 3 milkings per day. Logger aliases share one
+   * integer contract so a schema-driven provider can select 3× and the bad
+   * value 4 is rejected before the handler sees it.
+   */
+  timesPerDay: { type: 'integer', minimum: 2, maximum: 3 },
+  times_per_day: { type: 'integer', minimum: 2, maximum: 3 },
+  /** Dealer factory options: array of catalog option ids; ids fail closed. */
+  options: {
+    type: 'array',
+    items: { type: 'string' },
+  },
+  optionIds: {
+    type: 'array',
+    items: { type: 'string' },
+  },
+  option_ids: {
+    type: 'array',
+    items: { type: 'string' },
+  },
+  /** Document id arrays: string items; each handler validates its own names. */
+  documents: {
+    type: 'array',
+    items: { type: 'string' },
+  },
   /** Variable-rate irrigation factors: at most six bounded per-zone entries. */
   rates: {
     type: 'array',

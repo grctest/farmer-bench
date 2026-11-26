@@ -1,4 +1,7 @@
 /** Defines worker state and calculates availability, skills, pay, and labor costs. */
+import labourCatalog from '../catalog/data/labour/labour.json' with {
+  type: 'json',
+};
 import type { FarmState } from './state/types.ts';
 
 export interface WorkerInjuryState {
@@ -41,7 +44,10 @@ export interface WorkerState {
   readonly timeOffDays?: number;
   /** Worker housing provided by the farm; absence lowers morale. Provisional. */
   readonly housing?: 'provided' | 'none';
-  /** Night review outcome carried into wage settlement. */
+  /**
+   * Last manual review outcome, stamped only by `verifyTask` so wage
+   * withholding and its release share one writer.
+   */
   readonly reviewState?:
     | 'unreviewed'
     | 'reviewed_ok'
@@ -53,6 +59,15 @@ export interface WorkerState {
   readonly lastSettledPayCents?: number;
   /** Cumulative withheld wages available for payroll reconciliation. */
   readonly withheldPayCents?: number;
+  /**
+   * Count of night chores assigned to this hand. Purpose: night work is a real
+   * worker hazard, not an owner-only exposure seam. Owner: engine/labor.ts and
+   * the assign_task writer. Sync: drives the Night fatigue/recovery pass and the
+   * crew-readiness observation; never blocks owner capability tools.
+   */
+  readonly nightWorkExposure?: number;
+  /** Recovery nights still owed after the most recent night assignment. */
+  readonly nightWorkRecoveryDays?: number;
 }
 
 /** Structured labour state exchanged between labor callers. */
@@ -78,7 +93,21 @@ export interface WorkerDayInput {
   readonly overtimeMultiplier: number;
 }
 
-/** Advances a worker through one day and accrues fatigue. */
+/**
+ * Fatigue gained by hours worked above the published 8-hour day.
+ * Purpose: single formula for the daily crew pass and one-off chores, so a
+ * short assignment never fatigues a hand that has not crossed the threshold.
+ * Owner: engine/labor.ts. Sync: gain is relative to current fatigue and is
+ * clamped to [0,100] by the caller; hours are finite and non-negative.
+ */
+export function fatigueGainForHours(hours: number): number {
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('worked hours must be finite and non-negative');
+  }
+  return Math.min(100, 5 * Math.max(0, hours - 8));
+}
+
+/** Advances a worker through one day and accrues pay and fatigue. */
 export function updateWorkerDay(
   worker: WorkerState,
   input: WorkerDayInput,
@@ -92,7 +121,7 @@ export function updateWorkerDay(
     overtimeHours * worker.hourlyWageCents * input.overtimeMultiplier;
   const fatigue = Math.min(
     100,
-    worker.fatigue + Math.max(0, input.hoursWorked - 8) * 5,
+    worker.fatigue + fatigueGainForHours(input.hoursWorked),
   );
   return {
     ...worker,
@@ -100,6 +129,18 @@ export function updateWorkerDay(
     payAccruedCents: worker.payAccruedCents + Math.round(pay),
   };
 }
+
+/**
+ * Fatigue shed at Night by a resting hired hand, whether idle or on approved
+ * leave. Purpose: published recovery lever that keeps ordinary hands from
+ * locking themselves out at the 90-point availability cutoff. Owner:
+ * engine/labor.ts. Sync: the Night labor loop is the sole writer and uses the
+ * same constant for the `timeOffDays` branch, which additionally lifts morale.
+ */
+export const NIGHT_FATIGUE_RECOVERY_POINTS = 12;
+
+/** Back-compatible alias for the published Night fatigue recovery points. */
+export const FATIGUE_RECOVERY_PER_NIGHT = NIGHT_FATIGUE_RECOVERY_POINTS;
 
 /** Structured outcome of a Night wage settlement. */
 export interface WorkerPaySettlement {
@@ -119,8 +160,10 @@ export interface WorkerPaySettlement {
 
 /**
  * Pays accrued wages, withholding pay on critical work that failed review.
- * An explicit `failedCriticalPayCents` from the delegation Night pass wins;
- * otherwise a worker marked `failed`/`reviewed_bad` is fully withheld.
+ * Purpose: an explicit `failedCriticalPayCents` from the task-derived authority
+ * wins; otherwise the worker-level outcome stamped by `verifyTask` withholds.
+ * Owner: engine/labor.ts. Sync: `verifyTask` is the sole writer of the worker
+ * review flag, so one path can release what another withheld.
  */
 export function settleWorkerPay(
   worker: WorkerState,
@@ -166,6 +209,41 @@ export function settleWorkerPay(
   };
 }
 
+/**
+ * Withholding invariant for one worker: an escrowed wage must have an
+ * unreviewed failed critical task behind it (a `reviewed_bad` outcome keeps
+ * the hold by design). Purpose: verifyTask calls this after re-opening a
+ * failed task so a released hold cannot silently remain on the worker seam.
+ * Owner: engine/labor.ts. Sync: `withheldPayCents` is the only wage-escrow seam;
+ * do not add a second withholding field without updating this check.
+ */
+export function assertWithholdingReconciled(
+  state: FarmState,
+  workerId: string,
+): void {
+  const worker = state.labour?.workers.find((entry) => entry.id === workerId);
+  if (worker === undefined) return;
+  const tasks = state.taskAssignments ?? [];
+  const unreviewedFailure = tasks.some(
+    (task) =>
+      task.workerId === workerId &&
+      task.status === 'failed' &&
+      task.reviewState === undefined,
+  );
+  const reviewedBad = tasks.some(
+    (task) => task.workerId === workerId && task.reviewState === 'reviewed_bad',
+  );
+  if (
+    !unreviewedFailure &&
+    !reviewedBad &&
+    (worker.withheldPayCents ?? 0) > 0
+  ) {
+    throw new TypeError(
+      `worker ${workerId} retains withheld pay with no unreviewed failed task`,
+    );
+  }
+}
+
 /** Failed critical-task pay for one worker, priced from the task hours. */
 export function failedReviewWithholdingCents(
   state: FarmState,
@@ -199,6 +277,21 @@ export function workerAvailable(worker: WorkerState, hours: number): boolean {
 
 /** Owner labour is unpriced: every owner hour costs exactly zero ledger cents. */
 export const OWNER_LABOR_COST_CENTS_PER_HOUR = 0;
+
+/**
+ * Owner-operator daily hours band.
+ * Purpose: single state/catalog-derived authority for the 12 h cap and 1.5x
+ * overtime band, replacing caller-supplied economics in owner bookings.
+ * Owner: catalog/data/labour/labour.json (provenance: estimate/low).
+ * Sync: must track the `owner_operator` block validated by catalog/labour.ts.
+ */
+export const OWNER_OPERATOR_BANDS = {
+  maxHoursPerDay: labourCatalog.owner_operator.max_hours_per_day,
+  overtimeMultiplier: labourCatalog.owner_operator.overtime_multiplier,
+} as const;
+
+/** Hours one active/paused work order charges an operator per phase tick. */
+export const HOURS_PER_ORDER_PHASE_TICK = 2;
 
 /** Structured owner work outcome exchanged between labor callers. */
 export interface OwnerWorkOutcome {

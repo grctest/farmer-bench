@@ -24,13 +24,26 @@ import {
 declare module './state/field-state.ts' {
   interface FieldState {
     readonly burstUntilDay?: number;
+    /**
+     * True when the Night burst already posted the engine-authority repair
+     * bill, so `repair_burst_pipe` only clears the stamp and never charges twice.
+     */
+    readonly burstCostPosted?: boolean;
   }
 }
 
 /** Field state with the optional burst stamp the water seam persists. */
 type PersistedFieldState = FieldStateDecl & {
   readonly burstUntilDay?: number;
+  readonly burstCostPosted?: boolean;
 };
+
+/** One Night burst consequence carried to settlement and the field stamp. */
+export interface BurstRepairRecord {
+  readonly fieldId: string;
+  readonly burstUntilDay?: number;
+  readonly repairCostCents?: number;
+}
 
 /** Minimal catalog water-source contract used by the engine helpers. */
 export interface WaterSourceLike {
@@ -305,7 +318,9 @@ export type IrrigationFeasibility =
         | 'WATER_RIGHT_ACREAGE_EXCEEDED'
         | 'WATER_RIGHT_EXCEEDED'
         | 'WELL_CAPACITY_EXCEEDED'
-        | 'PIPE_BURST_ACTIVE';
+        | 'PIPE_BURST_ACTIVE'
+        | 'SOIL_SATURATED'
+        | 'BELOW_WILTING_POINT';
       readonly data: Record<string, unknown>;
     };
 
@@ -354,6 +369,39 @@ export function checkIrrigationFeasibility(
     };
   }
   const { water, right, well } = resolved;
+  // Soil-water gates before any permit/well accounting: saturated soil cannot
+  // take another pass, and a bare field already below wilting point has no
+  // living crop to reward the water. Both rejections leave state untouched.
+  const soil = input.field.soil;
+  if (soil !== undefined && soil.waterMm >= soil.fieldCapacityMm - 1e-9) {
+    return {
+      ok: false,
+      code: 'SOIL_SATURATED',
+      data: {
+        fieldId: input.field.id,
+        waterMm: soil.waterMm,
+        fieldCapacityMm: soil.fieldCapacityMm,
+        reason: 'soil is already at field capacity',
+      },
+    };
+  }
+  if (
+    soil !== undefined &&
+    soil.wiltingPointMm !== undefined &&
+    soil.waterMm < soil.wiltingPointMm &&
+    input.field.cropStand === undefined
+  ) {
+    return {
+      ok: false,
+      code: 'BELOW_WILTING_POINT',
+      data: {
+        fieldId: input.field.id,
+        waterMm: soil.waterMm,
+        wiltingPointMm: soil.wiltingPointMm,
+        reason: 'no standing crop to irrigate below wilting point',
+      },
+    };
+  }
   if (input.acres > right.acres + 1e-9) {
     return {
       ok: false,
@@ -669,12 +717,18 @@ export function burstActive(
   );
 }
 
-/** Clears the persisted burst stamp after a repair. */
+/**
+ * Clears the persisted burst stamp and its posted-cost marker after a repair.
+ * Purpose: a repaired field has no live burst and cannot be charged twice on a
+ * second repair call. Owner: engine/water-rights.ts. Sync: only the repair tool
+ * clears these fields; Night remains the sole stamp writer.
+ */
 export function clearBurstFromField(
   field: PersistedFieldState,
 ): PersistedFieldState {
-  const { burstUntilDay: _cleared, ...rest } = field;
+  const { burstUntilDay: _cleared, burstCostPosted: _posted, ...rest } = field;
   void _cleared;
+  void _posted;
   return rest;
 }
 
@@ -769,7 +823,21 @@ export const FROST_TENDER_CROPS: readonly string[] = [
   'potato',
   'corn_early',
   'sugar_beet',
+  'oats',
+  'barley',
 ];
+
+/**
+ * Seedling hardiness used to gate planting-time frost for early spring grains.
+ * Purpose: an early-March frost can be planted through for oats (−5 °C
+ * hardiness) but must be explicitly overridden for tender crops (+2 °C).
+ * Owner: water rights; mirrors agronomy's post-emergence hardiness table.
+ * Sync: keep in step with `hardinessThresholdC` for post-emergence kill.
+ */
+export const PLANTING_FROST_HARDINESS_C: Readonly<Record<string, number>> = {
+  oats: -5,
+  barley: -5,
+};
 
 /** Structured frost planting gate exchanged between water rights callers. */
 export interface FrostPlantingGate {
@@ -790,6 +858,7 @@ export function frostPlantingGate(input: {
   readonly forecastMinC?: number;
   readonly override?: boolean;
   readonly protectedBufferC?: number;
+  readonly hardinessC?: number;
 }): FrostPlantingGate {
   if (!FROST_TENDER_CROPS.includes(input.cropId)) {
     return {
@@ -804,7 +873,11 @@ export function frostPlantingGate(input: {
     throw new RangeError('forecast minimum temperature must be finite');
   }
   const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
-  if (effectiveForecast > 2) {
+  // Tender seedlings fail near +2 °C; early spring grains tolerate roughly
+  // −5 °C, so the gate threshold comes from the crop hardiness table.
+  const thresholdC =
+    input.hardinessC ?? PLANTING_FROST_HARDINESS_C[input.cropId] ?? 2;
+  if (effectiveForecast > thresholdC) {
     return {
       gated: false,
       requiresOverride: false,
@@ -1016,6 +1089,12 @@ export function applyIrrigateCompletion(
   } else {
     effectiveMm = appliedMm * deliveryFactor * variableIrrigationFactor(field);
   }
+  const retainedMm = Math.max(
+    0,
+    Math.min(field.soil.fieldCapacityMm, field.soil.waterMm + effectiveMm) -
+      field.soil.waterMm,
+  );
+  const wastedWaterMm = Math.max(0, effectiveMm - retainedMm);
   const volumeMl =
     irrigationVolumeLitres(appliedMm, order.acres) / LITRES_PER_ML;
   const energyKwh = irrigationEnergyKwh({
@@ -1047,6 +1126,7 @@ export function applyIrrigateCompletion(
     volumeMl,
     energyKwh,
     costCents,
+    ...(wastedWaterMm > 1e-9 ? { wastedWaterMm } : {}),
   };
   const water: WaterState = {
     ...resolved.water,
@@ -1113,15 +1193,40 @@ export function applyIrrigateCompletion(
             'walk the pivot and clean/replace nozzles',
         }
       : null;
+  const overApplicationNotice =
+    wastedWaterMm > 1e-9
+      ? {
+          id: uniqueNoticeId(
+            `NOTICE-IRRIGATION-OVERAPPLICATION-${order.id}`,
+            state.notices,
+          ),
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code: 'IRRIGATION_OVERAPPLICATION',
+          message:
+            `Irrigation ${order.id} on ${field.id} could not retain ` +
+            `${wastedWaterMm.toFixed(2)} mm against field capacity; ` +
+            'the pumped volume is charged to the water right and electricity',
+        }
+      : null;
+  const newNotices = [pivotNotice, overApplicationNotice].filter(
+    (notice): notice is NoticeState => notice !== null,
+  );
   const withNotice =
-    pivotNotice === null ||
-    state.notices.some((notice) => notice.id === pivotNotice.id)
+    newNotices.length === 0
       ? { ...state, fields, water }
       : {
           ...state,
           fields,
           water,
-          notices: [...state.notices, pivotNotice],
+          notices: [
+            ...state.notices,
+            ...newNotices.filter(
+              (notice) =>
+                !state.notices.some((existing) => existing.id === notice.id),
+            ),
+          ],
         };
   if (costCents <= 0) return flagAllocation(withNotice);
   const ledger = postLedgerEntry(

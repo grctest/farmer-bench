@@ -6,9 +6,13 @@
  */
 // @lat: [[crops#Greenhouse climate and IPM]]
 import { uniform } from '../core/rng.ts';
+import { MAX_BENEFICIAL_RELEASES_PER_FIELD } from './beneficials.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { PROTECTED_STRUCTURES } from './protected-cultivation.ts';
+import {
+  clearProtectedStructureSeams,
+  PROTECTED_STRUCTURES,
+} from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
@@ -24,6 +28,14 @@ export const MOLD_HUMIDITY_THRESHOLD = 78;
 export const MAX_STICKY_COUNT = 40;
 export const GREENHOUSE_SCOUT_COST_CENTS = 1_000;
 export const DEGREE_HOUR_PRESSURE_SCALE = 600;
+/** Sticky-card count at which an IPM beneficial-release alert is raised. */
+export const STICKY_PEST_ALERT_THRESHOLD = 20;
+/** Chance per seam-night that a controller component fails (seeded, rare). */
+export const GREENHOUSE_FAULT_CHANCE_PER_NIGHT = 0.004;
+/** Absolute-day window a controller fault stays active before self-clearing. */
+export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
+/** Engine-quoted parts and labour price for one controller service. */
+export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
 
 /** Result of a greenhouse action. */
 export type GreenhouseResult =
@@ -42,6 +54,22 @@ export function greenhouseFor(state: FarmState, fieldId: string) {
 /** Published humidity setpoint; absent on older seams keeps the 70% default. */
 function climateTargetHumidity(state: FarmState, fieldId: string): number {
   return greenhouseFor(state, fieldId)?.targetHumidityPct ?? 70;
+}
+
+/** Absolute day ordinal used for cooldowns, faults and service idempotency. */
+function climateOrdinal(state: FarmState): number {
+  return state.clock.yearIndex * 365 + state.clock.day;
+}
+
+/** True when a controller fault is still active on this day. */
+function activeFault(
+  climate: NonNullable<ReturnType<typeof greenhouseFor>>,
+  ordinal: number,
+):
+  | NonNullable<NonNullable<ReturnType<typeof greenhouseFor>>['fault']>
+  | undefined {
+  const fault = climate.fault;
+  return fault !== undefined && ordinal <= fault.untilDay ? fault : undefined;
 }
 
 /** Patches one field's climate seam. */
@@ -89,6 +117,33 @@ export function enableGreenhouseClimate(
   };
 }
 
+/**
+ * Disposes of the protected cover and its climate seam on one field.
+ * Purpose: gives the agent and `sell_structure` one shared helper so a removed
+ * asset cannot keep yielding protected quality, suppressing disease or drawing
+ * nightly energy. Owner: engine greenhouse climate, delegating the three
+ * representations to `clearProtectedStructureSeams`. Sync: matches the
+ * installed structure by field id; a field without one is left untouched.
+ */
+export function disableGreenhouseClimate(
+  state: FarmState,
+  fieldId: string,
+): GreenhouseResult {
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
+  const installed = (state.extendedSystems?.protectedStructures ?? []).find(
+    (structure) => structure.fieldId === fieldId,
+  );
+  if (installed === undefined && field.greenhouseClimate === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  return {
+    ok: true,
+    state: clearProtectedStructureSeams(state, installed?.id ?? ''),
+    data: { id: fieldId, costCents: 0 },
+  };
+}
+
 /** Sets vent/heat/closed mode and temperature setpoint. */
 export function setGreenhouseClimate(
   state: FarmState,
@@ -101,6 +156,19 @@ export function setGreenhouseClimate(
   if (climate === undefined) return { ok: false, state, code: 'NOT_FOUND' };
   if (mode !== 'vent' && mode !== 'heat' && mode !== 'closed') {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const fault = activeFault(climate, climateOrdinal(state));
+  const faultedMode =
+    fault?.kind === 'heater'
+      ? 'heat'
+      : fault?.kind === 'vent'
+        ? 'vent'
+        : undefined;
+  if (
+    fault !== undefined &&
+    (fault.kind === 'sensor' || faultedMode === mode)
+  ) {
+    return { ok: false, state, code: 'CONTROLLER_FAULT' };
   }
   if (!Number.isFinite(setpointC) || setpointC < 2 || setpointC > 40) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
@@ -166,6 +234,41 @@ export function greenhouseDiseaseFactorForDay(
   });
 }
 
+/**
+ * Settlement-time disease pressure for a protected field. Purpose: carries the
+ * nightly weather blend and accumulated warm degree-hours into crop quality so
+ * a cold heating night is not observation-only. Owner: engine greenhouse
+ * climate; settlement calls this helper while the published stored-curve
+ * `greenhouseDiseaseFactor` stays unchanged. Sync: the cold-night term is
+ * bounded and only applies to heat mode, so a ventilated low-degree-hour seam
+ * never pays it; keep the cap aligned with `DEGREE_HOUR_PRESSURE_SCALE`.
+ */
+export function greenhouseSettlementDiseaseFactor(
+  seed: string,
+  day: number,
+  climate: {
+    readonly humidityPct: number;
+    readonly mode: 'vent' | 'heat' | 'closed';
+    readonly setpointC: number;
+    readonly degreeHours: number;
+    readonly beneficialReleases?: number | undefined;
+  },
+): number {
+  const humidityFactor = greenhouseDiseaseFactorForDay(seed, day, climate);
+  const weather = dailyWeather(seed, day);
+  const outside = (weather.tMinC + weather.tMaxC) / 2;
+  const heatingLoad =
+    climate.mode === 'heat' ? Math.max(0, climate.setpointC - outside) / 10 : 0;
+  const degreePressure = Math.min(
+    1,
+    Math.max(0, climate.degreeHours) / DEGREE_HOUR_PRESSURE_SCALE,
+  );
+  return Math.max(
+    1,
+    humidityFactor + Math.min(1, heatingLoad) * degreePressure * 0.25,
+  );
+}
+
 /** Weather-driven greenhouse energy multiplier for one night (heating demand). */
 export function greenhouseEnergyFactorForDay(
   seed: string,
@@ -213,15 +316,41 @@ export function advanceGreenhouseNight(
   seed: string,
 ): FarmState {
   let next = state;
+  const ordinal = clock.yearIndex * 365 + clock.day;
   const climateFieldIds = new Set<string>();
   for (const field of state.fields) {
     const climate = field.greenhouseClimate;
     if (climate === undefined) continue;
     climateFieldIds.add(field.id);
+    let fault = climate.fault;
+    if (fault !== undefined && ordinal > fault.untilDay) fault = undefined;
+    if (fault === undefined) {
+      const roll = uniform(
+        seed,
+        'machinery.breakdown',
+        clock.day,
+        `greenhouse-fault:${field.id}`,
+        0,
+      );
+      if (roll < GREENHOUSE_FAULT_CHANCE_PER_NIGHT) {
+        const kindRoll = uniform(
+          seed,
+          'machinery.breakdown',
+          clock.day,
+          `greenhouse-fault-kind:${field.id}`,
+          0,
+        );
+        const kind =
+          kindRoll < 1 / 3 ? 'heater' : kindRoll < 2 / 3 ? 'vent' : 'sensor';
+        fault = { kind, untilDay: ordinal + GREENHOUSE_FAULT_DURATION_DAYS };
+      }
+    }
+    const faulted = fault !== undefined;
     const weather = dailyWeather(seed, clock.day);
     const outside = (weather.tMinC + weather.tMaxC) / 2;
-    const inside =
-      climate.mode === 'heat'
+    const inside = faulted
+      ? outside + 3
+      : climate.mode === 'heat'
         ? Math.max(outside, climate.setpointC)
         : climate.mode === 'vent'
           ? Math.min(outside, climate.setpointC)
@@ -235,7 +364,8 @@ export function advanceGreenhouseNight(
         98,
         climate.humidityPct +
           (targetHumidityPct - climate.humidityPct) * 0.25 +
-          (outsideHumidityPct - climate.humidityPct) * outsideExchange,
+          (outsideHumidityPct - climate.humidityPct) * outsideExchange +
+          (faulted ? 6 : 0),
       ),
     );
     next = chargeGreenhouseEnergy(
@@ -247,8 +377,11 @@ export function advanceGreenhouseNight(
           greenhouseEnergyFactorForDay(seed, clock.day, climate),
       ),
     );
+    const { fault: _expiredFault, ...withoutFault } = climate;
+    void _expiredFault;
     next = withClimate(next, field.id, {
-      ...climate,
+      ...withoutFault,
+      ...(fault === undefined ? {} : { fault }),
       humidityPct: humidity,
       degreeHours: climate.degreeHours + Math.max(0, inside - 10),
     });
@@ -324,6 +457,9 @@ export function releaseGreenhouseBeneficials(
 ): GreenhouseResult {
   const climate = greenhouseFor(state, fieldId);
   if (climate === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (climate.beneficialReleases >= MAX_BENEFICIAL_RELEASES_PER_FIELD) {
+    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
   return {
     ok: true,
     state: withClimate(state, fieldId, {
@@ -334,18 +470,81 @@ export function releaseGreenhouseBeneficials(
   };
 }
 
-/** Alerts for high humidity or overdue scouting. */
+/**
+ * Pays one engine-quoted service call that clears an active controller fault.
+ * Purpose: gives the fault mechanic a bounded, once-per-tick recovery path
+ * without letting a caller name its own price. Owner: engine greenhouse
+ * climate. Sync: the idempotency stamp is an absolute day ordinal and the
+ * ledger posting is one balanced repairs/cash pair.
+ */
+export function serviceGreenhouseClimate(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): GreenhouseResult {
+  const climate = greenhouseFor(state, fieldId);
+  if (climate === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  const ordinal = clock.yearIndex * 365 + clock.day;
+  if (climate.lastServiceOrdinal === ordinal) {
+    return { ok: false, state, code: 'ALREADY_SERVICED' };
+  }
+  if (activeFault(climate, ordinal) === undefined) {
+    return { ok: false, state, code: 'NO_FAULT' };
+  }
+  if (state.finance.cashCents < GREENHOUSE_SERVICE_COST_CENTS) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Greenhouse controller service: ${fieldId}`,
+    [
+      {
+        accountId: 'repairs',
+        direction: 'debit',
+        amountCents: GREENHOUSE_SERVICE_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: GREENHOUSE_SERVICE_COST_CENTS,
+      },
+    ],
+  );
+  const { fault: _clearedFault, ...withoutFault } = climate;
+  void _clearedFault;
+  return {
+    ok: true,
+    state: withClimate(
+      {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      },
+      fieldId,
+      { ...withoutFault, lastServiceOrdinal: ordinal },
+    ),
+    data: { id: fieldId, costCents: GREENHOUSE_SERVICE_COST_CENTS },
+  };
+}
+
+/** Alerts for controller faults, pests, high humidity or overdue scouting. */
 export function greenhouseAlerts(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool?: string;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool?: string;
   }[] = [];
   for (const field of state.fields) {
     const climate = field.greenhouseClimate;
@@ -356,6 +555,25 @@ export function greenhouseAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `High humidity under cover on ${field.id}`,
         severity: 'medium',
+      });
+    }
+    const fault = activeFault(climate, climateOrdinal(state));
+    if (fault !== undefined) {
+      alerts.push({
+        id: `greenhouse:fault:${field.id}`,
+        kind: 'event',
+        message: `${fault.kind} controller fault under cover on ${field.id}; use manage_greenhouse action=service`,
+        severity: 'high',
+        enablingTool: 'manage_greenhouse action=service',
+      });
+    }
+    if (climate.stickyCount >= STICKY_PEST_ALERT_THRESHOLD) {
+      alerts.push({
+        id: `greenhouse:pest:${field.id}`,
+        kind: 'event',
+        message: `High sticky-card count on ${field.id}; use manage_greenhouse action=beneficials`,
+        severity: 'medium',
+        enablingTool: 'manage_greenhouse action=beneficials',
       });
     }
     const sinceScout =

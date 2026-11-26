@@ -127,7 +127,9 @@ export function deferredPayStorageFeeCents(
  * producer premiums in cents per acre by coverage level; final-planting days
  * are calendar day-of-year; prevented-planting factors are of the guarantee.
  * Tolerance ±1¢/bu price, ±2 bu/ac APH, ±10¢/ac premium; named band test
- * `rma-crop-profiles`.
+ * `rma-crop-profiles`. `corn_early` is a provisional alias profile: APH is the
+ * catalog 195 bu/ac ceiling times the early SKU's 0.96 yield factor, while
+ * prices, premiums and prevented-planting factor follow full-season corn.
  */
 export const RMA_CROP_PROFILES = {
   corn: {
@@ -143,6 +145,19 @@ export const RMA_CROP_PROFILES = {
     finalPlantingDay: 151,
     preventedPlantingFactor: 0.55,
   },
+  corn_early: {
+    projectedPriceCentsPerBu: 462,
+    harvestPriceCentsPerBu: 475,
+    aphBuPerAcre: 187.2,
+    producerPremiumCentsPerAcre: {
+      65: 415,
+      75: 765,
+      80: 1285,
+      85: 2375,
+    },
+    finalPlantingDay: 155,
+    preventedPlantingFactor: 0.55,
+  },
   soybean: {
     projectedPriceCentsPerBu: 1109,
     harvestPriceCentsPerBu: 1263,
@@ -155,6 +170,42 @@ export const RMA_CROP_PROFILES = {
     },
     finalPlantingDay: 166,
     preventedPlantingFactor: 0.6,
+  },
+  // Provisional oilseed profile (estimate/low). Sunflower is quoted in ¢/lb,
+  // so price and APH are expressed on the catalog 30 lb/bu test-weight basis:
+  // 25¢/lb × 30 = 750¢/bu and 2200 lb/ac ÷ 30 = 73.33 bu/ac. The day-165 final
+  // planting date matches the published non-RMA calendar and premiums are
+  // provisional placeholders pending a crop-specific RMA rating.
+  sunflower: {
+    projectedPriceCentsPerBu: 750,
+    harvestPriceCentsPerBu: 750,
+    aphBuPerAcre: 2200 / 30,
+    producerPremiumCentsPerAcre: {
+      65: 400,
+      75: 700,
+      80: 1050,
+      85: 1800,
+    },
+    finalPlantingDay: 165,
+    preventedPlantingFactor: 0.55,
+  },
+  // Provisional canola profile (estimate/low). Price and APH are the catalog
+  // 1050 cents/bu spot reference and 60 bu/ac ceiling; the day-140 final
+  // planting date matches the published non-RMA calendar so prevented-planting
+  // claims now settle through the live insurance seam. Premiums are provisional
+  // placeholders pending a crop-specific RMA rating.
+  canola: {
+    projectedPriceCentsPerBu: 1050,
+    harvestPriceCentsPerBu: 1050,
+    aphBuPerAcre: 60,
+    producerPremiumCentsPerAcre: {
+      65: 350,
+      75: 600,
+      80: 950,
+      85: 1650,
+    },
+    finalPlantingDay: 140,
+    preventedPlantingFactor: 0.55,
   },
 } as const;
 

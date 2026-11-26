@@ -4,6 +4,14 @@ import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { transactionRoundTripLossCents as frictionRoundTripLossCents } from './transaction-friction.ts';
 import { upkeepReserve } from './upkeep.ts';
 // @lat: [[engine-support#Engine support utilities#Commerce and friction]]
+/**
+ * Published ceiling multiple applied to the base contractor rate.
+ * Purpose: single source of truth for the rate cap shared by the quote curve
+ * and the capacity catalog. Owner: engine commercial helpers. Sync: both
+ * modules import this value so a ceiling change cannot desynchronise them.
+ */
+export const CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5;
+
 /** Returns the contractor charge rate used for the requested operation. */
 export function contractorRate(
   baseCents: number,
@@ -14,7 +22,10 @@ export function contractorRate(
   }
   const booked = 1 - remainingCapacityPct / 100;
   const rate = baseCents * (1 + 1.5 * booked ** 2);
-  return Math.min(baseCents * 2.5, Math.round(rate));
+  return Math.min(
+    baseCents * CONTRACTOR_RATE_CEILING_MULTIPLE,
+    Math.round(rate),
+  );
 }
 
 /** Applies grain grade adjustments to the reference sale price. */

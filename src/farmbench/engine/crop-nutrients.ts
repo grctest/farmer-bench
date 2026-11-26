@@ -21,6 +21,11 @@ import {
 import { AMENDMENT_PROFILES, type AmendmentId } from './soil-amendments.ts';
 import { burnFactorsForSoil } from './spatial-nutrients-spray-health.ts';
 import type { FieldState } from './state/field-state.ts';
+import {
+  nitrogenStressFactor,
+  waterStressCropIdFor,
+  waterStressStageFor,
+} from './yield.ts';
 
 /** Sim clock ticks per day (PHASES x night/day settlement). */
 const TICKS_PER_DAY = 4;
@@ -72,14 +77,18 @@ const NUTRIENTS: readonly CropNutrient[] = [
 
 // @lat: [[crop-operations#Crop operations#Nutrient uptake and settlement]]
 /**
- * Vegetative-vs-fruit-set coupling for pumpkins/dry beans: excess N grows
- * vine/vegetation instead of fruit/pod set. Returns a 0..1 fruit-set factor
- * (1 = no penalty) from soil N supply against the crop's total N demand.
+ * Nitrogen-to-quality coupling at fruit set: excess N grows vines in pumpkins
+ * and dry beans, while corn at tasselling (VT) is penalised when soil N supply
+ * falls short of total demand. Returns a 0..1 factor (1 = no penalty).
+ * Purpose: the persisted nutrient-quality channel reads this each tick.
+ * Owner: crop nutrients; the corn VT gate reuses the calibrated Ky stage key.
+ * Sync: keep the pumpkin/dry-bean excess branch and the corn VT gate separate.
  */
 export function nitrogenFruitSetFactor(
   cropId: string,
   soilNitrogenKgHa: number,
   totalNitrogenDemandKgHa: number,
+  stage?: string,
 ): number {
   if (!Number.isFinite(soilNitrogenKgHa) || soilNitrogenKgHa < 0) {
     throw new RangeError('soil nitrogen must be finite and non-negative');
@@ -90,11 +99,24 @@ export function nitrogenFruitSetFactor(
   ) {
     throw new RangeError('nitrogen demand must be finite and non-negative');
   }
-  if (cropId !== 'pumpkin' && cropId !== 'dry_bean') return 1;
+  if (
+    cropId !== 'pumpkin' &&
+    cropId !== 'dry_bean' &&
+    cropId !== 'corn' &&
+    cropId !== 'corn_early'
+  ) {
+    return 1;
+  }
   if (totalNitrogenDemandKgHa <= 0) return 1;
   const ratio = soilNitrogenKgHa / totalNitrogenDemandKgHa;
-  if (ratio <= 1.25) return 1;
-  return Math.max(0.5, 1 - (ratio - 1.25) * 0.35);
+  if (cropId === 'pumpkin' || cropId === 'dry_bean') {
+    if (ratio <= 1.25) return 1;
+    return Math.max(0.5, 1 - (ratio - 1.25) * 0.35);
+  }
+  if (waterStressStageFor(waterStressCropIdFor(cropId), stage) === 'VT_R1') {
+    return Math.max(0, Math.min(1, ratio));
+  }
+  return 1;
 }
 
 /**
@@ -175,10 +197,16 @@ export function applyCropNutrientUptake(
   if (baseline === null || shapes === null) {
     throw new TypeError(`crop ${stand.cropId} has no nutrient demand profile`);
   }
+  const biomassFraction =
+    stand.gddTarget > 0
+      ? Math.max(0, Math.min(1, stand.gddAccrued / stand.gddTarget)) *
+        Math.max(0, Math.min(1, stand.plantingFitness))
+      : 0;
   const yieldScale = cropNutrientYieldScale({
     cropId: stand.cropId,
     yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
     yieldUnit: stand.yieldUnit,
+    biomassFraction,
   });
   const soilUptake: Record<CropNutrient, number> = {
     nitrogen: 0,
@@ -210,7 +238,8 @@ export function applyCropNutrientUptake(
     );
     const fixation =
       nutrient === 'nitrogen'
-        ? potential * cropNitrogenFixationFraction(stand.cropId)
+        ? potential *
+          cropNitrogenFixationFraction(stand.cropId, soil.nitrogenKgHa)
         : 0;
     const soilDemand = potential - fixation;
     // Organic-matter mineralization tops up plant-available N (provisional
@@ -231,7 +260,13 @@ export function applyCropNutrientUptake(
     // the actual pool debit must be capped at what the pool can supply.
     const soilDebit = Math.min(uptake, pool);
     soilUptake[nutrient] = soilDebit;
-    sufficiency[nutrient] = nutrientSufficiency(uptake + fixation, potential);
+    // Single writer for the N sufficiency channel: `nitrogenStressFactor`
+    // owns the supply-ratio clamp, so no second stress multiply is applied
+    // downstream in agronomy's daily quality sample.
+    sufficiency[nutrient] =
+      nutrient === 'nitrogen' && potential > 0
+        ? nitrogenStressFactor((uptake + fixation) / potential)
+        : nutrientSufficiency(uptake + fixation, potential);
   }
 
   const updatedSoil = applyNutrientFlux(soil, {
@@ -276,7 +311,12 @@ export function applyCropNutrientUptake(
       burnFactor *
       phosphorusBurn *
       potassiumBurn *
-      nitrogenFruitSetFactor(stand.cropId, soil.nitrogenKgHa, totalNitrogen),
+      nitrogenFruitSetFactor(
+        stand.cropId,
+        soil.nitrogenKgHa,
+        totalNitrogen,
+        stand.stage,
+      ),
     soilUptakeKgHa: {
       nitrogenKgHa: soilUptake.nitrogen,
       phosphorusKgHa: soilUptake.phosphorus,
@@ -294,14 +334,20 @@ export function settleCropNutrientsAtHarvest(input: {
   readonly harvestedYieldPerAcre: number;
   readonly yieldUnit: string;
 }): CropNutrientSettlement {
-  const exported = cropNutrientRemovalKgHa({
+  const removal = cropNutrientRemovalKgHa({
     cropId: input.cropId,
     harvestedYieldPerAcre: input.harvestedYieldPerAcre,
     yieldUnit: input.yieldUnit,
   });
-  if (exported === null) {
+  if (removal === null) {
     throw new TypeError(`crop ${input.cropId} has no nutrient removal profile`);
   }
+  const fixation =
+    input.cropId === 'alfalfa' ? cropNitrogenFixationFraction('alfalfa') : 0;
+  const exported: CropNutrientAmounts = {
+    ...removal,
+    nitrogenKgHa: removal.nitrogenKgHa * (1 - fixation),
+  };
   for (const nutrient of NUTRIENTS) {
     const uptake = input.soilUptakeKgHa[`${nutrient}KgHa`];
     if (!Number.isFinite(uptake) || uptake < 0) {

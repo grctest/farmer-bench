@@ -12,7 +12,11 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { layerProductionFactor } from './poultry.ts';
 import type { SpeciesDetailState } from './state/herd-state.ts';
-import type { FarmState, HerdState } from './state/types.ts';
+import type {
+  FarmState,
+  HerdPredationState,
+  HerdState,
+} from './state/types.ts';
 
 declare module './state/herd-state.ts' {
   interface HerdPredationState {
@@ -34,6 +38,10 @@ const BROODER_TEMP_MIN_C = 24;
 const BROODER_TEMP_MAX_C = 35;
 /** Health penalty applied when the brooder is out of band. */
 const BROODER_HEALTH_PENALTY = 1;
+/** Days a guardian walk keeps full freshness; efficacy decays to zero after this. */
+const GUARDIAN_WALK_FRESH_DAYS = 30;
+/** Health floor for any deterrence; full efficacy is reached at +30 points. */
+const GUARDIAN_MIN_HEALTH_PCT = 40;
 
 /** Absolute day used for chore interval comparisons. */
 function choreOrdinal(yearIndex: number, day: number): number {
@@ -184,6 +192,16 @@ export function performSpeciesChore(
     return { ok: false, code: 'WRONG_SPECIES' };
   }
   const detail = herd.speciesDetail ?? { kind };
+  // One claim per chore per phase tick: a second call in the same tick must
+  // not pay twice or stack the health benefit. Mirrors the collect_eggs guard.
+  if (
+    detail.lastChoreId === choreId &&
+    detail.lastChoreYearIndex === clock.yearIndex &&
+    detail.lastChoreDay === clock.day &&
+    detail.lastChorePhase === clock.phase
+  ) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -191,12 +209,17 @@ export function performSpeciesChore(
     -readonly [K in keyof SpeciesDetailState]?: SpeciesDetailState[K];
   } = { kind };
   let careState = state;
+  // Top-level fields the live discipline path reads; speciesDetail alone is
+  // advisory and would leave the advertised penalty untouched.
+  let tickPatch: Partial<HerdState> = {};
   const productUnits = herd.productUnits ?? 0;
   if (choreId === 'check_brooder') {
-    patch.brooderTempC = Math.max(
+    const brooderTempC = Math.max(
       20,
       33 - Math.min(10, herd.daysSinceBirth ?? 0),
     );
+    patch.brooderTempC = brooderTempC;
+    tickPatch = { brooderTempC };
     patch.lastBrooderCheckYearIndex = clock.yearIndex;
     patch.lastBrooderCheckDay = clock.day;
   } else if (choreId === 'manage_litter') {
@@ -206,6 +229,7 @@ export function performSpeciesChore(
     );
     patch.lastLitterYearIndex = clock.yearIndex;
     patch.lastLitterDay = clock.day;
+    careState = recordCareTask(careState, herdId, 'bedding', clock);
   } else if (choreId === 'collect_eggs') {
     if (
       detail.lastEggCollectYearIndex === clock.yearIndex &&
@@ -261,6 +285,15 @@ export function performSpeciesChore(
     patch.lastParasiteCheckDay = clock.day;
     careState = recordCareTask(state, herdId, 'deworm', clock);
   } else if (choreId === 'walk_guardian_dogs') {
+    // A dead guard cannot be walked; stamping an empty herd would create the
+    // invalid state the predation invariant rejects.
+    if (herd.head <= 0) {
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        data: { reason: 'no live guard to walk' },
+      };
+    }
     patch.lastGuardianWalkYearIndex = clock.yearIndex;
     patch.lastGuardianWalkDay = clock.day;
     // A walk refreshes a guardian animal already installed as a predator
@@ -299,12 +332,14 @@ export function performSpeciesChore(
   const livestock = [...careState.livestock];
   livestock[index] = {
     ...careHerd,
+    ...tickPatch,
     speciesDetail: {
       ...detail,
       ...patch,
       lastChoreId: choreId,
       lastChoreYearIndex: clock.yearIndex,
       lastChoreDay: clock.day,
+      lastChorePhase: clock.phase,
     },
     productUnits,
     healthPct: Math.min(100, (herd.healthPct ?? 100) + profile.healthDelta),
@@ -342,9 +377,12 @@ export function performSpeciesChore(
 }
 
 /**
- * Freshness-backed guardian-walk efficacy. A walked guardian dog holds its
- * published control efficacy for the current year; a stale walk decays it.
- * Consumed by the Night predation risk product.
+ * Freshness-backed guardian-walk efficacy for one dog herd.
+ * Purpose: consumed by the Night predation risk product for every herd that
+ * references this dog through `guardianHerdIds`, so a dead, ill, stale-walked
+ * or badly sited dog cannot keep a deterrence it no longer earns.
+ * Owner: species husbandry; Sync: the 0.55 ceiling and 30-day freshness window
+ * must match the published guardian profile and the assignment gate.
  */
 export function guardianWalkReduction(
   herd: HerdState,
@@ -358,7 +396,24 @@ export function guardianWalkReduction(
       : stamp.guardianWalkYearIndex * 365 + stamp.guardianWalkDay;
   if (day === undefined) return 0;
   const ageDays = Math.max(0, clock.yearIndex * 365 + clock.day - day);
-  const freshness = Math.max(0, 1 - ageDays / 30);
+  const freshness = Math.max(0, 1 - ageDays / GUARDIAN_WALK_FRESH_DAYS);
+  // Live, fit stock only: a killed dog (head 0) or one below 40% health has no
+  // protective presence regardless of how recent its last walk was.
+  const headFactor = Math.max(0, Math.min(1, herd.head));
+  const healthFactor = Math.max(
+    0,
+    Math.min(1, ((herd.healthPct ?? 100) - GUARDIAN_MIN_HEALTH_PCT) / 30),
+  );
+  if (headFactor === 0 || healthFactor === 0) return 0;
+  // Persisted yard siting is authoritative for working animals: an unsecured,
+  // unshaded or waterless yard fails closed instead of assuming an ideal post.
+  const siting = herd.yardSiting;
+  if (
+    siting !== undefined &&
+    (!siting.secured || !siting.sheltered || !siting.water)
+  ) {
+    return 0;
+  }
   const guardian = (stamp?.controls ?? []).find(
     (control) => control.controlId === 'guardian_dog',
   );
@@ -366,7 +421,29 @@ export function guardianWalkReduction(
     guardian === undefined
       ? 0.55
       : Math.min(1, guardian.conditionPct / 100) * 0.55;
-  return Math.round(installed * freshness * 1000) / 1000;
+  return (
+    Math.round(installed * freshness * headFactor * healthFactor * 1000) / 1000
+  );
+}
+
+/**
+ * Removes the guardian-walk stamp from a predation seam.
+ * Purpose: a killed or dead dog must invalidate its walk immediately; used by
+ * both the predation kill path and the daily mortality path.
+ * Owner: species husbandry; Sync: omits the optional keys rather than setting
+ * them to undefined so `exactOptionalPropertyTypes` states stay valid.
+ */
+export function withoutGuardianWalkStamp(
+  predation: HerdPredationState,
+): HerdPredationState {
+  const {
+    guardianWalkYearIndex: _year,
+    guardianWalkDay: _day,
+    ...rest
+  } = predation;
+  void _year;
+  void _day;
+  return rest;
 }
 
 /** Chores whose interval has elapsed for any eligible herd. */
@@ -391,6 +468,29 @@ export function speciesChoreAlerts(state: FarmState): readonly {
     if (kind === null || kind === undefined) continue;
     const unregistered = detail === undefined;
     const unhealthy = (herd.healthPct ?? 100) < 70;
+    // A working dog bought into a poor yard cannot deter predators, so surface
+    // the unmet siting requirement with the tool that creates the seam.
+    if (kind === 'working_dog') {
+      const siting = herd.yardSiting;
+      const missing: string[] = [];
+      if (siting === undefined || !siting.secured) missing.push('secured yard');
+      if (siting === undefined || !siting.sheltered)
+        missing.push('shade/shelter');
+      if (siting === undefined || !siting.water) missing.push('water');
+      const assigned = state.livestock.some((other) =>
+        (other.predation?.guardianHerdIds ?? []).includes(herd.id),
+      );
+      if (!assigned) missing.push('guardian assignment');
+      if (missing.length > 0) {
+        alerts.push({
+          id: `species:${herd.id}:yard_siting`,
+          kind: 'event',
+          message: `Guardian dog ${herd.id} cannot protect until ${missing.join(', ')}; use buy_livestock housing=confined then manage_predation action=assign_guardian`,
+          severity: 'medium',
+          enablingTool: 'manage_predation action=assign_guardian',
+        });
+      }
+    }
     for (const [choreId, profile] of Object.entries(SPECIES_CHORES)) {
       if (profile.species !== kind) continue;
       const last =

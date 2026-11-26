@@ -219,7 +219,13 @@ export function manageLivestockDepth(
     const goal = DEFAULT_SELECTION_GOALS[herd.speciesId] ?? {
       traitWeights: { weaning_weight: 0.5, calving_ease: 0.5 },
     };
-    const recommendations = matingRecommendations(state, herd, input, goal);
+    const recommendations = matingRecommendations(
+      state,
+      herd,
+      input,
+      goal,
+      context,
+    );
     if (recommendations.length === 0) {
       return {
         state,
@@ -759,9 +765,10 @@ function matingRecommendations(
   herd: HerdState,
   input: Record<string, unknown>,
   goal: SelectionGoal,
+  context?: ToolInvocationContext,
 ): ReturnType<typeof selectMatings> {
   const status = geneticsStatusForHerd(state.genetics, herd.id);
-  const parsed = parseBreedingCandidates(input, herd.speciesId);
+  const parsed = parseBreedingCandidates(input, herd.speciesId, context);
   const candidates = ledgerBreedingCandidates({
     records: status.records,
     speciesId: herd.speciesId,
@@ -781,22 +788,36 @@ function matingRecommendations(
   });
 }
 
-/** Parses optional sire/dam candidate arrays for the genetics action. */
+/**
+ * Parses optional sire/dam candidate arrays for the genetics action. Caller
+ * EPDs are deliberately discarded: the catalog reference animal named by the
+ * candidate id is the only EPD authority, so a forged `epds` argument can
+ * never move a mating recommendation.
+ */
 function parseBreedingCandidates(
   input: Record<string, unknown>,
   speciesId: string,
+  context?: ToolInvocationContext,
 ): { sires: BreedingCandidate[]; dams: BreedingCandidate[] } {
+  const referenceAnimals = context?.catalog?.genetics?.reference_animals ?? [];
   const parse = (value: unknown, role: 'sire' | 'dam'): BreedingCandidate[] =>
     Array.isArray(value)
       ? value.map((entry, index) => {
           const record = asRecord(entry);
+          const id = stringArg(record, 'id') || `${role}-${index + 1}`;
+          const candidateSpeciesId =
+            stringArg(record, 'speciesId') || speciesId;
+          const reference = referenceAnimals.find(
+            (animal) =>
+              animal.id === id && animal.species_id === candidateSpeciesId,
+          );
           return {
-            id: stringArg(record, 'id') || `${role}-${index + 1}`,
+            id,
             role,
-            speciesId: stringArg(record, 'speciesId') || speciesId,
+            speciesId: candidateSpeciesId,
             ageDays: numberArg(record, 'ageDays', 730),
             conditionScore: numberArg(record, 'conditionScore', 3),
-            epds: asRecord(record['epds']),
+            epds: (reference?.epds ?? {}) as BreedingCandidate['epds'],
             ancestors: Array.isArray(record['ancestors'])
               ? record['ancestors'].filter(
                   (ancestor): ancestor is string =>

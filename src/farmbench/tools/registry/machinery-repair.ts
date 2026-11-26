@@ -1,7 +1,10 @@
 /** Machinery repair tools: dealer and yard repair-as-time plus structures. */
 import { applyEffects } from '../../engine/effects.ts';
+import { clearLinkedStorageFailure } from '../../engine/infrastructure-assets.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
+  applyStructureConditionWrite,
+  assetFullConditionValueCents,
   dealerRepairQuoteCents,
   fullConditionValueCents,
   isPeakRepairSeason,
@@ -12,6 +15,7 @@ import {
   repairQuoteCents,
   repairValueGainCents,
 } from '../../engine/machinery.ts';
+import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -23,6 +27,14 @@ import {
 
 /** Yard-repair crew labour in hours (parts, labour and skill gate). */
 const REPAIR_YARD_LABOUR_HOURS = 4;
+
+/**
+ * Published per-call structure repair gain ceiling. Purpose: a caller cannot
+ * jump a bin from poor to full condition in one paid claim; owner: machinery
+ * repair tools; sync: applies only to `repair_structure`, not to a completed
+ * construct work order, whose gain is bounded by its own spec.
+ */
+const STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT = 25;
 
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
 /** Shared repair tool entries constant used across machinery repair calculations. */
@@ -69,6 +81,19 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             data: { machineId },
           };
         }
+        // A repair already in progress owns the machine until its ready tick:
+        // a second claim must not re-quote a 1-cent visit, re-post cash or
+        // push the downtime out again.
+        if (
+          machine.outOfService === true &&
+          (machine.readyTick ?? 0) > state.clock.ticks
+        ) {
+          return {
+            state,
+            code: 'REPAIR_ALREADY_PENDING',
+            data: { machineId, readyTick: machine.readyTick ?? 0 },
+          };
+        }
         const vendorRaw = stringArg(input, 'vendor') || 'dealer';
         if (vendorRaw !== 'dealer' && vendorRaw !== 'yard') {
           return {
@@ -113,6 +138,67 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           worker = found;
+        } else if (vendor === 'yard') {
+          // An omitted workerId still binds a real hand: the work-order
+          // operator first, then the owner. Neither half-price cash nor the
+          // half-hour shortcut may skip the skill/fatigue gate or the four
+          // crew hours by leaving the argument blank.
+          const boundOperatorId = state.workOrders.find(
+            (candidate) =>
+              candidate.machineId === machineId &&
+              (candidate.status === 'active' ||
+                candidate.status === 'queued' ||
+                candidate.status === 'reserved'),
+          )?.operatorId;
+          const resolvedId =
+            workerId === 'W-owner'
+              ? 'W-owner'
+              : boundOperatorId !== undefined &&
+                  boundOperatorId !== 'W-owner' &&
+                  state.labour?.workers.some(
+                    (candidate) => candidate.id === boundOperatorId,
+                  )
+                ? boundOperatorId
+                : 'W-owner';
+          const hand = state.labour?.workers.find(
+            (candidate) => candidate.id === resolvedId,
+          );
+          if (hand !== undefined) {
+            if (
+              !hand.employed ||
+              hand.injury !== undefined ||
+              hand.fatigue >= 90
+            ) {
+              return {
+                state,
+                code: 'OPERATOR_EXHAUSTED',
+                data: { workerId: hand.id },
+              };
+            }
+            if (hand.skill < 0.5) {
+              return {
+                state,
+                code: 'INSUFFICIENT_SKILL',
+                data: { workerId: hand.id, skill: hand.skill },
+              };
+            }
+            worker = hand;
+          } else {
+            // Owner-only farms have no worker record: the owner's persisted
+            // wellbeing carries the fatigue/injury gate. The owner stays
+            // exempt from hired-hand skill floors, as in work-order dispatch.
+            const wellbeing = state.extendedSystems?.wellbeing;
+            if (
+              state.extendedSystems?.ownerInjury !== undefined ||
+              (wellbeing?.fatigue ?? 0) >= 90
+            ) {
+              return {
+                state,
+                code: 'OPERATOR_EXHAUSTED',
+                data: { workerId: 'W-owner' },
+              };
+            }
+          }
         }
         let inventory = state.inventory;
         let partsValueCents = 0;
@@ -233,7 +319,42 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         };
         const machines = [...state.machinery.machines];
         machines[index] = repaired;
-        const posted = applyEffects(state, [
+        let exposureState = state;
+        if (vendor === 'yard' && worker === undefined) {
+          // An owner-only farm has no worker seam to debit; record the four
+          // hazardous hours as owner exposure and worked time instead of
+          // letting the yard discount bypass all crew accounting.
+          exposureState = resolveOwnerExposure(
+            exposureState,
+            {
+              id: `owner-yard-repair-${machineId}-${state.clock.yearIndex}-${state.clock.day}`,
+              kind: 'heavy_machinery',
+              guarded: true,
+              sourceId: `repair_machine:${machineId}`,
+            },
+            state.clock,
+          );
+          const wellbeing = exposureState.extendedSystems?.wellbeing;
+          if (wellbeing !== undefined) {
+            exposureState = {
+              ...exposureState,
+              extendedSystems: {
+                ...exposureState.extendedSystems,
+                wellbeing: {
+                  ...wellbeing,
+                  workedHoursToday:
+                    (wellbeing.workedHoursToday ?? 0) +
+                    REPAIR_YARD_LABOUR_HOURS,
+                  fatigue: Math.min(
+                    100,
+                    wellbeing.fatigue + REPAIR_YARD_LABOUR_HOURS,
+                  ),
+                },
+              },
+            };
+          }
+        }
+        const posted = applyEffects(exposureState, [
           {
             type: 'post',
             memo: `Equipment repair ${machineId} (${vendor})`,
@@ -302,8 +423,8 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repair_structure',
       phase: 'M/A/E',
       description:
-        'Repair a farm structure (barn, shed, bin, fence, water system) toward full condition at resale-proportional cost.',
-      invoke: (state, args) => {
+        'Repair a farm structure (barn, shed, bin, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Requires a completed loader construct work order on that structure; use start_work_order then activate_work_order.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const structureId =
           stringArg(input, 'structureId') || stringArg(input, 'structure_id');
@@ -317,6 +438,38 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         if (structure === undefined) {
           return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
         }
+        const constructOrder = state.workOrders.find(
+          (order) =>
+            order.status === 'complete' &&
+            order.operation === 'construct' &&
+            order.effectData?.kind === 'construct_structure' &&
+            order.effectData.structureId === structureId &&
+            order.id === structure.lastConstructWorkOrderId,
+        );
+        const constructMachine = state.machinery.machines.find(
+          (machine) => machine.machineId === structure.lastConstructMachineId,
+        );
+        const catalogEquipment = context?.catalog?.equipment.machines.find(
+          (entry) => entry.id === constructMachine?.equipmentId,
+        );
+        if (
+          structure.constructReady !== true ||
+          constructOrder === undefined ||
+          constructMachine === undefined ||
+          (catalogEquipment !== undefined &&
+            !catalogEquipment.capabilities.includes('construct'))
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              structureId,
+              reason: 'no completed construct work order bound to a loader',
+              enablingTool: 'start_work_order',
+              followUpTool: 'activate_work_order',
+            },
+          };
+        }
         const conditionGain = numberArg(input, 'conditionGain', 20);
         if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
           return {
@@ -325,9 +478,13 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'conditionGain' },
           };
         }
+        const boundedGain = Math.min(
+          conditionGain,
+          STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT,
+        );
         const repairedCondition = Math.min(
           100,
-          structure.condition + conditionGain,
+          structure.condition + boundedGain,
         );
         const gainApplied = repairedCondition - structure.condition;
         if (gainApplied <= 0) {
@@ -337,32 +494,28 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             data: { structureId },
           };
         }
-        const costCents = Math.max(
-          1,
-          Math.round((structure.resaleValueCents * gainApplied) / 100),
-        );
+        // Charge from the same stable full-condition basis that prices the
+        // restored asset; pricing from the written-down resale mints NAV.
+        const basis = assetFullConditionValueCents(structure);
+        const costCents = Math.max(1, Math.round((basis * gainApplied) / 100));
         if (costCents > state.finance.cashCents) {
           return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
         }
         const structures = [...state.structures];
-        const fullResaleValueCents =
-          structure.fullResaleValueCents ??
-          (structure.condition > 0
-            ? (structure.resaleValueCents * 100) / structure.condition
-            : structure.resaleValueCents);
+        const lossBefore = 100 - structure.condition;
+        const stormDamagePct =
+          repairedCondition >= 100 || structure.stormDamagePct === undefined
+            ? 0
+            : lossBefore > 0
+              ? Math.round(
+                  (structure.stormDamagePct * (100 - repairedCondition)) /
+                    lossBefore,
+                )
+              : 0;
         structures[index] = {
-          ...structure,
-          condition: repairedCondition,
-          resaleValueCents: Math.max(
-            structure.resaleValueCents,
-            Math.round((fullResaleValueCents * repairedCondition) / 100),
-          ),
-          fullResaleValueCents,
-          ...(repairedCondition >= 100
-            ? { stormDamagePct: 0 }
-            : structure.stormDamagePct === undefined
-              ? {}
-              : { stormDamagePct: structure.stormDamagePct }),
+          ...applyStructureConditionWrite(structure, repairedCondition),
+          constructReady: false,
+          ...(structure.stormDamagePct === undefined ? {} : { stormDamagePct }),
           ...(structure.floodProtected === undefined || repairedCondition < 100
             ? {}
             : { floodProtected: structure.floodProtected }),
@@ -385,8 +538,12 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
         ]);
+        const settled =
+          repairedCondition >= 100
+            ? clearLinkedStorageFailure(posted, structure, state.clock)
+            : posted;
         return {
-          state: { ...posted, structures },
+          state: { ...settled, structures },
           code: 'OK',
           data: { structureId, condition: repairedCondition, costCents },
         };
@@ -394,3 +551,13 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
 ];
+
+/**
+ * Structure-only slice of the repair tool set. Purpose: gives the tool map a
+ * stable symbol for the `repair_structure` path so it cannot be mistaken for a
+ * machine/header repair. Owner: tools/registry/machinery-repair. Sync: this
+ * filter must keep exactly the structure entry from `repairToolEntries`.
+ */
+export const repairStructureToolEntries = repairToolEntries.filter(
+  (entry) => entry.tool.name === 'repair_structure',
+);

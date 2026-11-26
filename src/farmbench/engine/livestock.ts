@@ -18,7 +18,10 @@ import {
   type LivestockDetail,
   rollupCohortHungerThirst,
 } from './livestock-cohorts.ts';
-import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
+import {
+  FEEDLOT_PURCHASE_WEIGHT_KG,
+  SPECIES_GROWTH_CURVES,
+} from './livestock-growth.ts';
 import {
   herdValueAfterMortality,
   processorPickupOutcome,
@@ -39,7 +42,12 @@ import { weatherForRunDay } from './weather.ts';
 export { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 
 /** Growth species share the published curve rather than inline magic numbers. */
-export const GROWTH_SPECIES = ['feedlot', 'swine', 'broiler'] as const;
+export const GROWTH_SPECIES = [
+  'feedlot',
+  'swine',
+  'broiler',
+  'beef_cow_calf',
+] as const;
 
 function growthCurve(id: (typeof GROWTH_SPECIES)[number]) {
   const curve = SPECIES_GROWTH_CURVES[id];
@@ -56,7 +64,12 @@ export const CALIBRATED_GROWTH_RATIO: Readonly<Record<string, number>> =
 
 export const CALIBRATED_START_WEIGHT_KG: Readonly<Record<string, number>> =
   Object.fromEntries(
-    GROWTH_SPECIES.map((id) => [id, growthCurve(id).weanWeightKg]),
+    GROWTH_SPECIES.map((id) => [
+      id,
+      id === 'feedlot'
+        ? FEEDLOT_PURCHASE_WEIGHT_KG
+        : growthCurve(id).weanWeightKg,
+    ]),
   );
 
 export const CALIBRATED_CAP_WEIGHT_KG: Readonly<Record<string, number>> =
@@ -332,7 +345,7 @@ export function productionEstimate(group: LivestockGroup): number {
 export function createLivestockSystem(
   catalog: import('../catalog/schemas.ts').AnimalCatalog,
 ): import('./tick.ts').TickSystem {
-  const animalById = new Map(
+  const animalById = new Map<string, (typeof catalog.animals)[number]>(
     catalog.animals.map((animal) => [animal.id, animal]),
   );
   return {
@@ -602,6 +615,7 @@ export function createLivestockSystem(
           context.completedClock.yearIndex * 365 + context.completedClock.day;
         scheduled = state.scheduled.map((item) => {
           if (item.kind !== 'processing') return item;
+
           const dueOrdinal =
             (item.dueYearIndex ?? context.completedClock.yearIndex) * 365 +
             (item.dueDay ?? 0);
@@ -652,6 +666,19 @@ export function createLivestockSystem(
             dueYearIndex: Math.floor((rescheduledOrdinal - 1) / 365),
             dueDay: ((rescheduledOrdinal - 1) % 365) + 1,
           };
+        });
+        // Parturition rows are forecasts: real calving is driven by
+        // `breeding.daysBred`, so clear a due row once the herd is open again.
+        scheduled = scheduled.filter((item) => {
+          if (item.kind !== 'parturition') return true;
+          const dueOrdinal =
+            (item.dueYearIndex ?? context.completedClock.yearIndex) * 365 +
+            (item.dueDay ?? 0);
+          if (dueOrdinal > todayOrdinal) return true;
+          const sourceHerd = livestock.find(
+            (candidate) => candidate.speciesId === item.productId,
+          );
+          return sourceHerd?.breeding?.status === 'bred';
         });
       }
       // livestock: the genetics ledger is revived per-head inside

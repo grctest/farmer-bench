@@ -11,7 +11,6 @@ import {
 } from '../../engine/automation-assets.ts';
 import { binDustFireRisk, recordBinEntry } from '../../engine/bin-entry.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import { powerAvailable, reportGridOutage } from '../../engine/power-system.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
@@ -19,6 +18,12 @@ import {
   AUTOMATION_RULE_KINDS,
   type AutomationRuleKind,
 } from '../../engine/state/advanced-systems-state.ts';
+import {
+  fundRootStore,
+  nextRootStructureId,
+  ROOT_STORE_BUILD_OWNER_HOURS,
+  rootStoreBuildQuoteCents,
+} from '../../engine/storage-logistics.ts';
 import { planSuccession } from '../../engine/succession.ts';
 import { wasteCollectionDue } from '../../engine/waste-system.ts';
 import {
@@ -383,7 +388,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'build_root_storage',
       phase: 'M/A/E',
       description:
-        'Build a ventilated root-storage structure (cwt or short-ton capacity) for potato and sugar-beet lots. Charges a provisional build cost and consumes no extra rules.',
+        'Build a ventilated root-storage structure (cwt or short-ton capacity) for potato and sugar-beet lots. Price and owner hours come from the calibrated storage profile; caller cost arguments are ignored.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const unit = stringArgAny(input, 'capacityUnit', 'unit');
@@ -398,17 +403,40 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         if (!Number.isFinite(capacity) || capacity <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { capacity } };
         }
-        const costCents = Math.round(numberArg(input, 'costCents', 1_000_000));
-        if (costCents < 0 || state.finance.cashCents < costCents) {
+        let costCents: number;
+        try {
+          costCents = rootStoreBuildQuoteCents(capacity, unit);
+        } catch {
+          return { state, code: 'VALIDATION_ERROR', data: { capacity } };
+        }
+        if (costCents <= 0 || state.finance.cashCents < costCents) {
           return {
             state,
             code: 'INSUFFICIENT_CASH',
             data: { costCents, cashCents: state.finance.cashCents },
           };
         }
+        const wellbeing = state.extendedSystems?.wellbeing;
+        const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+        if (
+          wellbeing !== undefined &&
+          workedHoursToday + ROOT_STORE_BUILD_OWNER_HOURS > 16
+        ) {
+          return {
+            state,
+            code: 'NO_OPERATOR',
+            data: {
+              workedHoursToday,
+              requestedHours: ROOT_STORE_BUILD_OWNER_HOURS,
+              limitHours: 16,
+            },
+          };
+        }
+        const explicitId = stringArgAny(input, 'structureId', 'id');
         const id =
-          stringArgAny(input, 'structureId', 'id') ||
-          `ROOT-STORAGE-${state.structures.length + 1}`;
+          explicitId.length > 0
+            ? explicitId
+            : nextRootStructureId(state.structures);
         if (state.structures.some((candidate) => candidate.id === id)) {
           return { state, code: 'DUPLICATE_ID', data: { id } };
         }
@@ -420,33 +448,36 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           condition: 100,
           resaleValueCents: costCents,
         };
-        const ledger =
-          costCents > 0
-            ? postLedgerEntry(state.ledger, state.clock, `Root storage ${id}`, [
-                {
-                  accountId: 'structures',
-                  direction: 'debit',
-                  amountCents: costCents,
+        const staffedState =
+          wellbeing === undefined
+            ? state
+            : {
+                ...state,
+                extendedSystems: {
+                  ...state.extendedSystems,
+                  wellbeing: {
+                    ...wellbeing,
+                    workedHoursToday:
+                      workedHoursToday + ROOT_STORE_BUILD_OWNER_HOURS,
+                  },
                 },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: costCents,
-                },
-              ])
-            : state.ledger;
+              };
+        const funded = fundRootStore(staffedState, structure, costCents);
         return {
           state: {
-            ...state,
+            ...funded,
             structures: [...state.structures, structure],
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
           },
           code: 'OK',
-          data: structure,
+          data: {
+            ...structure,
+            costCents,
+            ownerHours: ROOT_STORE_BUILD_OWNER_HOURS,
+            basis: 'calibrated bin capital band; caller cost ignored',
+            ...(input['costCents'] === undefined
+              ? {}
+              : { ignoredArgs: ['costCents'] }),
+          },
         };
       },
     },

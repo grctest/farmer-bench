@@ -1,12 +1,16 @@
 import type { SimClock } from './clock.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
-import { burstPipeOutcome, totalBurstRepairCostCents } from './water-rights.ts';
+import {
+  type BurstRepairRecord,
+  burstPipeOutcome,
+  totalBurstRepairCostCents,
+} from './water-rights.ts';
 
 export function settleAgronomyCharges(input: {
   readonly ledger: FarmState['ledger'];
   readonly completedClock: SimClock;
-  readonly burstRepairs: readonly { readonly fieldId: string }[];
+  readonly burstRepairs: readonly BurstRepairRecord[];
   readonly weedCharges: readonly {
     readonly orderId: string;
     readonly cents: number;
@@ -21,14 +25,19 @@ export function settleAgronomyCharges(input: {
     burstRepairs,
     weedCharges,
   } = input;
-  const burstOutcomes = burstRepairs.map(() =>
-    burstPipeOutcome({
-      winterised: false,
-      overdue: true,
-      coldSnap: true,
-      day: completedClock.day,
-      yearIndex: completedClock.yearIndex,
-    }),
+  const burstOutcomes = burstRepairs.map((repair) =>
+    repair.repairCostCents === undefined
+      ? burstPipeOutcome({
+          winterised: false,
+          overdue: true,
+          coldSnap: true,
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+        })
+      : {
+          failed: true,
+          repairCostCents: repair.repairCostCents,
+        },
   );
   const burstCostCents = totalBurstRepairCostCents(burstOutcomes);
   const ledgerAfterBurst =

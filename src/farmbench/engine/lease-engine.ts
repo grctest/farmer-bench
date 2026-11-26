@@ -1,10 +1,12 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import { landlordStandingDelta, leaseInstallments } from './lease-shared.ts';
-import { accountBalanceCents } from './ledger.ts';
+import { leaseNoticeRequiredDay, missedNoticeRecurrenceDay } from './leases.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { settledLotPriceCents } from './market-sale-paths.ts';
 import {
   createMarketState,
@@ -17,7 +19,7 @@ import {
   cropShareFiftyFiftyCents,
   flexLeaseRentWithTriggerCents,
 } from './parcel-transfers.ts';
-import { adjustReputation } from './reputation.ts';
+import { adjustReputation, landlordReputationKey } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Last calendar day to give termination notice for a one-year lease. */
@@ -33,6 +35,13 @@ export const LEASE_INSTALLMENT_DAYS: readonly [number, number] = [1, 215];
  */
 export type LeaseStructure = 'fixed' | 'flex' | 'crop_share' | 'grazing';
 
+/** Conservation duty that a leased field must honour. */
+export interface LeaseConservationRestriction {
+  readonly code: string;
+  readonly noticeDay: number;
+  readonly clawbackCents: number;
+}
+
 /** Structured lease agreement exchanged between lease engine callers. */
 export interface LeaseAgreement {
   readonly leaseId: string;
@@ -46,6 +55,12 @@ export interface LeaseAgreement {
   readonly structure?: LeaseStructure;
   /** Catalog parcel this agreement covers, when it came from an auction. */
   readonly parcelId?: string;
+  /** Named catalog lessor whose standing prices this lease. */
+  readonly landlordId?: string;
+  /** Negotiation session that produced the agreed rent, when there was one. */
+  readonly sessionId?: string;
+  /** Conservation duty that blocks planting and posts a breach clawback. */
+  readonly conservationRestriction?: LeaseConservationRestriction;
   /** How the agreement was created; legacy catalog leases omit it. */
   readonly source?: 'catalog' | 'negotiated' | 'auction';
   /** Commodity-cycle index used to price an auction or renegotiation. */
@@ -148,6 +163,9 @@ export function createLeaseAgreement(input: {
   annualRentCents?: number;
   structure?: LeaseStructure;
   parcelId?: string;
+  landlordId?: string;
+  sessionId?: string;
+  conservationRestriction?: LeaseConservationRestriction;
   source?: LeaseAgreement['source'];
   commodityCycleIndex?: number;
   basis?: LeaseAgreement['basis'];
@@ -173,6 +191,11 @@ export function createLeaseAgreement(input: {
     terminated: false,
     ...(input.structure === undefined ? {} : { structure: input.structure }),
     ...(input.parcelId === undefined ? {} : { parcelId: input.parcelId }),
+    ...(input.landlordId === undefined ? {} : { landlordId: input.landlordId }),
+    ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+    ...(input.conservationRestriction === undefined
+      ? {}
+      : { conservationRestriction: input.conservationRestriction }),
     ...(input.source === undefined ? {} : { source: input.source }),
     ...(input.commodityCycleIndex === undefined
       ? {}
@@ -930,7 +953,7 @@ export function renegotiateLeaseRent(input: {
       fairAnnualRentCents,
       minimumAnnualRentCents,
       requestedAnnualRentCents,
-      newAnnualRentCents: Math.round(requestedAnnualRentCents),
+      newAnnualRentCents: maximumAnnualRentCents,
       changePct,
     };
   }
@@ -1158,7 +1181,8 @@ export function renewLeasesOnNoticeDay(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
-  if (clock.day !== 185) return state;
+  const noticeDeadline = leaseNoticeRequiredDay();
+  if (clock.day !== noticeDeadline) return state;
   const agreements = state.leases?.agreements ?? [];
   if (agreements.length === 0) return state;
   const applications = state.programsState?.applications ?? [];
@@ -1181,21 +1205,16 @@ export function renewLeasesOnNoticeDay(
     ) {
       continue;
     }
+    const standingKey = landlordReputationKey(next, agreement.leaseId);
     const landlordScore =
-      next.reputation?.counterparties?.[`lease:${agreement.leaseId}`]?.score ??
-      50;
+      next.reputation?.counterparties?.[standingKey]?.score ?? 50;
     const terms = leaseRenewalTerms(agreement, landlordScore, timely);
     const delta = landlordStandingDelta(
       next.finance.cashCents >= 0,
       !agreement.terminated,
     );
     if (delta !== 0) {
-      next = adjustReputation(
-        next,
-        `lease:${agreement.leaseId}`,
-        delta,
-        'lease standing',
-      );
+      next = adjustReputation(next, standingKey, delta, 'lease standing');
     }
     if (terms.renews) {
       const renewed = withLeaseAnnualRent(
@@ -1208,8 +1227,8 @@ export function renewLeasesOnNoticeDay(
         candidate.leaseId === agreement.leaseId
           ? {
               ...renewed,
-              noticeDay: LEASE_NOTICE_DAY,
-              renewalDay: LEASE_NOTICE_DAY,
+              noticeDay: noticeDeadline,
+              renewalDay: missedNoticeRecurrenceDay(LEASE_TERM_END_DAY),
               noticeYearIndex: clock.yearIndex + 1,
               renewalYearIndex: clock.yearIndex + 1,
             }
@@ -1253,6 +1272,77 @@ export function renewLeasesOnNoticeDay(
         land: { ...next.land, parcels },
       }
     : next;
+}
+
+/**
+ * Posts a conservation-breach clawback against a lease's persisted restriction.
+ * Purpose: gives lease conservation duties the same balanced-ledger consequence
+ * as land-enterprise duties, with a single notice code agents can recover from.
+ * Owner: lease-engine.ts. Sync: bounded by the lease's `clawbackCents` and
+ * available cash; the notice id is deduplicated through `uniqueNoticeId`.
+ */
+export function applyLeaseClawback(
+  state: FarmState,
+  leaseId: string,
+  clock: SimClock,
+): FarmState {
+  const agreement = state.leases?.agreements.find(
+    (candidate) => candidate.leaseId === leaseId,
+  );
+  const restriction = agreement?.conservationRestriction;
+  if (
+    agreement === undefined ||
+    restriction === undefined ||
+    agreement.terminated ||
+    !Number.isSafeInteger(restriction.clawbackCents) ||
+    restriction.clawbackCents < 0
+  ) {
+    return state;
+  }
+  const clawbackCents = Math.min(
+    Math.max(0, state.finance.cashCents),
+    restriction.clawbackCents,
+  );
+  if (clawbackCents === 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Lease conservation breach: ${restriction.code}`,
+    [
+      {
+        accountId: 'fines',
+        direction: 'debit',
+        amountCents: clawbackCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: clawbackCents,
+      },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-LEASE-BREACH-${leaseId}-${clock.yearIndex}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'LEASE_CLARITY_BREACH',
+        message: `Lease ${leaseId} breached ${restriction.code}; ${clawbackCents}c clawed back`,
+      },
+    ],
+  };
 }
 
 /** Expires pending rent renegotiations after the published decision window. */

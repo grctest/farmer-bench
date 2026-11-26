@@ -39,13 +39,17 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     minSoilTempC: 10,
   },
   soybean: {
-    optimalDay: 131,
+    // Catalog optimum May 20-Jun 5; midpoint DOY 148 keeps the legacy slope
+    // aligned with the calibrated window used by settlement.
+    optimalDay: 148,
     lossPerDayEarly: 0.003,
     lossPerDayLate: 0.007,
     minSoilTempC: 10,
   },
   winter_wheat: {
-    optimalDay: 274,
+    // Catalog optimal window Sep 1-20 (Jan days 244-263); use its midpoint so
+    // the published window and the applied timing slope agree.
+    optimalDay: 253,
     lossPerDayEarly: 0.002,
     lossPerDayLate: 0.005,
     minSoilTempC: 4,
@@ -69,7 +73,9 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     minSoilTempC: 8,
   },
   canola: {
-    optimalDay: 115,
+    // Catalog optimum Apr 1-15 (Jan DOY 91-105); midpoint DOY 67 (Apr 8)
+    // replaces the legacy Apr-25 optimum so slope and catalog agree.
+    optimalDay: 67,
     lossPerDayEarly: 0.003,
     lossPerDayLate: 0.006,
     minSoilTempC: 5,
@@ -81,20 +87,23 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     minSoilTempC: 4,
   },
   potato: {
-    // Provisional: mid-Apr optimal window midpoint; 45 F (7 C) seedbed gate
-    // per Idaho Extension potato planting guidance.
+    // Provisional: mid-Apr optimal window midpoint. The seedbed gate keeps one
+    // authority at 7.2 C — the published catalog GDD base in
+    // catalog/data/crops/potato.json — so a 7.1 C seedbed is rejected and the
+    // guide's single published gate cannot drift from the settlement curve.
     optimalDay: 105,
     lossPerDayEarly: 0.003,
     lossPerDayLate: 0.008,
-    minSoilTempC: 7,
+    minSoilTempC: 7.2,
   },
   sugar_beet: {
     // Provisional: early-Apr optimal window midpoint; cool-season gate —
-    // germinates near 40 F, early planting risks frost/bolting, late loses sugar.
+    // germinates near 40 F (4 C), early planting risks frost/bolting, late loses
+    // sugar. The 4 C gate matches the calibrated tier and the catalog GDD base.
     optimalDay: 100,
     lossPerDayEarly: 0.002,
     lossPerDayLate: 0.008,
-    minSoilTempC: 5,
+    minSoilTempC: 4,
   },
   dry_bean: {
     // Provisional: late-May optimal window midpoint; warm-season legume gate
@@ -190,7 +199,13 @@ export function soilTemperatureGate(
   return soilTempC >= slope.minSoilTempC;
 }
 
-/** Stand loss from soil crusting after a hard rain before emergence. */
+/**
+ * Deprecated stand-survival view of crusting after a hard rain before emergence.
+ * Purpose: keeps published callers and @lat links on one crusting curve.
+ * Owner: timing curves; delegates to the calibrated emergence-loss curve.
+ * Sync: new work must call `crustingEmergenceLossFraction` directly; the live
+ * curve and its bands are not changed here.
+ */
 export function crustingStandFactor(
   rainMmSincePlanting: number,
   daysToEmergence: number,
@@ -201,8 +216,8 @@ export function crustingStandFactor(
   if (!Number.isFinite(daysToEmergence) || daysToEmergence < 0) {
     throw new RangeError('days to emergence must be finite and non-negative');
   }
-  if (rainMmSincePlanting < 25 || daysToEmergence > 14) return 1;
-  return Math.max(0.7, 1 - (rainMmSincePlanting - 25) / 500);
+  if (daysToEmergence > 14) return 1;
+  return 1 - crustingEmergenceLossFraction(rainMmSincePlanting, 'loam');
 }
 
 /** Frost-kill factor for emerged tissue below the crop hardiness threshold. */
@@ -247,7 +262,14 @@ export function floweringHeatFactor(maxTempC: number, hotDays: number): number {
 }
 
 /** Crop groups with calibrated planting/heat rules (Plan 29 §A.1/A.3). */
-export type CalibratedPlantingCropId = 'corn' | 'soybean' | 'spring_grain';
+export type CalibratedPlantingCropId =
+  | 'corn'
+  | 'soybean'
+  | 'spring_grain'
+  | 'sorghum'
+  | 'winter_wheat'
+  | 'potato'
+  | 'sugar_beet';
 
 /** One contiguous late-planting penalty tier; endDay null means open-ended. */
 export interface PlantingPenaltyTier {
@@ -267,8 +289,13 @@ export interface CalibratedPlantingWindow {
 /**
  * Canonical planting calendar (Plan 29 §A.1/A.3, Jan-based DOY). Corn optimum
  * Apr 20-May 5 with -0.5%/day May 11-20 and -1.5%/day after May 20; soybean
- * optimum Apr 25-May 15 with -0.4%/day May 21-Jun 5 and -1.2%/day after Jun 5;
- * spring small grains optimum Apr 1-Apr 25 with -1.0%/day after May 1.
+ * optimum May 20-Jun 5 (catalog DOY 140-156) with -0.4%/day Jun 6-16 and
+ * -1.2%/day after Jun 16, so a guide-following Jun plant is not penalized;
+ * spring small grains optimum Apr 1-Apr 25 with -1.0%/day after May 1, and
+ * sorghum optimum May 25-Jun 20 with the published -0.6%/day late slope.
+ * Winter wheat uses the catalog Sep 1-20 optimum (Jan days 244-263) with a
+ * provisional late vernalization/winter-survival haircut; the catalog's
+ * day-290 final-planting void is applied separately by planting settlement.
  * Source: Story County / Central Iowa calibrated build, editions 2024/2025 &
  * 2025/2026; applicable range central Iowa; tolerance band per tier ±0.1%/day.
  */
@@ -285,12 +312,12 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
     ],
   },
   soybean: {
-    optimalStartDay: 115,
-    optimalEndDay: 135,
+    optimalStartDay: 140,
+    optimalEndDay: 156,
     minSoilTempC: 10,
     lateTiers: [
-      { startDay: 141, endDay: 156, lossPerDay: 0.004 },
-      { startDay: 157, endDay: null, lossPerDay: 0.012 },
+      { startDay: 157, endDay: 166, lossPerDay: 0.004 },
+      { startDay: 167, endDay: null, lossPerDay: 0.012 },
     ],
   },
   spring_grain: {
@@ -298,6 +325,46 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
     optimalEndDay: 115,
     minSoilTempC: 3,
     lateTiers: [{ startDay: 122, endDay: null, lossPerDay: 0.01 }],
+  },
+  sorghum: {
+    optimalStartDay: 145,
+    optimalEndDay: 171,
+    minSoilTempC: 12,
+    lateTiers: [{ startDay: 172, endDay: null, lossPerDay: 0.006 }],
+  },
+  winter_wheat: {
+    optimalStartDay: 244,
+    optimalEndDay: 263,
+    minSoilTempC: 4,
+    lateTiers: [
+      { startDay: 264, endDay: 275, lossPerDay: 0.005 },
+      { startDay: 276, endDay: null, lossPerDay: 0.01 },
+    ],
+  },
+  // Catalog optimal window Apr 5-25 (DOY 95-115) from
+  // catalog/data/crops/potato.json; the 7.2 C gate is the same catalog GDD
+  // base used by PLANTING_SLOPES.potato, and the 0.008/day late slope carries
+  // the legacy curve. The separate day-140 void factor is still applied by
+  // planting settlement. Provisional (estimate/low) per catalog provenance.
+  potato: {
+    optimalStartDay: 95,
+    optimalEndDay: 115,
+    minSoilTempC: 7.2,
+    lateTiers: [
+      { startDay: 116, endDay: 140, lossPerDay: 0.008 },
+      { startDay: 141, endDay: null, lossPerDay: 0.008 },
+    ],
+  },
+  // Catalog optimal window Apr 1-20 (DOY 91-110) from
+  // catalog/data/crops/sugar_beet.json; the 4 C gate is the advertised cool
+  // seedbed threshold and the 0.008/day late slope carries the legacy curve.
+  // The separate day-130 final-planting void is still applied by settlement.
+  // Provisional (estimate/low) per catalog provenance.
+  sugar_beet: {
+    optimalStartDay: 91,
+    optimalEndDay: 110,
+    minSoilTempC: 4,
+    lateTiers: [{ startDay: 111, endDay: null, lossPerDay: 0.008 }],
   },
 };
 
@@ -308,6 +375,10 @@ export function calibratedPlantingCropForCrop(
   if (cropId === 'corn' || cropId === 'corn_early') return 'corn';
   if (cropId === 'soybean') return 'soybean';
   if (cropId === 'oats' || cropId === 'barley') return 'spring_grain';
+  if (cropId === 'sorghum') return 'sorghum';
+  if (cropId === 'winter_wheat') return 'winter_wheat';
+  if (cropId === 'potato') return 'potato';
+  if (cropId === 'sugar_beet') return 'sugar_beet';
   return null;
 }
 
@@ -392,7 +463,14 @@ export function crustingEmergenceLossFraction(
 /**
  * Population-based replant triggers (Plan 29 §A.3): corn below 18,000 vs a
  * 32,000 target before May 25 (DOY 145); soybean below 65,000 vs a 135,000
- * target before Jun 10 (DOY 161).
+ * target before Jun 10 (DOY 161); oats below 1,054,000 vs a 1,240,000 target
+ * before May 10 (DOY 130), derived from the 2.5 bu/ac small-grain seeding rate;
+ * barley below 1,040,000 vs a 1,224,000 target before its day-125 final-planting
+ * deadline, from 90 lb/ac x 13,600 seeds/lb and the 0.85 stand fraction; canola
+ * below 270,000 vs a 393,250 target before Apr 25 from its 5.5 lb/ac tiny seed
+ * and 0.65 final stand. Purpose: published thin-stand deadlines shared by
+ * crop zones, agronomy and the replant-status tool. Owner: timing curves.
+ * Sync: target counts must match the catalog seed population conversion.
  */
 export const REPLANT_TRIGGERS = {
   corn: {
@@ -404,6 +482,53 @@ export const REPLANT_TRIGGERS = {
     thresholdPlantsPerAcre: 65_000,
     targetPlantsPerAcre: 135_000,
     deadlineDay: 161,
+  },
+  // 2.5 bu/ac x 32 lb/bu x 15,500 seeds/lb = 1,240,000 planted seeds/ac;
+  // the 0.85 typical final-stand fraction sets the thin-stand threshold.
+  oats: {
+    thresholdPlantsPerAcre: 1_054_000,
+    targetPlantsPerAcre: 1_240_000,
+    deadlineDay: 130,
+  },
+  // 90 lb/ac x 13,600 seeds/lb = 1,224,000 planted seeds/ac; the 0.85
+  // typical final-stand fraction sets the thin-stand threshold.
+  barley: {
+    thresholdPlantsPerAcre: 1_040_000,
+    targetPlantsPerAcre: 1_224_000,
+    deadlineDay: 125,
+  },
+  // Provisional: 1.5 lb/ac x 3,500 seeds/lb = 5,250 planted seeds/ac; the
+  // catalog's 0.85 typical final stand gives 4,462.5 emerged plants/ac, and
+  // ~60% of that is the thin-stand trigger before the mid-June deadline.
+  pumpkin: {
+    thresholdPlantsPerAcre: 2_678,
+    targetPlantsPerAcre: 4_463,
+    deadlineDay: 155,
+  },
+  // 5.5 lb/ac x 110,000 seeds/lb x the catalog 0.65 final stand gives
+  // 393,250 emerged plants/ac; ~69% of that triggers replant so a severe
+  // crusting loss alone can cross the line inside the spring window.
+  canola: {
+    thresholdPlantsPerAcre: 270_000,
+    targetPlantsPerAcre: 393_250,
+    deadlineDay: 115,
+  },
+  // 2,200 lb/ac x 8 seed pieces/lb = 17,600 planted pieces/ac (catalog seed
+  // rate x seed-populations row); ~60% of that is the thin-stand trigger before
+  // the day-140 final-planting deadline, leaving a replant work window.
+  potato: {
+    thresholdPlantsPerAcre: 10_560,
+    targetPlantsPerAcre: 17_600,
+    deadlineDay: 125,
+  },
+  // 55,000 seeds/ac from the catalog rate x the 0.65 typical final stand
+  // gives 35,750 emerged plants/ac; ~65% of that is the thin-stand trigger.
+  // The day-125 deadline stays inside the catalog's day-130 final planting
+  // deadline so a crust-killed stand can still be rebound and replanted.
+  sugar_beet: {
+    thresholdPlantsPerAcre: 23_000,
+    targetPlantsPerAcre: 35_750,
+    deadlineDay: 125,
   },
 } as const;
 
@@ -445,8 +570,9 @@ export function replantTriggered(
  * Stage-specific flowering heat rules (Plan 29 §A.3). Corn above 35 C at
  * VT-R1 loses 5-10%/day (midpoint used); soybean above 35 C for more than 3
  * consecutive days at R1-R2 loses 3%/day; small grains above 32 C at anthesis
- * lose 4%/day. Source editions 2024/2025 & 2025/2026; central Iowa; tolerance
- * ±1 percentage point per day.
+ * lose 4%/day. Sorghum tolerates up to 38 C at flowering and loses only
+ * 2-4%/day above it, so a 36 C spell is neutral. Source editions 2024/2025 &
+ * 2025/2026; central Iowa; tolerance ±1 percentage point per day.
  */
 export const FLOWERING_HEAT_RULES = {
   corn: {
@@ -469,6 +595,42 @@ export const FLOWERING_HEAT_RULES = {
     maximumLossPctPerDay: 4,
     minimumHotDays: 1,
     stage: 'anthesis',
+  },
+  sorghum: {
+    thresholdC: 38,
+    minimumLossPctPerDay: 2,
+    maximumLossPctPerDay: 4,
+    minimumHotDays: 1,
+    stage: 'flowering',
+  },
+  // Provisional oilseed band (estimate/low): sunflower pollen is more
+  // heat-sensitive than sorghum but less than a small grain; the threshold sits
+  // inside the published 33–37 C flowering-heat onset band.
+  sunflower: {
+    thresholdC: 36,
+    minimumLossPctPerDay: 2,
+    maximumLossPctPerDay: 4,
+    minimumHotDays: 1,
+    stage: 'flowering',
+  },
+  // Provisional cucurbit bloom band (estimate/low): pumpkin fruit set drops
+  // under sustained temperatures above 32 C; two hot days are needed before
+  // the loss curve is applied.
+  pumpkin: {
+    thresholdC: 32,
+    minimumLossPctPerDay: 3,
+    maximumLossPctPerDay: 3,
+    minimumHotDays: 2,
+    stage: 'flowering',
+  },
+  // Provisional cool-season oilseed band (estimate/low): canola pod set drops
+  // above 30 C at flowering, while the same spell before bloom is neutral.
+  canola: {
+    thresholdC: 30,
+    minimumLossPctPerDay: 3,
+    maximumLossPctPerDay: 5,
+    minimumHotDays: 1,
+    stage: 'flowering',
   },
 } as const;
 
@@ -719,7 +881,6 @@ export interface ReplantEconomics {
  * are provisional extension-service magnitudes pending calibration.
  */
 const NON_RMA_FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
-  corn_early: 155,
   winter_wheat: 290,
   oats: 120,
   barley: 125,
@@ -731,6 +892,9 @@ const NON_RMA_FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
   alfalfa: 250,
   dry_bean: 170,
   pumpkin: 160,
+  // Catalog cover_mix window ends Oct 5 (day 278). Non-RMA: advisory only;
+  // no prevented-planting coverage exists for a null-price ecological crop.
+  cover_mix: 278,
 };
 
 /**
@@ -794,18 +958,45 @@ export function finalPlantingCoverage(
 /** Fitness penalty applied when post-deadline planting voids coverage. */
 export const FINAL_PLANTING_VOID_FACTOR = 0.7;
 
-/** Crops that need a buyer/co-op contract lined up before harvest settles. */
-export const CONTRACT_GATED_CROPS: ReadonlySet<string> = new Set([
+/**
+ * Crops whose signed buyer contract earns the full settlement band; without
+ * one they take the published 0.8x spot/feed fallback, not a hard sale gate.
+ * Purpose: agent-facing guidance must not present the contract as a
+ * prerequisite that blocks harvest or sale. Owner: settlement timing;
+ * Sync: the fallback factor is `CONTRACT_FALLBACK_FACTOR` below.
+ */
+export const CONTRACT_DISCOUNTED_CROPS: ReadonlySet<string> = new Set([
   'potato',
   'sugar_beet',
   'pumpkin',
+  // Winter wheat is contracted through the forward-contract channel; without
+  // a signed open buyer it settles at the published CONTRACT_FALLBACK_FACTOR
+  // spot price instead of silently earning the full contract price.
+  'winter_wheat',
+  // Food-grade oats need an open buyer; uncontracted grain takes the 0.8x
+  // feed/spot fallback instead of the full contracted band.
+  'oats',
+  // Malting barley is contracted through the buyer/co-op channel; an
+  // uncontracted lot keeps the priced 0.8x feed/spot fallback rather than
+  // being hard-gated or silently paid the full malting band.
+  'barley',
+  // High-oil sunflower is sold on the identity-preserved oil programme; an
+  // unsigned lot takes the same 0.8x spot fallback instead of the oil premium.
+  'sunflower',
+  // Food-grade dry beans need a signed buyer/co-op contract for the contracted
+  // band; an unsigned lot takes the published 0.8x spot/feed fallback.
+  'dry_bean',
+  'alfalfa',
 ]);
 
+/** Backward-compatible name; prefer `CONTRACT_DISCOUNTED_CROPS` in new code. */
+export const CONTRACT_GATED_CROPS = CONTRACT_DISCOUNTED_CROPS;
+
 /**
- * contract-settlement decision: contract-gated crops without an
- * open buyer/co-op contract keep the priced 0.8× spot/feed fallback — there
- * is no hard no-sale gate. Malting barley without a protein spec likewise
- * falls back to feed rather than going unsold.
+ * Contract-settlement decision: discounted crops without an open buyer/co-op
+ * contract keep the priced 0.8x spot/feed fallback — there is no hard no-sale
+ * gate. Malting barley without a protein spec likewise falls back to feed
+ * rather than going unsold.
  */
 export type ContractSettlementMode = 'contract' | 'spot_fallback';
 
@@ -814,12 +1005,39 @@ export function contractSettlementMode(
   cropId: string,
   hasContract: boolean,
 ): ContractSettlementMode {
-  if (!CONTRACT_GATED_CROPS.has(cropId)) return 'contract';
+  if (!CONTRACT_DISCOUNTED_CROPS.has(cropId)) return 'contract';
   return hasContract ? 'contract' : 'spot_fallback';
 }
 
-/** Settlement factor for gated crops harvested without a contract. */
+/** Settlement factor for discounted crops harvested without a contract. */
 export const CONTRACT_FALLBACK_FACTOR = 0.8;
+
+/** Soybean premium programmes whose paperwork promises a signed buyer. */
+export const IP_BACKED_SOYBEAN_PROGRAMMES: ReadonlySet<string> = new Set([
+  'ip_soybean',
+  'high_oleic_soybean',
+]);
+
+/**
+ * IP-backed soybean settlement factor (SB-05). Only a programme-labeled
+ * soybean lot with no signed contract at harvest takes the published 0.8
+ * spot/feed fallback; commodity beans and contracted IP lots stay at 1 so
+ * unrelated soybean sales are never haircut.
+ */
+export function ipBackedContractFactor(
+  cropId: string,
+  programmeId: string | undefined,
+  hasContract: boolean,
+): number {
+  if (
+    cropId !== 'soybean' ||
+    programmeId === undefined ||
+    !IP_BACKED_SOYBEAN_PROGRAMMES.has(programmeId)
+  ) {
+    return 1;
+  }
+  return hasContract ? 1 : CONTRACT_FALLBACK_FACTOR;
+}
 
 /** Stubble crops earning the +2.5% mulch-before-cultivate leg. */
 export const MULCH_BONUS_CROPS: ReadonlySet<string> = new Set([

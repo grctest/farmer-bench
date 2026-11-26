@@ -21,7 +21,11 @@ Lot rules (authoritative for this module):
  lot, it does not dry it.
  */
 
+import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
+  type: 'json',
+};
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
+import { ToolInputError } from '../core/errors.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {
   type FieldHistoryRecord,
@@ -148,9 +152,9 @@ export const ZONE_GDD_BASE_C: Readonly<Record<string, number>> = {
   cover_mix: 5,
 };
 
-/** Legume N credits (lb/ac) for rotation planning. */
+/** Legume N credits (lb/ac) for rotation planning. Soybean mirrors the catalog's published 40 lb/ac credit. */
 export const LEGUME_N_CREDIT_LB_AC: Readonly<Record<string, number>> = {
-  soybean: 23,
+  soybean: 40,
   alfalfa: 60,
   cover_mix: 30,
   dry_bean: 15,
@@ -690,7 +694,7 @@ export function canReplantZone(
 export function terminateZoneCover(
   zones: readonly ZoneWithCrop[],
   zoneId: string,
-  nitrogenCreditLbAc = 30,
+  nitrogenCreditLbAc = coverMixCatalog.nitrogen_credit_lb_ac ?? 30,
 ): ZoneWithCrop[] {
   return zones.map((zone) => {
     if (zone.id !== zoneId || zone.cropStand === undefined) return zone;
@@ -824,6 +828,11 @@ export function harvestZone(
     throw new TypeError(`ZONE_NOT_FOUND: zone ${input.zoneId} not found`);
   }
   const stand = zone.cropStand;
+  if (stand?.cropId === 'cover_mix' || input.referencePriceCentsPerUnit <= 0) {
+    throw new ToolInputError(
+      `UNSELLABLE_CROP: zone ${input.zoneId} has no saleable grain crop`,
+    );
+  }
   if (
     stand === undefined ||
     zone.standStatus === 'fallow' ||
@@ -1199,6 +1208,18 @@ export function floweringHeatGroup(
   }
   if (cropId === 'soybean') {
     return { crop: 'soybean', stage: FLOWERING_HEAT_RULES.soybean.stage };
+  }
+  if (cropId === 'sorghum') {
+    return { crop: 'sorghum', stage: FLOWERING_HEAT_RULES.sorghum.stage };
+  }
+  if (cropId === 'sunflower') {
+    return { crop: 'sunflower', stage: FLOWERING_HEAT_RULES.sunflower.stage };
+  }
+  if (cropId === 'pumpkin') {
+    return { crop: 'pumpkin', stage: FLOWERING_HEAT_RULES.pumpkin.stage };
+  }
+  if (cropId === 'canola') {
+    return { crop: 'canola', stage: FLOWERING_HEAT_RULES.canola.stage };
   }
   if (
     cropId === 'winter_wheat' ||

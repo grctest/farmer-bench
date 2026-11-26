@@ -1,5 +1,6 @@
 /** Defines agent tools for creating and managing crop and asset insurance. */
 import { errorMessage } from '../../core/errors.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 
 import {
   RMA_CROP_PROFILES,
@@ -20,6 +21,7 @@ import {
   PREVENTED_PLANTING_EVENT_IDS,
   PREVENTED_PLANTING_KIND,
   preventedPlantingCentsForCrop,
+  preventedPlantingClaimKey,
   RMA_INSURANCE_DEADLINES,
   reportCropLossNotice,
   rmaInsurancePremiumCents,
@@ -36,9 +38,12 @@ import {
   hasInsuredAsset,
   nonCropAssetClass,
   nonCropClaimCountKey,
+  nonCropLapsedYear,
   nonCropPremiumCents,
   nonCropRateForAsset,
   nonCropReEnrolledDay,
+  nonCropReEnrolledYear,
+  nonCropSettledClaimKey,
   policyActive,
   renewalPremiumCents,
   resolveNonCropLoss,
@@ -112,10 +117,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           'premiumRate',
           'subsidyPct',
         ].filter((name) => Object.hasOwn(input, name));
+        const requestedPolicyId =
+          stringArg(input, 'policyId') ||
+          `POL-${(state.insurance?.policies?.length ?? 0) + 1}`;
+        if (
+          (state.insurance?.policies ?? []).some(
+            (candidate) => candidate.policyId === requestedPolicyId,
+          )
+        ) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: { policyId: requestedPolicyId },
+          };
+        }
         const policy = createInsurancePolicy({
-          policyId:
-            stringArg(input, 'policyId') ||
-            `POL-${(state.insurance?.policies?.length ?? 0) + 1}`,
+          policyId: requestedPolicyId,
           coverageLevel: coveragePct / 100,
           unitStructure:
             stringArg(input, 'unitStructure') === 'enterprise'
@@ -169,18 +186,88 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         if (policy === undefined) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
         }
-        const yearIndex = Number.isSafeInteger(input['yearIndex'])
-          ? (input['yearIndex'] as number)
-          : state.clock.yearIndex;
-        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
-        const reportedDay = Math.round(
-          numberArg(input, 'reportedDay', state.clock.day),
+        const yearIndex = state.clock.yearIndex;
+        const currentDay = state.clock.day;
+        const ignoredArgs = [
+          ...(input['documentsComplete'] === undefined
+            ? []
+            : ['documentsComplete']),
+          ...(Number.isSafeInteger(input['yearIndex']) ? ['yearIndex'] : []),
+          ...(input['reportedDay'] !== undefined ? ['reportedDay'] : []),
+        ];
+        const lossDay = Math.round(numberArg(input, 'lossDay', currentDay));
+        const callerReportedDay = Math.round(
+          numberArg(input, 'reportedDay', currentDay),
         );
-        const ignoredArgs =
-          input['documentsComplete'] === undefined ? [] : ['documentsComplete'];
+        if (
+          !Number.isSafeInteger(lossDay) ||
+          !Number.isSafeInteger(callerReportedDay) ||
+          callerReportedDay < 1 ||
+          callerReportedDay > 365
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'loss and report days must be 1..365',
+              ignoredArgs,
+            },
+          };
+        }
+        if (callerReportedDay < currentDay) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason: 'report date cannot precede the current day',
+              ignoredArgs,
+            },
+          };
+        }
+        if (callerReportedDay > currentDay) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason: 'report date cannot be in the future',
+              ignoredArgs,
+            },
+          };
+        }
+        if (lossDay < 1 || lossDay > currentDay) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason: 'loss date cannot be in the future',
+              ignoredArgs,
+            },
+          };
+        }
+        const reportedDay = currentDay;
+        const noticeId = `NOTICE-INS-CLAIM-${policyId}-${yearIndex}-${reportedDay}`;
+        const existing = state.notices.find(
+          (candidate) => candidate.id === noticeId,
+        );
+        if (existing !== undefined) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: {
+              policyId,
+              noticeId,
+              day: existing.day,
+              yearIndex: existing.yearIndex,
+              ignoredArgs,
+            },
+          };
+        }
         const documentsComplete = claimDocumentsFiledForCrop(
           state,
-          state.clock.yearIndex,
+          yearIndex,
           policy.cropId ?? 'corn',
         );
         if (!documentsComplete) {
@@ -226,7 +313,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-INS-CLAIM-${policyId}-${yearIndex}-${reportedDay}`,
+                id: noticeId,
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
@@ -344,8 +431,20 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const itemId = `PP-${encodeURIComponent(policyId)}-${encodeURIComponent(eventId)}-${state.clock.yearIndex}-${state.clock.day}`;
-        if (state.scheduled.some((scheduled) => scheduled.id === itemId)) {
-          return { state, code: 'ALREADY_FILED', data: { itemId } };
+        const claimKey = preventedPlantingClaimKey(
+          policyId,
+          eventId,
+          state.clock.yearIndex,
+        );
+        if (
+          state.scheduled.some((scheduled) => scheduled.id === itemId) ||
+          (state.programsState?.funds?.[claimKey] ?? 0) > 0
+        ) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: { itemId, claimKey },
+          };
         }
         const item = {
           id: itemId,
@@ -358,13 +457,24 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           unit: 'acre',
         };
         return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
+          state: {
+            ...state,
+            scheduled: [...state.scheduled, item],
+            programsState: {
+              applications: state.programsState?.applications ?? [],
+              funds: {
+                ...(state.programsState?.funds ?? {}),
+                [claimKey]: 1,
+              },
+            },
+          },
           code: 'OK',
           data: {
             policyId,
             eventId,
             crop,
             acres,
+            claimKey,
             guaranteeCentsPerAcre,
             factor,
             finalPlantingDay: policy.finalPlantingDay,
@@ -392,9 +502,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
         const claimId = stringArgAny(input, 'claimId', 'noticeId');
-        const yearIndex = Number.isSafeInteger(input['yearIndex'])
-          ? (input['yearIndex'] as number)
-          : state.clock.yearIndex;
+        const yearIndex = state.clock.yearIndex;
         const policy = (state.insurance?.policies ?? []).find(
           (candidate) => candidate.policyId === policyId,
         );
@@ -424,10 +532,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         try {
           decision = insuranceAppealDecision({
             deniedCents: denial.deniedCents,
-            denied: true,
-            lossDay: denial.yearIndex * 365 + denial.lossDay,
+            denied: denial.deniedCents > 0,
+            lossDay: denial.yearIndex * 365 + denial.day,
             appealDay: state.clock.yearIndex * 365 + state.clock.day,
-            evidenceComplete: policy.claimDocumentsComplete === true,
+            evidenceComplete: claimDocumentsFiledForCrop(
+              state,
+              denial.yearIndex,
+              policy.cropId ?? 'corn',
+            ),
             windowDays: 60,
           });
         } catch (error) {
@@ -443,6 +555,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           'lossDay',
           'appealDay',
           'evidenceComplete',
+          'yearIndex',
+          'windowDays',
         ].filter((name) => Object.hasOwn(input, name));
         if (!decision.overturned) {
           return {
@@ -527,9 +641,18 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const lossDay = Math.round(
           numberArg(input, 'lossDay', state.clock.day),
         );
-        const reportedDay = Math.round(
-          numberArg(input, 'reportedDay', state.clock.day),
-        );
+        const reportedDay = state.clock.day;
+        if (
+          !Number.isSafeInteger(lossDay) ||
+          lossDay < 1 ||
+          lossDay > reportedDay
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'loss date cannot be in the future' },
+          };
+        }
         const hint =
           Object.hasOwn(input, 'lossCents') &&
           typeof input['lossCents'] === 'number'
@@ -555,6 +678,11 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           policy.renewalDay,
           state.clock.day,
           nonCropReEnrolledDay(applications, policyId),
+          {
+            yearIndex: state.clock.yearIndex,
+            lapsedYearIndex: nonCropLapsedYear(applications, policyId),
+            reEnrolledYearIndex: nonCropReEnrolledYear(applications, policyId),
+          },
         );
         const noticeMet = claimNoticeMet(lossDay, reportedDay);
         const requiredCents =
@@ -600,6 +728,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             ),
             ignoredArgs: [
               ...(resolved.clamped ? ['lossCents'] : []),
+              ...(input['reportedDay'] !== undefined ? ['reportedDay'] : []),
               'sumInsuredCents',
               'rate',
               'carriedCents',
@@ -718,13 +847,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             programsState: {
               applications: [
                 ...applications,
-                `noncrop_reenroll:${encodeURIComponent(policyId)}:${state.clock.day}`,
+                `noncrop_reenroll:${encodeURIComponent(policyId)}:${state.clock.yearIndex}:${state.clock.day}`,
               ],
               funds: state.programsState?.funds ?? {},
             },
           },
           code: 'OK',
-          data: { policyId, reEnrolledDay: state.clock.day },
+          data: {
+            policyId,
+            reEnrolledDay: state.clock.day,
+            reEnrolledYearIndex: state.clock.yearIndex,
+          },
         };
       },
     },
@@ -750,10 +883,63 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { policyId },
           };
         }
-        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
-        const reportedDay = Math.round(
-          numberArg(input, 'reportedDay', state.clock.day),
+        const currentDay = state.clock.day;
+        const lossDay = Math.round(numberArg(input, 'lossDay', currentDay));
+        const callerReportedDay = Math.round(
+          numberArg(input, 'reportedDay', currentDay),
         );
+        const ignoredArgs = [
+          ...(input['reportedDay'] !== undefined ? ['reportedDay'] : []),
+        ];
+        if (
+          !Number.isSafeInteger(lossDay) ||
+          !Number.isSafeInteger(callerReportedDay) ||
+          callerReportedDay < 1 ||
+          callerReportedDay > 365
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'loss and report days must be 1..365',
+              ignoredArgs,
+            },
+          };
+        }
+        if (callerReportedDay < currentDay) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason: 'report date cannot precede the current day',
+              ignoredArgs,
+            },
+          };
+        }
+        if (callerReportedDay > currentDay) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason: 'report date cannot be in the future',
+              ignoredArgs,
+            },
+          };
+        }
+        if (lossDay < 1 || lossDay > currentDay) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason: 'loss date cannot be in the future',
+              ignoredArgs,
+            },
+          };
+        }
+        const reportedDay = currentDay;
         const hint =
           Object.hasOwn(input, 'lossCents') &&
           typeof input['lossCents'] === 'number'
@@ -771,6 +957,25 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               policyId,
               lossCents: hint ?? 0,
               sumInsuredCents: policy.sumInsuredCents,
+              ignoredArgs,
+            },
+          };
+        }
+        const settledKey = nonCropSettledClaimKey(
+          policyId,
+          resolved.evidence.reference,
+          state.clock.yearIndex,
+        );
+        if ((state.programsState?.funds?.[settledKey] ?? 0) > 0) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: {
+              policyId,
+              settledKey,
+              lossSource: resolved.evidence.source,
+              lossReference: resolved.evidence.reference,
+              ignoredArgs,
             },
           };
         }
@@ -789,6 +994,11 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           policy.renewalDay,
           state.clock.day,
           nonCropReEnrolledDay(applications, policyId),
+          {
+            yearIndex: state.clock.yearIndex,
+            lapsedYearIndex: nonCropLapsedYear(applications, policyId),
+            reEnrolledYearIndex: nonCropReEnrolledYear(applications, policyId),
+          },
         );
         const payout = claimPayoutCents(lossCents, {
           noticeMet,
@@ -832,6 +1042,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         const claimKey = nonCropClaimCountKey(policyId);
+        const noticeId = uniqueNoticeId(
+          `NOTICE-NONCROP-CLAIM-${policyId}-${state.clock.yearIndex}-${reportedDay}`,
+          state.notices,
+        );
         return {
           state: {
             ...state,
@@ -845,12 +1059,13 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [claimKey]: (state.programsState?.funds?.[claimKey] ?? 0) + 1,
+                [settledKey]: 1,
               },
             },
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-NONCROP-CLAIM-${policyId}-${state.clock.yearIndex}-${state.clock.day}`,
+                id: noticeId,
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
@@ -869,7 +1084,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             lossSource: resolved.evidence.source,
             lossReference: resolved.evidence.reference,
             documentedLossCents: resolved.evidence.lossCents,
-            ignoredArgs: resolved.clamped ? ['lossCents'] : [],
+            ignoredArgs: [
+              ...ignoredArgs,
+              ...(resolved.clamped ? ['lossCents'] : []),
+            ],
           },
         };
       },

@@ -25,6 +25,36 @@ export const COOP_PATRONAGE_CENTS_PER_BU = 5;
 /** Buyer id whose standing reflects co-op delivery reliability. */
 export const COOP_DELIVERY_BUYER_ID = 'coop_contract';
 
+/** Neighbour id used as the single co-op standing authority. Provisional. */
+export const COOP_NEIGHBOUR_ID = 'neighbour-coop';
+
+/** Published share of standing equity called by an engine-issued co-op notice. Provisional. */
+export const COOP_CAPITAL_CALL_PCT = 0.1;
+
+/** Crop-year day on which the co-op issues its annual capital call. Provisional. */
+export const COOP_CAPITAL_CALL_ISSUE_DAY = 30;
+
+/** Published notice period, in days, before an engine-issued call is due. Provisional. */
+export const COOP_CAPITAL_CALL_NOTICE_DAYS = 14;
+
+/** Deferrals allowed before an unpaid call becomes a published default. */
+export const COOP_CALL_DEFERRAL_CAP = 3;
+
+/** Standing points lost on a co-op call default. Provisional. */
+export const COOP_CALL_DEFAULT_STANDING_PENALTY = 10;
+
+/** Share of standing equity forfeited on a co-op call default. Provisional. */
+export const COOP_CALL_DEFAULT_EQUITY_PCT = 0.05;
+
+/** Standing points lost when a member leaves the co-op. Provisional. */
+export const COOP_DEPARTURE_STANDING_PENALTY = 5;
+
+/** Days before a departing member may rejoin the co-op. Provisional. */
+export const COOP_REJOIN_COOLDOWN_DAYS = 30;
+
+/** Standing points lost when the co-op fails. Provisional. */
+export const COOP_FAILURE_STANDING_PENALTY = 15;
+
 /** A patronage distribution split into its cash and equity parts. */
 export interface PatronageSplit {
   readonly cashCents: number;
@@ -153,6 +183,23 @@ export function coopDeparture(equityCents: number): CoopDeparture {
     forfeitedEquityCents: Math.round(equityCents),
     retainedEquityCents: 0,
   };
+}
+
+/**
+ * Whole crop-year days since a recorded departure, or null for a member who
+ * has never left. Purpose: gates re-entry on elapsed state time, never on a
+ * caller-supplied date. Owner: co-op membership seam. Sync: uses the same
+ * 365-day year as the clock; a future-dated departure is treated as day zero.
+ */
+export function coopDaysSinceDeparture(state: FarmState): number | null {
+  const coop = state.extendedSystems?.coop;
+  if (coop?.leftYearIndex === undefined || coop.leftDay === undefined) {
+    return null;
+  }
+  const elapsed =
+    (state.clock.yearIndex - coop.leftYearIndex) * 365 +
+    (state.clock.day - coop.leftDay);
+  return Math.max(0, Math.floor(elapsed));
 }
 
 /** Exposure after a co-op or elevator failure event. */

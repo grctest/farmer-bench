@@ -1,4 +1,5 @@
 /** Agent tools for payroll settlement and workers-comp coverage flags. */
+import { unionRepLabourBlock } from '../../engine/consultation.ts';
 import { workersCompPremiumCents } from '../../engine/labour-management.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { upsertWorkerSeam } from '../../engine/task-assignments.ts';
@@ -45,6 +46,18 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { amountCents, wagesPayable },
+          };
+        }
+        const adviceBlock = unionRepLabourBlock(state);
+        if (adviceBlock !== null) {
+          return {
+            state,
+            code: adviceBlock.code,
+            data: {
+              enablingTool: adviceBlock.enablingTool,
+              reason: adviceBlock.reason,
+              consultId: adviceBlock.consultId,
+            },
           };
         }
         const seams = state.workerSeams ?? [];

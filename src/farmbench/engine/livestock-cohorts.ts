@@ -26,6 +26,9 @@ import {
 } from './dairy-operations.ts';
 import {
   type ExpectedProgenyDifferences,
+  epdAdjustedBirthWeightKg,
+  epdGrowthMultiplier,
+  epdKg,
   PEDIGREE_DEPTH_CAP,
   resolveCalvingGenetics,
 } from './livestock-genetics.ts';
@@ -34,6 +37,7 @@ import {
   dailyGainCeilingKg,
   REPRODUCTION_CURVES,
   SPECIES_GROWTH_CURVES,
+  WEAN_MIN_AGE_DAYS,
   weightAtAgeKg,
 } from './livestock-growth.ts';
 import {
@@ -593,10 +597,19 @@ export function advanceAnimalsSeir(
  */
 export function advanceAnimalsGrowth(
   animals: readonly AnimalState[],
-  opts: { readonly feedShare?: number; readonly speciesId?: string } = {},
+  opts: {
+    readonly feedShare?: number;
+    readonly speciesId?: string;
+    readonly epds?: ExpectedProgenyDifferences;
+  } = {},
 ): readonly AnimalState[] {
   const feedShare = opts.feedShare ?? 1;
   const speciesId = opts.speciesId ?? 'layer';
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  const epdMultiplier =
+    curve === undefined || opts.epds === undefined
+      ? 1
+      : epdGrowthMultiplier(curve, opts.epds);
   return animals.map((animal) => {
     if (animal.status === 'dead') return animal;
     const ageDays = (animal.ageDays ?? 30) + 0.25;
@@ -604,7 +617,7 @@ export function advanceAnimalsGrowth(
     const ceiling = dailyGainCeilingKg(speciesId, weightKg);
     const curveWeight = weightAtAgeKg(speciesId, ageDays);
     const headroom = Math.max(0, curveWeight - weightKg);
-    const gain = Math.min(ceiling * 0.25 * feedShare, headroom);
+    const gain = Math.min(ceiling * 0.25 * feedShare * epdMultiplier, headroom);
     return {
       ...animal,
       ageDays: Math.round(ageDays * 100) / 100,
@@ -1073,6 +1086,30 @@ export function advanceDairyCows(
   });
 }
 
+/**
+ * Sire birth-weight EPD in kilograms from the genetics ledger.
+ * Purpose: newborn weight must follow the recorded sire's published EPD,
+ * never a caller label. Owner: livestock cohorts/genetics boundary.
+ * Sync: `birth_weight` is metric, `birth_weight_lb` is imperial catalog data.
+ */
+function sireBirthEpdKgFromRecords(
+  records: readonly GeneticsRecordState[] | undefined,
+  sireId: string | undefined,
+): number {
+  if (sireId === undefined) return 0;
+  const sire = records?.find(
+    (record) => record.id === sireId && record.role === 'sire',
+  );
+  const epds = sire?.epds as Readonly<Record<string, unknown>> | undefined;
+  if (epds === undefined) return 0;
+  const metric = epds['birth_weight'];
+  if (typeof metric === 'number' && Number.isFinite(metric)) return metric;
+  const imperial = epds['birth_weight_lb'];
+  return typeof imperial === 'number' && Number.isFinite(imperial)
+    ? epdKg(imperial, 'lb')
+    : 0;
+}
+
 /** Per-head calving: assigns newborn records with sire/dam to real dams. */
 export function calveAnimals(
   animals: readonly AnimalState[],
@@ -1093,8 +1130,16 @@ export function calveAnimals(
   readonly newborns: readonly AnimalState[];
   readonly genetics: readonly GeneticsRecordState[];
 } {
-  const birthWeightKg =
+  const curveBirthWeightKg =
     SPECIES_GROWTH_CURVES[opts.speciesId]?.birthWeightKg ?? 35;
+  const sireBirthWeightEpdKg =
+    opts.sireEpds === undefined
+      ? sireBirthEpdKgFromRecords(opts.records, opts.sireId)
+      : (opts.sireEpds.birth_weight ?? 0);
+  const birthWeightKg = epdAdjustedBirthWeightKg(
+    curveBirthWeightKg,
+    sireBirthWeightEpdKg,
+  );
   const litterPerDam = Math.max(
     1,
     Math.round(
@@ -1239,7 +1284,14 @@ export function isDeadAnimal(animal: AnimalState): boolean {
 }
 
 /** Named cull classes used by the state-derived cull quote. */
-export type StateCullClass = 'open_cow' | 'spent_hen' | 'lame_ewe' | 'prime';
+export type StateCullClass =
+  | 'aged_sow'
+  | 'open_cow'
+  | 'spent_hen'
+  | 'lame_ewe'
+  | 'not_ready'
+  | 'prime'
+  | 'ready';
 
 /** State-derived cull class, timing and the reason behind them. */
 export interface CullClassAssessment {
@@ -1251,7 +1303,9 @@ export interface CullClassAssessment {
 /**
  * Derives cull class and lateness from herd state only: open cows from breeding
  * status and days-open, spent hens from layer age/condition, lame ewes from
- * health/condition. No caller assertion can upgrade an animal to prime.
+ * health/condition, aged sows from the published lifespan, health and the
+ * replacement-rate-derived open floor. No caller assertion can upgrade an
+ * animal to prime.
  */
 export function cullClassForHerd(herd: HerdState): CullClassAssessment {
   const health = herd.healthPct ?? 100;
@@ -1268,6 +1322,74 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
       reason: spent
         ? 'spent/aged laying flock derived from age, health and condition'
         : 'young laying flock on prime schedule',
+    };
+  }
+  if (herd.speciesId === 'feedlot') {
+    const marketWeightKg =
+      SPECIES_GROWTH_CURVES['feedlot']?.marketWeightKg ?? 650;
+    const weight = herd.avgWeightKg ?? 0;
+    const share = marketWeightKg > 0 ? weight / marketWeightKg : 0;
+    const daysOnFeed = Math.max(
+      0,
+      (herd.daysSinceBirth ?? WEAN_MIN_AGE_DAYS['feedlot'] ?? 0) -
+        (WEAN_MIN_AGE_DAYS['feedlot'] ?? 0),
+    );
+    const sick = herd.disease !== undefined || health < 60;
+    const ready = share >= 0.7 && share <= 1.4 && !sick;
+    return {
+      cullClass: ready ? 'ready' : 'not_ready',
+      monthsLate: ready
+        ? 0
+        : Math.min(12, Math.max(0, Math.round((0.7 - share) * 12))),
+      reason: ready
+        ? `finished feeder derived from ${Math.round(weight)}/${marketWeightKg} kg after ${daysOnFeed} d on feed at health ${health}%`
+        : sick
+          ? 'feeder held back by disease or low health'
+          : `feeder below market readiness (${Math.round(share * 100)}% of target) after ${daysOnFeed} d on feed`,
+    };
+  }
+  if (herd.speciesId === 'swine') {
+    const curve = SPECIES_GROWTH_CURVES['swine'];
+    const lifespanDays = curve?.lifespanDays ?? 900;
+    const replacementRate = Math.max(
+      0,
+      Math.min(1, curve?.replacementRate ?? 0.4),
+    );
+    // A 40% annual replacement policy tolerates only the un-replaced share
+    // of a 160-day farrowing cycle as days open before the sow is culled.
+    const openFloorDays = Math.round(
+      (REPRODUCTION_CURVES['sow']?.targetCalvingIntervalDays ?? 160) *
+        (1 - replacementRate),
+    );
+    const age = herd.daysSinceBirth ?? 0;
+    const open = herd.breeding?.status === 'open';
+    const effectiveDaysOpen = Math.max(herd.daysOpen ?? 0, open ? age : 0);
+    const aged = age >= lifespanDays;
+    const unproductive =
+      condition <= 2 ||
+      health < 75 ||
+      (open && effectiveDaysOpen > openFloorDays);
+    const cull = aged || unproductive;
+    const monthsLate = cull
+      ? Math.min(
+          12,
+          Math.max(
+            0,
+            Math.floor((age - lifespanDays) / 30),
+            open ? Math.floor((effectiveDaysOpen - openFloorDays) / 30) : 0,
+          ),
+        )
+      : 0;
+    return {
+      cullClass: cull ? 'aged_sow' : 'prime',
+      monthsLate,
+      reason: cull
+        ? aged
+          ? `aged sow at ${age} d (${lifespanDays} d lifespan) derived from persisted age`
+          : open
+            ? `open sow past the ${openFloorDays} d replacement floor`
+            : 'sow cull derived from low condition or health state'
+        : 'breeding sow on prime farrow-to-finish schedule',
     };
   }
   if (herd.speciesId === 'sheep') {

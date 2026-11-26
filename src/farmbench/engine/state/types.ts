@@ -22,6 +22,7 @@ import type { InsurancePolicy } from '../insurance-engine.ts';
 import type { LabourState } from '../labor.ts';
 import type { LeaseAgreement } from '../lease-engine.ts';
 import type { LedgerState } from '../ledger.ts';
+import type { MarketAdviceExtension } from '../market-advice.ts';
 
 import type { MarketState } from '../markets.ts';
 import type { MemoryState } from '../memory.ts';
@@ -45,7 +46,11 @@ import type {
 
 export { AUTOMATION_RULE_KINDS } from './advanced-systems-state.ts';
 
-import type { NeighbourState, ReputationState } from './community-state.ts';
+import type {
+  FoodBankIntakeState,
+  NeighbourState,
+  ReputationState,
+} from './community-state.ts';
 import type {
   CertificationState,
   ComplianceViolation,
@@ -76,6 +81,7 @@ import type {
   NutrientManagementPlanFiling,
 } from './manure-state.ts';
 import type {
+  CommunityEquipmentLoan,
   EventState,
   EvidenceState,
   NoticeState,
@@ -94,12 +100,19 @@ import type { WaterState } from './water-state.ts';
 
 export type {
   CounterpartyReputationState,
+  DonationRecord,
+  FoodBankIntakeState,
   NeighbourKind,
   NeighbourState,
   ReputationState,
 } from './community-state.ts';
+export {
+  FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
+  FOOD_BANK_INTAKE_PHASES,
+} from './community-state.ts';
 export type {
   CertificationApplicationState,
+  CertificationRecord,
   CertificationState,
   ComplianceViolation,
   WasteSpillRecordState,
@@ -174,6 +187,7 @@ export type {
   NutrientManagementPlanFiling,
 } from './manure-state.ts';
 export type {
+  CommunityEquipmentLoan,
   EventState,
   EvidenceState,
   ExploitEvidence,
@@ -223,24 +237,34 @@ export interface ExtendedSystemsState {
     readonly capPhase?: string;
     readonly recordedThisPhaseCents?: number;
   };
-  readonly infoNetwork?: InfoEconomyExtension & {
-    readonly rumours: number;
-    /** Knowledge flags purchased or earned by attending events. */
-    readonly knowledgeFlags?: readonly string[];
-    /** Advice visits purchased this crop year. */
-    readonly adviceVisits?: number;
-    /** Bounded published subscription/source IDs the farm has bought. */
-    readonly subscriptions?: readonly string[];
-    /** Last forecast submitted for calibration scoring. */
-    readonly lastForecastYearIndex?: number;
-    readonly lastForecastDay?: number;
-  };
+  readonly infoNetwork?: InfoEconomyExtension &
+    MarketAdviceExtension & {
+      readonly rumours: number;
+      /** Knowledge flags purchased or earned by attending events. */
+      readonly knowledgeFlags?: readonly string[];
+      /** Advice visits purchased this crop year. */
+      readonly adviceVisits?: number;
+      /** Bounded published subscription/source IDs the farm has bought. */
+      readonly subscriptions?: readonly string[];
+      /** Last forecast submitted for calibration scoring. */
+      readonly lastForecastYearIndex?: number;
+      readonly lastForecastDay?: number;
+    };
   readonly coop?: {
     readonly equityCents: number;
     readonly cashPatronageCents?: number;
     readonly lastPatronageYearIndex?: number;
     readonly membershipShares?: number;
     readonly capitalCallCents?: number;
+    /** Cumulative conforming bushels delivered on the co-op channel. */
+    readonly deliveredBushels?: number;
+    /** Delivered bushels whose patronage has already been posted. */
+    readonly patronizedBushels?: number;
+    /** Crop-year/day of the last departure, used for the published rejoin cooldown. */
+    readonly leftYearIndex?: number;
+    readonly leftDay?: number;
+    /** Crop year whose failure write-down was applied, so it cannot repeat. */
+    readonly failedYearIndex?: number;
   };
   readonly nonCropInsurance?: { readonly policies: number };
   readonly specialtyContracts?: { readonly contracts: number };
@@ -257,6 +281,10 @@ export interface ExtendedSystemsState {
   readonly tax?: { readonly estimatedPayments: number };
   readonly calibration?: { readonly machines: number };
   readonly equipmentAcquisition?: { readonly machines: number };
+  /** Open and closed equipment loans shared with neighbours. */
+  readonly communityEquipmentLoans?: readonly CommunityEquipmentLoan[];
+  /** Food-bank donation receipts, daily intake and standing NAV neutralizer. */
+  readonly foodBank?: FoodBankIntakeState;
   readonly labourManagement?: {
     readonly workers: number;
     /** Average worker satisfaction in [0, 1]. Provisional. */
@@ -288,6 +316,8 @@ export interface ExtendedSystemsState {
     readonly blacklistedBuyers?: readonly string[];
     /** Per-buyer standing points (0..100), lowered by defaults and appeals. */
     readonly counterpartyStanding?: Readonly<Record<string, number>>;
+    /** Residue-fine keys (product:lot:year) already settled, so a retry cannot re-fine. */
+    readonly residueFinePosted?: Readonly<Record<string, true>>;
     /** Direct/CSA/food-hub units sold for the tracked day, keyed channel:crop. */
     readonly directSales?: Readonly<Record<string, number>>;
     readonly directSalesDay?: number;
@@ -361,7 +391,11 @@ export interface FarmCore {
   readonly clock: SimClock;
   readonly finance: FinanceState;
   readonly land: { readonly parcels: readonly LandParcelState[] };
-  readonly machinery: { readonly machines: readonly MachineState[] };
+  readonly machinery: {
+    readonly machines: readonly MachineState[];
+    /** Persisted operator tiers cleared for purchase/lease; T1 needs no stamp. */
+    readonly operatorQualifiedTiers?: readonly string[];
+  };
   readonly structures: readonly StructureState[];
   readonly inventory: readonly InventoryLotState[];
   readonly fields: readonly FieldState[];
@@ -383,6 +417,16 @@ export interface FarmCore {
  * bit-identical with or without the extension code present.
  * Owner: engine/state/types.ts (shapes) + each subsystem's engine module.
  */
+/** Persisted elevator settlement receipt; one posting per deterministic ticket id. */
+export interface ElevatorSettlementRecord {
+  readonly ticketId: string;
+  readonly lotId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly netCents: number;
+  readonly workOrderId?: string;
+}
+
 export interface ExtendedFarmSystems {
   readonly labour?: LabourState;
   readonly market?: MarketState;
@@ -393,8 +437,13 @@ export interface ExtendedFarmSystems {
     readonly funds: Readonly<Record<string, number>>;
   };
   readonly credit?: { readonly products: readonly string[] };
-  readonly elevator?: { readonly tickets: number };
+  readonly elevator?: {
+    readonly tickets: number;
+    readonly settlements?: readonly ElevatorSettlementRecord[];
+  };
   readonly drying?: { readonly bins: number };
+  /** Optional persisted dryer fixed asset; absent openers use the provisional profile. */
+  readonly dryer?: DryerAssetState;
   readonly safety?: { readonly incidents: number };
   readonly contractorCapacityPct?: number;
   readonly forceMajeure?: {
@@ -479,6 +528,25 @@ export interface ExtendedFarmSystems {
    * Standard opens leave it absent; standard hashes are unchanged.
    */
   readonly upkeep?: UpkeepLedgerState;
+}
+
+/** Persisted on-farm grain dryer fixed asset.
+ *
+ * Purpose: the dryer that `dry_batch` and the night controller depend on is a
+ * state-derived asset rather than a caller label. Owner: engine/state/types.ts;
+ * Sync: `fuelLitresPerBu` is per bushel per moisture point, `conditionPct` and
+ * `fuelGallonsAvailable` gate service, and an absent asset keeps the published
+ * provisional profile for legacy openers.
+ */
+export interface DryerAssetState {
+  readonly id: string;
+  readonly capacityBuPerHour: number;
+  readonly fuelLitresPerBu: number;
+  readonly conditionPct?: number;
+  readonly outOfService?: boolean;
+  readonly airTemperatureC?: number;
+  readonly fuelGallonsAvailable?: number;
+  readonly fullResaleValueCents?: number;
 }
 
 // @lat: [[architecture#Architecture#Run lifecycle]]

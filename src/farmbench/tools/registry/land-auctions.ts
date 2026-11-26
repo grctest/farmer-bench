@@ -14,7 +14,7 @@ import {
 } from '../../engine/parcel-transfers.ts';
 import {
   adjustReputation,
-  getCounterpartyReputation,
+  landlordReputationKey,
 } from '../../engine/reputation.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import type {
@@ -24,6 +24,7 @@ import type {
 } from '../../engine/state/types.ts';
 import {
   asRecord,
+  hasLeaseBindingAuthority,
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
@@ -572,6 +573,20 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
         'Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'lease repricing is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
         const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
         const agreement = (state.leases?.agreements ?? []).find(
           (candidate) => candidate.leaseId === leaseId,
@@ -598,10 +613,9 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             : proposedTotal > 0
               ? Math.round(proposedTotal)
               : undefined;
-        const landlordScore = getCounterpartyReputation(
-          state,
-          'landlord',
-        ).score;
+        const standingKey = landlordReputationKey(state, leaseId);
+        const landlordScore =
+          state.reputation?.counterparties?.[standingKey]?.score ?? 50;
         const cycle = commodityCycleIndex(state.market);
         const offer = renegotiateLeaseRent({
           currentAnnualRentCents: agreement.annualRentCents,
@@ -628,7 +642,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             state: {
               ...adjustReputation(
                 state,
-                'landlord',
+                standingKey,
                 -2,
                 'rent renegotiation refused',
                 state.clock,
@@ -670,7 +684,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...adjustReputation(
               state,
-              'landlord',
+              standingKey,
               1,
               'lease rent renegotiated',
               state.clock,

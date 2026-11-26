@@ -1,5 +1,6 @@
 /** Shared spray booking and scouting resistance decisions for field work tools. */
 import { fieldMoaResistance } from '../../engine/agronomy.ts';
+import { consultationIsFresh } from '../../engine/consultation.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import { productMode } from '../../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -129,7 +130,8 @@ export function sprayThresholdBlock(
       (request) =>
         request.topic === 'crop' &&
         request.specialistId === 'agronomist' &&
-        request.suggestion !== undefined,
+        request.suggestion !== undefined &&
+        consultationIsFresh(request, state.clock),
     )
     .sort(
       (left, right) =>
@@ -139,6 +141,7 @@ export function sprayThresholdBlock(
     )[0];
   if (
     cropConsult !== undefined &&
+    cropConsult.secondOpinion?.cleared !== true &&
     (cropConsult.suggestion === 'seek_second_opinion' ||
       (cropConsult.confidence ?? 1) < 0.6)
   ) {
@@ -146,7 +149,7 @@ export function sprayThresholdBlock(
       code: 'BELOW_ACTION_THRESHOLD',
       data: {
         fieldId,
-        enablingTool: 'manage_consultation',
+        enablingTool: 'manage_consultation action=resolve_second_opinion',
         reason:
           'the latest paid crop consult advises verification before spraying',
       },

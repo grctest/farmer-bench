@@ -1,4 +1,5 @@
 /** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
+import { ToolInputError } from '../core/errors.ts';
 import { readyTickAfterDays } from './machinery.ts';
 import type { DailyQualityRecord } from './phenology.ts';
 
@@ -9,6 +10,10 @@ import type { DailyQualityRecord } from './phenology.ts';
 declare module './state/types.ts' {
   interface InventoryLotState {
     readonly combineLossApplied?: boolean;
+    /** Applied forage pricing multiplier, persisted for sale-side settlement. */
+    readonly foragePriceFactor?: number;
+    /** Sprout damage percent derived from wet-harvest field truth. */
+    readonly sproutDamagePct?: number;
   }
 }
 
@@ -43,7 +48,25 @@ export interface HarvestLotInput {
   readonly headerMismatch?: boolean;
   /** Set by the single completion-time combine-loss writer. */
   readonly combineLossApplied?: boolean;
+  /** True when this cut is priced as forage rather than grain. */
+  readonly forageUse?: boolean;
+  /** State-derived delay and rain-on-windrow truth behind the forage price. */
+  readonly forageDaysDelayed?: number;
+  readonly forageRainedOn?: boolean;
+  /** Sprout damage percent derived at completion from field moisture and delay. */
+  readonly sproutDamagePct?: number;
+  /** State-derived Fusarium/DON risk from the head-blight window at harvest. */
+  readonly donRiskPct?: number;
+  readonly fusariumRejected?: boolean;
   readonly harvestReport?: CropHarvestReport;
+  /**
+   * Catalog grain-handling class of the crop being minted. Purpose: closes the
+   * single lot-mint choke point to unsellable `cover_crop` lots from any caller.
+   * Owner: harvest; Sync: pass the catalog profile class, never a caller claim.
+   */
+  readonly handlingClass?: string;
+  /** Catalog base price; null means the crop has no sale by design. */
+  readonly basePriceCentsPerUnit?: number | null;
 }
 
 /** Structured crop harvest report exchanged between harvest callers. */
@@ -56,6 +79,8 @@ export interface CropHarvestReport {
   /** Combine loss wiring (06): rotor loss and cracked grain from settings. */
   readonly rotorLossPct?: number;
   readonly crackedGrainPct?: number;
+  /** Cracked-grain dockage charged against the graded per-bushel value. */
+  readonly dockageCentsPerBu?: number;
   /** Forage maturity wiring (06): feed factor at cut. */
   readonly forageFeedFactor?: number;
   /** Malting wiring (06): protein/moisture/germination at harvest. */
@@ -69,7 +94,26 @@ export interface CropHarvestReport {
   readonly diseasePressure?: number;
   /** Bee-hazard wiring (04): bloom spray with colonies foraging. */
   readonly beeHazardLoss?: boolean;
+  /**
+   * Contract settlement channel at harvest. Purpose: records whether the
+   * coop contract was open or the spot/feed fallback was applied, so the haircut
+   * is observable later. Owner: harvest settlement; Sync: pairs with
+   * `contractFactor` and the published `CONTRACT_FALLBACK_FACTOR`.
+   */
+  readonly contractSettlementMode?: 'contract' | 'spot_fallback';
+  /** Effective book-value factor from the contract/fallback channel. */
+  readonly contractFactor?: number;
+  /** Legume N credit (SB-01) banked on the harvested field, kg/ha. */
+  readonly nitrogenCreditKgHa?: number;
+  /** Crop whose legume credit was banked; identifies the one-time credit line. */
+  readonly nitrogenCreditSource?: string;
   readonly rockIngestionDowntimeDays?: number;
+  /** Wet-harvest sprout damage persisted with the graded lot. */
+  readonly sproutDamagePct?: number;
+  /** Excess-N delayed drydown added to the realized harvest moisture. */
+  readonly excessNitrogenMoistureUpliftPct?: number;
+  /** Pre-cut rain damage fraction fed to alfalfa forage grading. */
+  readonly rainDamagePct?: number;
 }
 
 /** Structured inventory lot exchanged between harvest callers. */
@@ -84,6 +128,10 @@ export interface InventoryLot {
   readonly valueCents: number;
   readonly harvestReport?: CropHarvestReport;
   readonly combineLossApplied?: boolean;
+  readonly foragePriceFactor?: number;
+  readonly sproutDamagePct?: number;
+  readonly donRiskPct?: number;
+  readonly fusariumRejected?: boolean;
 }
 
 // @lat: [[crops#Crops and soil#Yield and harvest]]
@@ -171,6 +219,8 @@ export interface CombineSettingsInput {
   readonly groundSpeedKph?: number | undefined;
   readonly rotorSpeedRpm?: number | undefined;
   readonly sieveOpeningMm?: number | undefined;
+  /** Standing-crop lodging share; adds a bounded header loss at harvest. */
+  readonly lodgingPct?: number | undefined;
 }
 
 /** Rotor loss plus cracked grain from combine settings (provisional). */
@@ -227,6 +277,14 @@ export function combineLossFromSettings(
       throw new RangeError('sieve opening must be finite');
     if (sieve < 6) rotorLoss += (6 - sieve) * 0.4;
     if (sieve > 20) cracked += (sieve - 20) * 0.005;
+  }
+  if (input.lodgingPct !== undefined) {
+    if (!Number.isFinite(input.lodgingPct))
+      throw new RangeError('lodging percentage must be finite');
+    const lodged = Math.max(0, Math.min(100, input.lodgingPct));
+    // Tangled stand wraps the header and sheds grain below the knife; cap the
+    // additive loss so a 100% lodged field cannot erase the whole lot here.
+    rotorLoss += Math.min(6, lodged * 0.08);
   }
   rotorLoss = Math.max(0, Math.min(25, rotorLoss));
   cracked = Math.max(0, Math.min(0.5, cracked));
@@ -353,9 +411,22 @@ export function rockIngestionOutcome(input: {
   };
 }
 
-/** Holds a harvest machine out of service after an un-trapped rock ingestion. */
+/**
+ * Holds a harvest machine out of service after an un-trapped rock ingestion.
+ * Purpose: sets the same downtime seam a shop repair uses so `readyTick` alone
+ * cannot leave a supposedly-down combine bindable to more work. Owner: harvest
+ * settlement stamps the seam; the machinery Night pass clears it via
+ * `completeReadyRepairs` once the ready tick elapses. Sync: `partsStatus` must
+ * stay in `PARTS_STATUSES` and `workshopJobId` within `FOUNDATION_BOUNDS`.
+ */
 export function applyHarvestDowntime<
-  T extends { readonly machineId: string; readonly readyTick?: number },
+  T extends {
+    readonly machineId: string;
+    readonly readyTick?: number;
+    readonly outOfService?: boolean;
+    readonly partsStatus?: string;
+    readonly workshopJobId?: string;
+  },
 >(
   machines: readonly T[],
   machineId: string | null | undefined,
@@ -368,7 +439,13 @@ export function applyHarvestDowntime<
   const readyTick = readyTickAfterDays(currentTick, downtimeDays);
   return machines.map((machine) =>
     machine.machineId === machineId
-      ? { ...machine, readyTick: Math.max(machine.readyTick ?? 0, readyTick) }
+      ? {
+          ...machine,
+          readyTick: Math.max(machine.readyTick ?? 0, readyTick),
+          outOfService: true,
+          partsStatus: 'ordered' as const,
+          workshopJobId: `ROCK-${readyTick}`,
+        }
       : machine,
   );
 }
@@ -414,8 +491,59 @@ function assertPercentage(value: number, label: string): void {
   }
 }
 
-/** Converts a harvested yield into a canonical inventory lot. */
+/**
+ * Field moisture above which wet wheat can germinate and develop sprout damage.
+ * Purpose: anchors the sprout readout and lot grade to the published grain
+ * handling typical-harvest band rather than a caller-supplied claim.
+ * Owner: harvest; Sync: matches catalog/data/grain-handling.json winter_wheat
+ * typical_harvest_moisture_pct.max (18-23%) and its wet-grain handling note.
+ */
+export const SPROUT_DAMAGE_MOISTURE_THRESHOLD_PCT = 23;
+/** Sprout damage percent at or above which a wheat lot is sample grade. */
+export const SPROUT_SAMPLE_GRADE_PCT = 8;
+/** Sprout damage percent at or above which a wheat lot falls to US No. 3. */
+export const SPROUT_NO3_GRADE_PCT = 3;
+
+/**
+ * Estimates sprout damage from wet-harvest field truth.
+ * Purpose: a delayed, rain-soaked harvest persists a bounded damage percentage
+ * that both the pre-harvest readout and the graded lot consume.
+ * Owner: harvest; Sync: threshold comes from the grain-handling catalog; the
+ * rate is provisional pending a sourced germination curve.
+ */
+export function sproutDamagePctForHarvest(input: {
+  readonly moisturePct: number | null;
+  readonly daysDelayed?: number;
+  readonly rainMm?: number;
+}): number {
+  if (input.moisturePct === null) return 0;
+  assertPercentage(input.moisturePct, 'harvest moisture');
+  const excess = Math.max(
+    0,
+    input.moisturePct - SPROUT_DAMAGE_MOISTURE_THRESHOLD_PCT,
+  );
+  const delayed = Math.max(0, input.daysDelayed ?? 0);
+  const rain = Math.max(0, input.rainMm ?? 0);
+  const wetHours = delayed * 24 + Math.min(48, rain * 2);
+  return Math.round(Math.min(100, excess * 2 + wetHours * 0.05) * 10) / 10;
+}
+
+/**
+ * Converts a harvested yield into a canonical inventory lot.
+ * Purpose: forage cuts carry their applied price factor on the persisted lot so
+ * sale paths price the same truth; grain cuts keep their value unchanged.
+ * Owner: harvest; sale settlement only reads the persisted lot value.
+ * Sync: forage timing/rain inputs come from state-derived cut conditions.
+ */
 export function harvestToInventory(input: HarvestLotInput): InventoryLot {
+  if (
+    input.handlingClass === 'cover_crop' ||
+    input.basePriceCentsPerUnit === null
+  ) {
+    throw new ToolInputError(
+      `UNSELLABLE_CROP: ${input.cropId} cannot be minted as a saleable lot`,
+    );
+  }
   if (
     input.id.trim().length === 0 ||
     input.cropId.trim().length === 0 ||
@@ -427,9 +555,20 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   ) {
     throw new RangeError('harvest lot ID, quantity, or value is invalid');
   }
+  const foragePricing =
+    input.forageUse === true
+      ? foragePriceFactor({
+          daysDelayed: input.forageDaysDelayed ?? 0,
+          rainedOn: input.forageRainedOn === true,
+        })
+      : undefined;
+  const pricedCentsPerUnit =
+    foragePricing === undefined
+      ? input.valueCentsPerUnit
+      : Math.max(0, Math.round(input.valueCentsPerUnit * foragePricing));
   const mismatch =
     input.headerMismatch === true
-      ? headerMismatchOutcome(false, input.valueCentsPerUnit)
+      ? headerMismatchOutcome(false, pricedCentsPerUnit)
       : undefined;
   const quantity = Math.round(
     input.harvestedQuantity *
@@ -446,13 +585,16 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   if (testWeight !== null && (!Number.isFinite(testWeight) || testWeight < 0)) {
     throw new RangeError('harvest test weight must be finite and non-negative');
   }
+  if (input.sproutDamagePct !== undefined) {
+    assertPercentage(input.sproutDamagePct, 'sprout damage');
+  }
   const grade = input.grade ?? null;
   if (grade !== null && grade.trim().length === 0) {
     throw new RangeError('harvest grade must not be empty');
   }
   const valueCents = Math.round(
     quantity *
-      Math.max(0, input.valueCentsPerUnit - (mismatch?.dockageCentsPerBu ?? 0)),
+      Math.max(0, pricedCentsPerUnit - (mismatch?.dockageCentsPerBu ?? 0)),
   );
   if (!Number.isSafeInteger(valueCents)) {
     throw new RangeError('harvest lot value exceeds safe cents');
@@ -469,6 +611,16 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     ...(input.combineLossApplied === true
       ? { combineLossApplied: true as const }
       : {}),
+    ...(foragePricing === undefined
+      ? {}
+      : { foragePriceFactor: foragePricing }),
+    ...(input.sproutDamagePct === undefined
+      ? {}
+      : { sproutDamagePct: input.sproutDamagePct }),
+    ...(input.donRiskPct === undefined ? {} : { donRiskPct: input.donRiskPct }),
+    ...(input.fusariumRejected === undefined
+      ? {}
+      : { fusariumRejected: input.fusariumRejected }),
     ...(input.harvestReport === undefined
       ? {}
       : { harvestReport: input.harvestReport }),

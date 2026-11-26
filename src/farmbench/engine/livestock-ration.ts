@@ -101,7 +101,14 @@ export const TMR_COMPONENTS: readonly RationProduct[] = [
   'mineral-mix',
 ];
 
-/** Broiler phase windows by age (days) with the expected ration emphasis. */
+/**
+ * Broiler phase windows by age (days) with the expected ration emphasis.
+ * Purpose: this is the single operative boundary consumed by
+ * `broilerPhaseForAge`, ration completeness and husbandry discipline.
+ * Sync: the 21/42 day cut-offs are authoritative; older planning prose
+ * describing 0-14/14-28/28-63 is stale and must not be treated as a second
+ * grader. Tests pin the boundary on both sides of each cut-off.
+ */
 export const BROILER_PHASES = [
   { phase: 'starter' as const, untilDay: 21 },
   { phase: 'grower' as const, untilDay: 42 },
@@ -168,17 +175,27 @@ export interface RationCompleteness {
   readonly substituteOnly: boolean;
   /** Output multiplier applied through the existing FCR/TMR paths. */
   readonly outputMultiplier: number;
+  /** Fed SKUs on this species' forbidden list (e.g. cattle mineral for sheep). */
+  readonly forbidden?: readonly string[];
+  /** Set when a forbidden component makes the ration non-complete. */
+  readonly code?: string;
 }
 
 /**
  * Evaluates ration completeness from the set of fed component product IDs.
  * A dairy herd is complete on tmr-ration alone or on all four TMR
  * components; every other species needs each of its required lines checked
- * off. Substitute-only feeding keeps animals alive at reduced output.
+ * off. Broilers are the exception: when an age is supplied, only the single
+ * phase-correct SKU is required, because the published programme feeds one
+ * phase at a time. Substitute-only feeding keeps animals alive at reduced
+ * output. For a mixed ration the persisted component list is authoritative:
+ * a lot that omits silage is incomplete even though it is labelled tmr.
  */
 export function evaluateRation(
   speciesId: string,
   fedComponents: readonly string[],
+  ageDays?: number,
+  mixedComponents?: readonly string[],
 ): RationCompleteness {
   const ration = SPECIES_RATIONS[speciesId];
   if (ration === undefined) {
@@ -191,8 +208,42 @@ export function evaluateRation(
     };
   }
   const fed = new Set(fedComponents.filter(isRationProduct));
+  // Only the current phase is required for broilers; the other two SKUs are
+  // deliberately absent from a phase-correct bin, not "missing" feed.
+  const required: readonly RationProduct[] =
+    speciesId === 'broiler' && ageDays !== undefined
+      ? [`broiler-${broilerPhaseForAge(ageDays)}`]
+      : ration.required;
+  // A forbidden SKU is never a valid component even when every required line
+  // is present: sheep fed cattle mineral-mix is not a complete ration. This
+  // keeps the copper trap legible on the ration result itself, not only on the
+  // separate feed-hazard helper.
+  const forbidden = (ration.forbidden ?? []).filter((component) =>
+    fed.has(component),
+  );
+  if (forbidden.length > 0) {
+    const stillMissing = required.filter((component) => !fed.has(component));
+    return {
+      completeness:
+        Math.round(
+          ((required.length - stillMissing.length) / required.length) * 100,
+        ) / 100,
+      missing: stillMissing,
+      complete: false,
+      substituteOnly: false,
+      outputMultiplier: 0.5,
+      forbidden,
+      code: 'FORBIDDEN_COMPONENT',
+    };
+  }
   if (speciesId === 'dairy_cow') {
-    if (fed.has('tmr-ration')) {
+    // A persisted mix composition is authoritative over the bare lot label:
+    // only a wagon mix that actually carried all four lines is complete.
+    const effective =
+      fed.has('tmr-ration') && mixedComponents !== undefined
+        ? new Set(mixedComponents.filter(isRationProduct))
+        : fed;
+    if (effective.has('tmr-ration')) {
       return {
         completeness: 1,
         missing: [],
@@ -201,12 +252,14 @@ export function evaluateRation(
         outputMultiplier: 1,
       };
     }
-    const missing = TMR_COMPONENTS.filter((component) => !fed.has(component));
+    const missing = TMR_COMPONENTS.filter(
+      (component) => !effective.has(component),
+    );
     const completeness =
       (TMR_COMPONENTS.length - missing.length) / TMR_COMPONENTS.length;
     const substituteOnly =
       missing.length > 0 &&
-      TMR_COMPONENTS.some((component) => fed.has(component));
+      TMR_COMPONENTS.some((component) => effective.has(component));
     return {
       completeness: Math.round(completeness * 100) / 100,
       missing,
@@ -215,9 +268,8 @@ export function evaluateRation(
       outputMultiplier: missing.length === 0 ? 1 : substituteOnly ? 0.75 : 0.5,
     };
   }
-  const missing = ration.required.filter((component) => !fed.has(component));
-  const completeness =
-    (ration.required.length - missing.length) / ration.required.length;
+  const missing = required.filter((component) => !fed.has(component));
+  const completeness = (required.length - missing.length) / required.length;
   const substituteOnly =
     missing.length > 0 &&
     (ration.substitutes ?? []).some((component) => fed.has(component));
@@ -719,15 +771,77 @@ export function heatFertilityFactor(tMaxC: number): number {
   return Math.round((1 - ((tMaxC - 27) / 11) * 0.5) * 1000) / 1000;
 }
 
+/** Persisted thermal-lever inputs that modify heat-driven feed intake. */
+export interface HeatIntakeInput {
+  readonly tMaxC: number;
+  readonly relativeHumidityPct?: number;
+  /** Hours of mechanical airflow from the persisted ventilation seam. */
+  readonly airflowHours?: number;
+  /** Head / housing cap; crowding deepens the heat penalty. */
+  readonly densityRatio?: number;
+  /** False when a persisted water outage leaves the herd without water. */
+  readonly waterAvailable?: boolean;
+}
+
 /**
  * Heat intake factor: feed intake slides from 32 C (0.95) to 38 C (0.7)
  * before mortality bands bite at 35 C in the tick. Appetite is the leading
- * indicator; the death curve lags it.
+ * indicator; the death curve lags it. An optional relative humidity deepens
+ * the loss above published bands (humidity blunts evaporative cooling); a
+ * dry hot day and a call without humidity keep the legacy curve bit-for-bit.
+ * The object form adds persisted ventilation, stocking-density and water
+ * levers; callers cannot pass these as bare tool arguments to alter intake.
  */
-export function heatIntakeFactor(tMaxC: number): number {
+export function heatIntakeFactor(input: HeatIntakeInput): number;
+export function heatIntakeFactor(
+  tMaxC: number,
+  relativeHumidityPct?: number,
+): number;
+export function heatIntakeFactor(
+  inputOrTMaxC: HeatIntakeInput | number,
+  relativeHumidityPct?: number,
+): number {
+  const input: HeatIntakeInput =
+    typeof inputOrTMaxC === 'number'
+      ? {
+          tMaxC: inputOrTMaxC,
+          ...(relativeHumidityPct === undefined ? {} : { relativeHumidityPct }),
+        }
+      : inputOrTMaxC;
+  const tMaxC = input.tMaxC;
   if (!Number.isFinite(tMaxC) || tMaxC < 32) return 1;
-  if (tMaxC >= 38) return 0.7;
-  return Math.round((1 - ((tMaxC - 32) / 6) * 0.3) * 1000) / 1000;
+  let factor =
+    tMaxC >= 38
+      ? 0.7
+      : Math.round((1 - ((tMaxC - 32) / 6) * 0.3) * 1000) / 1000;
+  const humidity = input.relativeHumidityPct;
+  // Published provisional humidity bands: humid heat compounds the appetite
+  // loss, dry heat does not. Floor keeps a usable intake floor at the extreme.
+  const uplift =
+    humidity === undefined || !Number.isFinite(humidity)
+      ? 0
+      : humidity >= 80
+        ? 0.25
+        : humidity >= 70
+          ? 0.15
+          : humidity >= 55
+            ? 0.05
+            : 0;
+  if (uplift > 0) {
+    factor = 1 - (1 - factor) * (1 + uplift);
+  }
+  if (factor < 1) {
+    const airflow = input.airflowHours;
+    if (Number.isFinite(airflow) && (airflow as number) > 0) {
+      factor += 0.12 * Math.min(1, (airflow as number) / 16);
+    }
+    const density = input.densityRatio;
+    if (Number.isFinite(density) && (density as number) > 1) {
+      factor -= Math.min(0.15, ((density as number) - 1) * 0.15);
+    }
+    if (input.waterAvailable === false) factor -= 0.1;
+  }
+  return Math.round(Math.max(0.35, Math.min(1, factor)) * 1000) / 1000;
 }
 /** Structured mitigated thermal load exchanged between ration callers. */
 export interface MitigatedThermalLoad {
@@ -789,7 +903,11 @@ export interface ThermalBands {
  * is unavailable, matching the legacy tick behavior in seedless tests.
  */
 export function thermalBandsForDay(
-  dailyWx: () => { tMaxC: number; tMinC: number },
+  dailyWx: () => {
+    tMaxC: number;
+    tMinC: number;
+    relativeHumidityPct?: number;
+  },
 ): ThermalBands {
   // Weather is required input: unit tests without a seed fail loudly instead
   // of silently skipping thermal stress under mild defaults.
@@ -801,6 +919,17 @@ export function thermalBandsForDay(
     thermalHealthPenalty += 1;
   } else if (wx.tMaxC >= 32) {
     thermalHealthPenalty += 0.5;
+  }
+  // Humid heat adds a bounded health load on the same day band as the intake
+  // loss; a dry or humidity-free day keeps the published dry-bulb bands.
+  if (
+    wx.tMaxC >= 32 &&
+    wx.relativeHumidityPct !== undefined &&
+    Number.isFinite(wx.relativeHumidityPct) &&
+    wx.relativeHumidityPct >= 55
+  ) {
+    const rh = wx.relativeHumidityPct;
+    thermalHealthPenalty += rh >= 80 ? 1 : rh >= 70 ? 0.6 : 0.2;
   }
   if (wx.tMinC <= -20) {
     thermalMortality += 0.03 / 365;
@@ -1084,7 +1213,12 @@ export function orphanBudget(
 }
 
 /** Named cull class variant used across livestock ration. */
-export type CullClass = 'open_cow' | 'spent_hen' | 'lame_ewe' | 'prime';
+export type CullClass =
+  | 'aged_sow'
+  | 'open_cow'
+  | 'spent_hen'
+  | 'lame_ewe'
+  | 'prime';
 
 /**
  * Cull price curve: open (barren) cows, spent hens and lame ewes discount
@@ -1102,12 +1236,14 @@ export function cullPriceCurve(input: {
   readonly note: string;
 } {
   const cls: CullClass =
+    input.cullClass === 'aged_sow' ||
     input.cullClass === 'open_cow' ||
     input.cullClass === 'spent_hen' ||
     input.cullClass === 'lame_ewe'
       ? input.cullClass
       : 'prime';
   const baseCurve: Record<CullClass, number> = {
+    aged_sow: 0.4,
     prime: 1,
     open_cow: 0.72,
     spent_hen: 0.25,

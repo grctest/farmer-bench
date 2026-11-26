@@ -5,11 +5,19 @@ import {
   getBuyerStanding,
   recordBuyerSale,
 } from '../../engine/buyer-standing.ts';
-import { activeCertifications } from '../../engine/certifications.ts';
+import {
+  activeCertifications,
+  type CertificationDefinition,
+  resolveCertificationSale,
+} from '../../engine/certifications.ts';
+import { findNeighbour } from '../../engine/community.ts';
+import { recordViolation } from '../../engine/compliance.ts';
 import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
+import { haulLoadGate } from '../../engine/crop-haul.ts';
+import { MALTING_DON_REJECT_RISK_PCT } from '../../engine/crop-quality.ts';
 import { directCapacityRemaining } from '../../engine/direct-channels.ts';
 import {
   DISASTER_AID_DOCUMENT_IDS,
@@ -17,18 +25,21 @@ import {
   recordAidFiling,
 } from '../../engine/disaster-aid.ts';
 import {
+  effectiveGradeForLot,
   MYCOTOXIN_RISK_COEFFICIENT,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
 import {
   applyReputationTermsToSettlement,
+  assertLotSaleable,
   BIN_GRADE_LADDER,
   binGradeAfterMixing,
   binMixingDockageCents,
   buildSettlementTicket,
   crackedGrainDockageCents,
   destinationRealizedPriceCents,
+  ELEVATOR_HANDLING_CENTS_PER_BU,
   ELEVATOR_OPERATING_HOURS_PER_DAY,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
   type ElevatorBuyerOffer,
@@ -37,6 +48,7 @@ import {
   elevatorDryingFeeCents,
   elevatorQueueCost,
   elevatorScaleShrink,
+  elevatorSettlementTicketId,
   elevatorSettlementWithReputation,
   freightCostCents,
   INSPECTION_DEFECT_DOCKAGE_SHARE,
@@ -44,6 +56,7 @@ import {
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
   type SettlementTicketInput,
+  settlementCashReconciliation,
   truckCapacityBu,
   truckLoadsForBushels,
   unifiedElevatorQueueBu,
@@ -69,6 +82,8 @@ import {
   sellSpotLot,
 } from '../../engine/markets.ts';
 import { maltingBarleySettlementCents } from '../../engine/specialty-contracts.ts';
+import type { MachineState } from '../../engine/state/land-state.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -85,8 +100,31 @@ import {
 /** Provisional daily receiving capacity (bu/day) per elevator destination. */
 export const ELEVATOR_DAILY_BU_CAP = 5000;
 
-/** Provisional elevator handling fee (cents/bu) charged on haul delivery. */
-export const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
+/**
+ * Remaining receiving capacity for a ranked buyer on the current day.
+ * Purpose: lets the matrix show which buyers still have room before a truck
+ * is booked, using the same shared physical key the booking gate enforces.
+ * Owner: the logistics receiving domain. Sync: must read the same day/year and
+ * canonical key as `bookedDeliveryBu` and the booking capacity checks.
+ */
+export function remainingReceivingBu(
+  state: Parameters<typeof bookedDeliveryBu>[0],
+  dest: string,
+): number {
+  return Math.max(
+    0,
+    ELEVATOR_DAILY_BU_CAP -
+      bookedDeliveryBu(
+        state,
+        canonicalDeliveryDest(dest),
+        state.clock.day,
+        state.clock.yearIndex,
+      ),
+  );
+}
+
+/** Provisional elevator handling fee (cents/bu); re-exported for the published tool surface. */
+export { ELEVATOR_HANDLING_CENTS_PER_BU };
 
 /** Provisional one-way distances for buyer destinations. */
 const HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
@@ -99,8 +137,25 @@ const HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
   direct_csa: 12,
 };
 
-/** Distance used for a haul; unknown destinations get the elevator distance. */
-export function haulDistanceKm(dest: string): number {
+/**
+ * Distance used for a haul; unknown destinations get the elevator distance.
+ * A co-op delivery reads the seeded neighbour's own catalog distance so the
+ * 4.2 km co-op cannot silently inherit the generic buyer's 28 km leg.
+ */
+export function haulDistanceKm(
+  dest: string,
+  state?: Parameters<typeof findNeighbour>[0],
+): number {
+  if (dest === 'coop_contract') {
+    const distance = findNeighbour(state ?? {}, 'neighbour-coop')?.distanceKm;
+    if (
+      typeof distance === 'number' &&
+      Number.isFinite(distance) &&
+      distance > 0
+    ) {
+      return distance;
+    }
+  }
   return HAUL_DISTANCE_KM[dest] ?? PROVISIONAL_ELEVATOR_DISTANCE_KM;
 }
 
@@ -121,6 +176,35 @@ const CANONICAL_DELIVERY_DEST: Readonly<Record<string, string>> = {
 /** Maps a ranked buyer id to its physical receiving key for bookings. */
 export function canonicalDeliveryDest(dest: string): string {
   return CANONICAL_DELIVERY_DEST[dest] ?? dest;
+}
+
+/** Catalog receiving slots for a destination (the shared elevator by default). */
+export function deliverySlotsForDest(
+  catalog: ToolInvocationContext['catalog'] | undefined,
+  dest: string,
+): readonly string[] {
+  const channelId =
+    dest === 'coop_contract' ? 'coop_contract' : 'spot_elevator';
+  return (
+    catalog?.markets.channels.find((channel) => channel.id === channelId)
+      ?.delivery_slots ?? []
+  );
+}
+
+/** Maps a clock phase to the catalog delivery slot it represents. */
+export function phaseDeliverySlot(phase: string): string {
+  if (phase === 'M' || phase === 'morning') return 'morning';
+  if (phase === 'A' || phase === 'afternoon') return 'afternoon';
+  if (phase === 'E' || phase === 'evening') return 'evening';
+  return 'night';
+}
+
+/** True when the current phase falls inside the destination's receiving slots. */
+export function deliveryWithinHours(
+  phase: string,
+  slots: readonly string[],
+): boolean {
+  return slots.length === 0 || slots.includes(phaseDeliverySlot(phase));
 }
 
 /**
@@ -144,6 +228,36 @@ export function competitorQueueBuForDay(
   return slots
     .filter((slot) => slot.day === day)
     .reduce((total, slot) => total + Math.max(0, slot.bookedUnits), 0);
+}
+
+/**
+ * Mirrors a confirmed farm delivery onto the shared elevator slot.
+ * Purpose: the slot report shows farm reservations beside NPC occupancy and
+ * keeps them across the daily refresh, instead of a bookkeeping store the
+ * agent cannot see. Owner: logistics booking. Sync: the slot id and capacity
+ * must match `competitor-arena.ts#elevatorSlots`.
+ */
+function withFarmSlotReservation(
+  state: FarmState,
+  day: number,
+  yearIndex: number,
+  bushels: number,
+): FarmState {
+  const arena = state.competitors;
+  if (arena?.elevatorSlots === undefined) return state;
+  const slotId = `SLOT-${yearIndex}-${String(day).padStart(3, '0')}`;
+  const slots = arena.elevatorSlots.map((slot) =>
+    slot.id === slotId
+      ? {
+          ...slot,
+          farmBookedUnits: Math.min(
+            slot.capacityUnits,
+            (slot.farmBookedUnits ?? 0) + bushels,
+          ),
+        }
+      : slot,
+  );
+  return { ...state, competitors: { ...arena, elevatorSlots: slots } };
 }
 
 /** Engine-owned basis/premium inputs, never supplied by a sale caller. */
@@ -306,7 +420,7 @@ export function rankHaulDestinations(
   );
   const buyers: ElevatorBuyerTerms[] = channels.map((channel) => {
     const channelTerms = terms[channel.id];
-    const distanceKm = haulDistanceKm(channel.id);
+    const distanceKm = haulDistanceKm(channel.id, state);
     // A rival filling the shared receiving day lengthens this buyer's quoted
     // queue; nearer buyers take the larger share of the same backlog.
     const occupancyShare =
@@ -414,13 +528,22 @@ function nextDeliveryId(
   return id;
 }
 
-/** Books a delivery window and a haul work order without settling the sale. */
+/**
+ * Books a delivery window and a haul work order without settling the sale.
+ * Purpose: the `sell_spot` scheduling path can bind an explicit truck
+ * (`truckId`) rather than leaving the scheduler to choose one. Owner: the
+ * logistics tool domain; the truck's own catalog haul capability and load
+ * limits are checked before an order exists. Sync: the bound id is echoed in
+ * the result and the machine is activated with the same id.
+ */
 export function scheduleHaulBooking(
   state: Parameters<typeof createOperationWorkOrder>[0],
   input: Record<string, unknown>,
   lotId: string,
   bushels: number,
   dest: string,
+  context?: ToolInvocationContext,
+  allowOutOfHours = false,
 ): ToolInvocationResult {
   const fieldId =
     stringArgAny(input, 'fieldId', 'field_id') || state.fields[0]?.id || '';
@@ -440,8 +563,26 @@ export function scheduleHaulBooking(
       ? state.clock.yearIndex + 1
       : state.clock.yearIndex;
   const bookingDest = canonicalDeliveryDest(dest);
+  const deliverySlots = deliverySlotsForDest(context?.catalog, dest);
+  if (
+    !allowOutOfHours &&
+    !deliveryWithinHours(state.clock.phase, deliverySlots)
+  ) {
+    return {
+      state,
+      code: 'OUT_OF_HOURS',
+      data: {
+        destination: dest,
+        phase: state.clock.phase,
+        deliverySlots,
+        enablingTool: 'schedule_delivery',
+        reason: 'the elevator has no receiving slot in this phase',
+      },
+    };
+  }
   const booked = bookedDeliveryBu(state, bookingDest, dueDay, dueYearIndex);
-  if (booked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
+  const npcBooked = competitorQueueBuForDay(state, dueDay);
+  if (booked + npcBooked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
     return {
       state,
       code: 'SLOT_FULL',
@@ -449,10 +590,35 @@ export function scheduleHaulBooking(
         destination: dest,
         deliveryDay: dueDay,
         bushels,
-        booked,
+        booked: booked + npcBooked,
+        farmBookedBu: booked,
+        npcBookedBu: npcBooked,
         capacityBu: ELEVATOR_DAILY_BU_CAP,
       },
     };
+  }
+  const requestedTruckId =
+    stringArgAny(input, 'truckId', 'truck_id') ||
+    stringArgAny(input, 'machineId', 'machine_id');
+  let boundMachine: MachineState | undefined;
+  if (requestedTruckId.length > 0) {
+    boundMachine = state.machinery.machines.find(
+      (machine) => machine.machineId === requestedTruckId,
+    );
+    if (boundMachine === undefined) {
+      return {
+        state,
+        code: 'UNKNOWN_MACHINE',
+        data: { machineId: requestedTruckId },
+      };
+    }
+    const gate = haulLoadGate(
+      boundMachine,
+      bushels,
+      state.clock.day,
+      context?.catalog?.equipment,
+    );
+    if (!gate.ok) return { state, code: gate.code, data: gate.data };
   }
   const booking = {
     id: nextDeliveryId(state),
@@ -461,6 +627,7 @@ export function scheduleHaulBooking(
     kind: 'delivery',
     amountCents: null,
     productId: bookingDest,
+    rankedBuyerId: dest,
     quantity: bushels,
     unit: 'bu',
   };
@@ -471,8 +638,41 @@ export function scheduleHaulBooking(
     { kind: 'haul_grain', lotId, bushels, dest },
   );
   if (result.code !== 'OK') return result;
+  let scheduledState: FarmState = result.state;
+  if (boundMachine !== undefined) {
+    const orderId =
+      typeof result.data === 'object' &&
+      result.data !== null &&
+      typeof (result.data as { id?: unknown }).id === 'string'
+        ? (result.data as { id: string }).id
+        : '';
+    const activation = activateOperationWorkOrder(
+      result.state,
+      {
+        id: orderId,
+        machineId: boundMachine.machineId,
+        operatorId:
+          stringArgAny(input, 'operatorId', 'operator', 'operator_id') ||
+          'W-owner',
+      },
+      context?.capacityResources,
+      context?.catalog?.equipment
+        ? { equipment: context.catalog.equipment }
+        : undefined,
+    );
+    if (activation.code !== 'OK' && activation.code !== 'QUEUED') {
+      return activation;
+    }
+    scheduledState = activation.state;
+  }
   return {
     ...result,
+    state: withFarmSlotReservation(
+      scheduledState,
+      dueDay,
+      dueYearIndex,
+      bushels,
+    ),
     code: 'DELIVERY_SCHEDULED',
     data: {
       ...(typeof result.data === 'object' && result.data !== null
@@ -484,6 +684,9 @@ export function scheduleHaulBooking(
       deliveryDay: dueDay,
       deliveryYearIndex: dueYearIndex,
       bookingId: booking.id,
+      ...(boundMachine === undefined
+        ? {}
+        : { machineId: boundMachine.machineId }),
     },
   };
 }
@@ -603,6 +806,7 @@ const getElevatorMatrix: OrderedToolDefinition = {
             queueIdleCostCents: offer.queueIdleCostCents ?? 0,
             acceptedTodayBu: offer.acceptedTodayBu,
             deferredBu: offer.deferredBu,
+            remainingCapacityBu: remainingReceivingBu(state, offer.buyerId),
           })),
         },
       };
@@ -700,7 +904,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const truckLoads = truckLoadsForBushels(bushels);
-        const distanceKm = haulDistanceKm(dest);
+        const distanceKm = haulDistanceKm(dest, state);
         const freightCents = freightCostCents(distanceKm, truckLoads);
         if (state.finance.cashCents < freightCents) {
           return {
@@ -714,12 +918,49 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const queue = elevatorQueueCost(queuedBu, bushels);
         const queueWaitHours = receiving.queueWaitHours;
         const queueIdleCents = receiving.idleCostCents;
-        // Consume delivery bookings covering today's haul. All catalog buyers
-        // share one physical receiving key, so a default booking covers a
-        // ranked buyer's haul.
         const canonicalDest = canonicalDeliveryDest(dest);
+        const requestedMachineId =
+          stringArgAny(input, 'machineId', 'machine_id') ?? '';
+        const equipmentCatalog = context?.catalog?.equipment;
+        const boundMachine =
+          requestedMachineId.length > 0
+            ? state.machinery.machines.find(
+                (machine) => machine.machineId === requestedMachineId,
+              )
+            : state.machinery.machines.find((machine) => {
+                if (machine.condition <= 0 || machine.outOfService === true) {
+                  return false;
+                }
+                if (equipmentCatalog === undefined) return true;
+                return (
+                  equipmentCatalog.machines
+                    .find((entry) => entry.id === machine.equipmentId)
+                    ?.capabilities.includes('haul') === true
+                );
+              });
+        const gate = haulLoadGate(
+          boundMachine,
+          bushels,
+          state.clock.day,
+          equipmentCatalog,
+        );
+        if (!gate.ok) return { state, code: gate.code, data: gate.data };
+        const result = createOperationWorkOrder(
+          state,
+          'haul',
+          { ...input, fieldId },
+          {
+            kind: 'haul_grain',
+            lotId: lot.id,
+            bushels,
+            dest,
+          },
+        );
+        if (result.code !== 'OK') return result;
+        // Consume the delivery booking only after work-order creation succeeds,
+        // so a rejection returns the pre-call scheduled state unchanged.
         let remaining = bushels;
-        const scheduled = state.scheduled
+        const scheduled = result.state.scheduled
           .map((item) => {
             if (
               remaining <= 1e-9 ||
@@ -738,19 +979,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           .filter(
             (item) => item.kind !== 'delivery' || (item.quantity ?? 0) > 1e-9,
           );
-        const bookedState = { ...state, scheduled };
-        const result = createOperationWorkOrder(
-          bookedState,
-          'haul',
-          { ...input, fieldId },
-          {
-            kind: 'haul_grain',
-            lotId: lot.id,
-            bushels,
-            dest,
-          },
-        );
-        if (result.code !== 'OK') return result;
+        const bookedState = { ...result.state, scheduled };
         const orderId =
           typeof result.data === 'object' &&
           result.data !== null &&
@@ -758,20 +987,18 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ? (result.data as { id: string }).id
             : 'haul';
         const machineId =
-          stringArgAny(input, 'machineId', 'machine_id') ||
-          result.state.machinery.machines.find(
-            (machine) => machine.condition > 0 && machine.outOfService !== true,
-          )?.machineId ||
+          boundMachine?.machineId ??
+          stringArgAny(input, 'machineId', 'machine_id') ??
           '';
         const operatorId =
           stringArgAny(input, 'operatorId', 'operator', 'operator_id') ||
           'W-owner';
         const activationArgs = { id: orderId, machineId, operatorId };
-        let activatedState = result.state;
+        let activatedState: FarmState = bookedState;
         let activationCode = 'PENDING_RESOURCES';
         if (machineId.length > 0) {
           const activation = activateOperationWorkOrder(
-            result.state,
+            bookedState,
             activationArgs,
             context?.capacityResources,
             context?.catalog?.equipment
@@ -782,7 +1009,35 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             activatedState = activation.state;
             activationCode = activation.code;
           } else {
-            activationCode = activation.code;
+            // A rejected activation must never charge freight. Return before
+            // the ledger post with the booking unconsumed and the gate's own
+            // code/reasons plus an actionable next tool, so the agent can fix
+            // the operator or the load and retry without losing the slot.
+            const activationData =
+              typeof activation.data === 'object' && activation.data !== null
+                ? (activation.data as Record<string, unknown>)
+                : {};
+            const declaredEnablingTool = activationData['enablingTool'];
+            const enablingTool =
+              typeof declaredEnablingTool === 'string'
+                ? declaredEnablingTool
+                : activation.code === 'REGULATORY_BLOCK'
+                  ? 'manage_workforce'
+                  : activation.code === 'INSUFFICIENT_SKILL'
+                    ? 'train_worker'
+                    : 'activate_work_order';
+            return {
+              state: result.state,
+              code: activation.code,
+              data: {
+                ...activationData,
+                dest,
+                workOrderId: orderId,
+                activationArgs,
+                activationCode: activation.code,
+                enablingTool,
+              },
+            };
           }
         }
         const ledger = postLedgerEntry(
@@ -858,12 +1113,29 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'schedule_delivery',
       phase: 'M/A/E',
       description:
-        'Book elevator receiving capacity for a delivery day (provisional 5,000 bu/day/destination). Overbooked days return SLOT_FULL with the next available day.',
-      invoke: (state, args) => {
+        'Book elevator receiving capacity for a delivery day during the catalog receiving slots (morning/afternoon for spot_elevator). Overbooked days return SLOT_FULL with the next available day; an out-of-hours call returns OUT_OF_HOURS.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const requestedDest =
           stringArgAny(input, 'dest', 'destination') || 'elevator';
         const dest = canonicalDeliveryDest(requestedDest);
+        const deliverySlots = deliverySlotsForDest(
+          context?.catalog,
+          requestedDest,
+        );
+        if (!deliveryWithinHours(state.clock.phase, deliverySlots)) {
+          return {
+            state,
+            code: 'OUT_OF_HOURS',
+            data: {
+              dest: requestedDest,
+              phase: state.clock.phase,
+              deliverySlots,
+              enablingTool: 'schedule_delivery',
+              reason: 'the elevator has no receiving slot in this phase',
+            },
+          };
+        }
         const dueDay = numberArg(input, 'deliveryDay', state.clock.day);
         if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 365) {
           return {
@@ -885,14 +1157,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ? state.clock.yearIndex + 1
             : state.clock.yearIndex;
         const already = bookedDeliveryBu(state, dest, dueDay, dueYearIndex);
-        if (already + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
+        const npcBooked = competitorQueueBuForDay(state, dueDay);
+        if (already + npcBooked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
           let nextAvailableDay: number | null = null;
           for (let offset = 1; offset <= 8; offset += 1) {
             const day = ((dueDay - 1 + offset) % 365) + 1;
             const year =
               dueDay - 1 + offset >= 365 ? dueYearIndex + 1 : dueYearIndex;
             if (
-              bookedDeliveryBu(state, dest, day, year) + bushels <=
+              bookedDeliveryBu(state, dest, day, year) +
+                competitorQueueBuForDay(state, day) +
+                bushels <=
               ELEVATOR_DAILY_BU_CAP + 1e-9
             ) {
               nextAvailableDay = day;
@@ -906,7 +1181,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               dest,
               deliveryDay: dueDay,
               bushels,
-              booked: already,
+              booked: already + npcBooked,
+              farmBookedBu: already,
+              npcBookedBu: npcBooked,
               capacityBu: ELEVATOR_DAILY_BU_CAP,
               nextAvailableDay,
             },
@@ -923,7 +1200,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           unit: 'bu',
         };
         return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
+          state: withFarmSlotReservation(
+            { ...state, scheduled: [...state.scheduled, item] },
+            dueDay,
+            dueYearIndex,
+            bushels,
+          ),
           code: 'OK',
           data: item,
         };
@@ -959,12 +1241,46 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // The replay key is state-derived, so a retry is rejected before the
+        // lot lookup even when the settled lot has already been consumed.
+        const workOrderId =
+          lotId.startsWith('L-') && lotId.endsWith('-ELEV')
+            ? lotId.slice(2, -5)
+            : lotId;
+        const ticketId = elevatorSettlementTicketId({
+          lotId,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          workOrderId,
+        });
+        if (
+          (state.elevator?.settlements ?? []).some(
+            (settlement) => settlement.ticketId === ticketId,
+          )
+        ) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: { ticketId, lotId, workOrderId },
+          };
+        }
         const lotIndex = state.inventory.findIndex(
           (candidate) => candidate.id === lotId,
         );
         const lot = state.inventory[lotIndex];
         if (lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        const saleGate = assertLotSaleable(
+          lot,
+          context?.catalog?.grainHandling,
+        );
+        if (saleGate !== null) {
+          return {
+            state,
+            code: 'ELEVATOR_REJECTED',
+            data: { lotId, ...saleGate },
+          };
         }
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
@@ -978,6 +1294,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (lot.storageStructureId !== 'elevator') {
+          const haulOrders = state.workOrders.filter((order) => {
+            const effect = order.effectData;
+            return (
+              effect !== undefined &&
+              effect.kind === 'haul_grain' &&
+              effect.lotId === lot.id
+            );
+          });
+          const pendingHaul = haulOrders.find(
+            (order) => order.status === 'proposed' || order.status === 'queued',
+          );
           return {
             state,
             code: 'NOT_AT_ELEVATOR',
@@ -985,6 +1312,22 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               lotId,
               reason:
                 'elevator settlement requires hauled grain (haul_load first)',
+              enablingTool: 'haul_load',
+              nextTool: 'activate_work_order',
+              ...(pendingHaul === undefined
+                ? {}
+                : {
+                    workOrderId: pendingHaul.id,
+                    workOrderStatus: pendingHaul.status,
+                    queuePosition:
+                      haulOrders
+                        .filter(
+                          (order) =>
+                            order.status === 'proposed' ||
+                            order.status === 'queued',
+                        )
+                        .indexOf(pendingHaul) + 1,
+                  }),
             },
           };
         }
@@ -1180,9 +1523,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           seed,
           day: state.clock.day,
         });
-        let effectiveGrade: string = suspect
-          ? 'sample'
-          : (lot.grade ?? 'US No. 1');
+        let effectiveGrade: string = effectiveGradeForLot(lot);
         effectiveGrade = binGradeAfterMixing(effectiveGrade, moistureSpreadPts);
         if (reveal?.revealed === true) {
           const index = BIN_GRADE_LADDER.indexOf(
@@ -1257,7 +1598,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           cropId === 'barley' &&
           (lot.grade === 'malting' || lot.grade === 'feed')
         ) {
-          const specsMet = lot.grade === 'malting';
+          const specsMet =
+            lot.grade === 'malting' &&
+            lot.fusariumRejected !== true &&
+            (lot.donRiskPct ?? 0) < MALTING_DON_REJECT_RISK_PCT;
           maltingRevenue = maltingBarleySettlementCents({
             quantity: settlement.paidQuantityBu,
             contractPriceCents: price + MALTING_PREMIUM_CENTS_PER_BU,
@@ -1274,10 +1618,35 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           maltingApplied = true;
         }
+        const certificationDefinitions: readonly CertificationDefinition[] =
+          context?.catalog?.certifications.certifications ?? [];
+        const certificationOutcome = resolveCertificationSale({
+          state,
+          definitions: certificationDefinitions,
+          cropId: marketCrop,
+          seed,
+          clock: state.clock,
+          saleUnits: quantity,
+          recordViolation,
+        });
+        // The certification premium rides the paid price into cash, so it must
+        // also be printed as its own ticket line. Capture the pre-certification
+        // price to keep the grade haircut and the premium from double-counting.
+        const priceBeforeCertification = price;
+        price = Math.max(
+          1,
+          Math.round(price * (1 + certificationOutcome.premiumPct / 100)),
+        );
+        const certificationPremiumCents = Math.max(
+          0,
+          Math.round(settlement.paidQuantityBu * price) -
+            Math.round(settlement.paidQuantityBu * priceBeforeCertification),
+        );
         const inspectionDockage = reveal?.dockageCents ?? 0;
-        // The grade haircut is already embedded in `price`. The ticket prints
-        // it from the RAW quote so the line is real, but cash is never debited
-        // for it twice: only the separate dockages post to the ledger.
+        // The grade haircut is embedded in the pre-certification price. The
+        // ticket prints it from the RAW quote so the line is real, but cash is
+        // never debited for it twice: only the separate dockages post to the
+        // ledger. The certification premium is a separate positive line.
         const canonicalGradeHaircutCents = gradeDiscountFromPriceCents(
           effectiveGrade,
           marketPriceCents,
@@ -1291,7 +1660,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           0,
           ticketGrossCents -
             ticketShrinkCents -
-            Math.round(settlement.paidQuantityBu * price),
+            Math.round(settlement.paidQuantityBu * priceBeforeCertification),
         );
         const extraDockageCents =
           crackedDockage + mixingDockage + inspectionDockage;
@@ -1304,7 +1673,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                 dryingGate ?? 15.5,
               );
         const sale = sellSpotLot(
-          state,
+          certificationOutcome.state,
           lot.id,
           cropId,
           quantity,
@@ -1361,12 +1730,14 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
-        // The ticket is built from the RAW quote with a real grade-haircut
-        // line. Its net reconciles to posted cash: raw gross minus the haircut
-        // equals the already-discounted per-unit price used by sellSpotLot.
+        // The ticket is built from the RAW quote with real grade-haircut and
+        // certification-premium lines. Its net reconciles to posted cash: raw
+        // gross plus the premium, minus the haircut, equals the per-unit price
+        // actually paid by sellSpotLot.
         const settlementTicketInput: SettlementTicketInput = {
           quantityBu: quantity,
           priceCentsPerBu: marketPriceCents,
+          certificationPremiumCents,
           shrinkQuantityBu: settlement.shrinkQuantityBu,
           dryingFeeCents,
           gradeDiscountCents: gradeHaircutCents,
@@ -1380,10 +1751,48 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           buyerScore,
         );
         const settlementCents = settlementTicket.netCents;
+        // Reconcile the advertised receipt to the cash the ledger actually
+        // posted. A variance means the ticket is not authoritative, so fail
+        // closed with the unchanged state instead of crediting an unverified
+        // amount.
+        const cashPosted =
+          accountBalanceCents(ledger, 'cash') -
+          accountBalanceCents(state.ledger, 'cash');
+        const reconciliation = settlementCashReconciliation(
+          settlementTicket,
+          Math.max(0, cashPosted),
+        );
+        if (!reconciliation.reconciled) {
+          return {
+            state,
+            code: 'SETTLEMENT_RECONCILIATION_FAILED',
+            data: {
+              ticketId,
+              lotId: lot.id,
+              cashPosted,
+              expectedCents: settlementTicket.netCents,
+              varianceCents: reconciliation.varianceCents,
+            },
+          };
+        }
         return {
           state: {
             ...reputedState,
             ledger,
+            elevator: {
+              tickets: state.elevator?.tickets ?? 0,
+              settlements: [
+                ...(state.elevator?.settlements ?? []),
+                {
+                  ticketId,
+                  lotId: lot.id,
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                  netCents: cashPosted,
+                  workOrderId,
+                },
+              ],
+            },
             programsState: {
               applications: reputedState.programsState?.applications ?? [],
               funds: {
@@ -1413,6 +1822,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             lotId,
+            ticketId,
+            workOrderId,
             quantity,
             dest,
             buyerId: realized.buyerId ?? dest,
@@ -1433,6 +1844,23 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             deliveryMissPenaltyCents: deliveryMissCents,
             paidQuantity: settlement.paidQuantityBu,
             priceCentsPerUnit: price,
+            ...(certificationOutcome.premiumPct > 0
+              ? { certificationPremiumPct: certificationOutcome.premiumPct }
+              : {}),
+            ...(certificationOutcome.fraudCaught
+              ? { certificationFraudCaught: true }
+              : {}),
+            ...(certificationOutcome.premiumWithheldReason === null
+              ? {}
+              : {
+                  premiumWithheldReason:
+                    certificationOutcome.premiumWithheldReason,
+                  recordsIncompleteApplicationIds:
+                    certificationOutcome.recordsIncompleteApplicationIds,
+                  suspendedApplicationIds:
+                    certificationOutcome.suspendedApplicationIds,
+                  enablingTool: 'log_certification_record',
+                }),
             rawQuoteCentsPerBu: marketPriceCents,
             ignoredArgs: [
               ...(callerPrice > 0 ? ['priceCentsPerBu'] : []),

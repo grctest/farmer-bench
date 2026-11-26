@@ -10,9 +10,17 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { POLLINATION_BOOKING_FEE_SHARE } from './apiary-booking-fee.ts';
 import {
+  contractBloomSpray,
+  FORAGE_DEARTH_GRACE_TICKS,
+  FORAGE_DEARTH_HEALTH_PER_TICK,
+  splitGate,
+} from './apiary-gates.ts';
+import {
+  type ApiaryGeographyBasis,
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
+  FORAGE_DEARTH_FLOOR,
   forageIndex,
   MITE_GROWTH_HEALTH_FLOOR,
   SMOKE_TAINT_ONSET_INDEX,
@@ -29,11 +37,13 @@ import {
 } from './calibrated-livestock.ts';
 import {
   nearestSensitiveNeighbour,
+  postCustomWorkStanding,
   recordNeighbourComplaint,
 } from './community.ts';
 import { isEventActive } from './events.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { stageForGdd } from './phenology.ts';
+import { COUNTERPARTY } from './reputation.ts';
 import {
   type ApiaryBuyerStandingState,
   withDerivedApiaryStanding,
@@ -210,7 +220,18 @@ export interface ApiaryState {
   readonly storageDays?: number;
   readonly storedGrade?: 'A' | 'B' | 'C' | 'processing';
   readonly storageLossPct?: number;
+  /** Landscape-derived siting basis; never copied from caller geography labels. */
+  readonly geographyBasis?: ApiaryGeographyBasis;
+  /** Bounded ticks of mid-season forage dearth used for starvation debits. */
+  readonly forageDearthTicks?: number;
+  /** Phase key that the direct-charge chore counter belongs to. */
+  readonly chorePhaseKey?: string;
+  /** Direct-charge apiary chores already performed in this phase. */
+  readonly choreCount?: number;
 }
+
+/** Landscape-derived geography shared with placement math. */
+export type { ApiaryGeographyBasis } from './apiary-quality.ts';
 
 /** Minimum colony population before a split leaves both halves viable. */
 export const SPLIT_MIN_POPULATION = 10_000;
@@ -241,7 +262,9 @@ export function deriveSplitReady(entry: ApiaryState, ticks: number): boolean {
 /** Bounded winter-loss risk from feed reserve, recorded deficit, mites and survivors. */
 export function deriveWinterRisk(entry: ApiaryState): WinterRiskBand {
   const reserveKg = (entry.syrupReserveKg ?? 0) + entry.colony.honeyKg;
-  const feedShort = reserveKg <= 0 || (entry.winterFeedDeficitKg ?? 0) > 0;
+  const dearth = (entry.forageDearthTicks ?? 0) > FORAGE_DEARTH_GRACE_TICKS;
+  const feedShort =
+    reserveKg <= 0 || (entry.winterFeedDeficitKg ?? 0) > 0 || dearth;
   const mites = entry.colony.miteLevel > WINTER_RISK_MITE_THRESHOLD;
   const survivors =
     entry.springSurvivors !== undefined && entry.springSurvivors <= 0;
@@ -271,6 +294,11 @@ export interface ApiaryPollinationContract {
   readonly acceptedYearIndex: number;
   readonly acceptedDay: number;
   readonly status: 'accepted' | 'settled';
+  /** Risk label advertised on the offer, retained to check the settled basis. */
+  readonly settlementRisk?: string;
+  readonly acres?: number;
+  readonly requiredHives?: number;
+  readonly coverageShortfall?: number;
   readonly fulfilledColonies?: number;
   readonly settlementCents?: number;
   readonly settlementKind?: 'delivery' | 'booking';
@@ -453,20 +481,44 @@ export function hiveMoveStress(input: {
   return { healthLoss: 0, note: 'briefed move: colonies travel clean' };
 }
 
+/**
+ * Yield sensitivity bands keyed by the catalog `pollination_effect` flag.
+ * Purpose: one authority for what "light"/"strong"/"fs25_boosted" mean, so a
+ * catalog flag change moves the engine factor through the cross-reference test.
+ * Owner: bees pollination; Sync: keep these bands aligned with the catalog row.
+ */
+export const POLLINATION_EFFECT_SENSITIVITY: Readonly<
+  Record<'light' | 'strong' | 'fs25_boosted', number>
+> = {
+  light: 0.25,
+  strong: 1,
+  fs25_boosted: 0.5,
+};
+
+/** Sensitivity published by a catalog pollination effect, if it has one. */
+export function pollinationSensitivityForEffect(
+  effect: string | null | undefined,
+): number | undefined {
+  if (effect === null || effect === undefined) return undefined;
+  return POLLINATION_EFFECT_SENSITIVITY[
+    effect as keyof typeof POLLINATION_EFFECT_SENSITIVITY
+  ];
+}
+
 /** Hive density and yield sensitivity by crop, as [hives/acre, sensitivity]. */
 const CROP_POLLINATION: Readonly<Record<string, readonly [number, number]>> = {
-  pumpkin: [1, 1],
-  canola: [0.5, 0.7],
-  sunflower: [0.5, 0.7],
-  potato: [0.5, 0.7],
-  soybean: [0.25, 0.25],
+  pumpkin: [1, POLLINATION_EFFECT_SENSITIVITY['strong']],
+  canola: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
+  sunflower: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
+  potato: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
+  soybean: [0.25, POLLINATION_EFFECT_SENSITIVITY['light']],
   apple: [1, 0.9],
   almond: [2, 1],
   buckwheat: [0.5, 0.8],
   cucumber: [1, 0.9],
   melon: [1, 0.9],
   berry: [1, 0.9],
-  alfalfa: [0.5, 0.7],
+  alfalfa: [0.5, 0.5],
   dry_bean: [0.5, 0.6],
   sugar_beet: [0.25, 0.35],
   cover_mix: [0.25, 0.3],
@@ -480,6 +532,24 @@ export function requiredHivesPerAcre(cropId: string): number {
 /** Returns how strongly a crop's yield responds to pollination. */
 export function pollinationSensitivity(cropId: string): number {
   return CROP_POLLINATION[cropId]?.[1] ?? 0;
+}
+
+/**
+ * Advisory bloom-spray/apiary conflict for a flowering pollination-dependent
+ * crop. Purpose: observation and spray-planning tools surface the risk without
+ * blocking the order. Owner: bees/pollination seam. Sync: mirrors the harvest
+ * bee-hazard rule (insecticide plus foraging colonies) in crop-completion.
+ */
+export function bloomSprayHiveRisk(input: {
+  readonly cropId: string;
+  readonly effectiveHives: number;
+  readonly sprayedAtBloom: boolean;
+}): boolean {
+  return (
+    pollinationSensitivity(input.cropId) > 0 &&
+    input.sprayedAtBloom &&
+    input.effectiveHives > 0
+  );
 }
 
 /** True when a calendar day falls inside any calibrated bloom window. */
@@ -604,6 +674,40 @@ export function effectiveHives(
   );
 }
 
+/**
+ * Weighted hive credit from rented colonies seamed onto one field by an active
+ * pollination contract. Rented colonies stay out of the farm-wide honey pool
+ * counted by `effectiveHives`, but the contracted field receives their service
+ * at both the flowering tick and harvest.
+ */
+export function rentedHivesForField(
+  state: FarmState,
+  fieldId: string,
+  yearIndex: number,
+  day: number,
+): number {
+  const rentedColonyIds = activePollinationContractColonyIds(
+    state.apiaryContracts,
+    yearIndex,
+    day,
+  );
+  if (rentedColonyIds.size === 0) return 0;
+  const fieldByColony = new Map(
+    (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam.fieldId]),
+  );
+  return state.apiary.reduce(
+    (total, apiaryEntry) =>
+      total +
+      (rentedColonyIds.has(apiaryEntry.colony.id) &&
+      apiaryEntry.colony.population > 0 &&
+      fieldByColony.get(apiaryEntry.colony.id) === fieldId
+        ? (apiaryEntry.colony.healthPct / 100) *
+          (apiaryEntry.placementFactor ?? 1)
+        : 0),
+    0,
+  );
+}
+
 /** One apiary alert published to the agent. */
 type ApiaryAlert = {
   readonly id: string;
@@ -711,7 +815,18 @@ export function apiaryAlerts(state: FarmState): readonly ApiaryAlert[] {
         severity: 'medium',
       });
     }
-    if (deriveSplitReady(entry, state.clock.ticks)) {
+    if ((entry.forageDearthTicks ?? 0) > FORAGE_DEARTH_GRACE_TICKS) {
+      alerts.push({
+        id: `apiary:starvation:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} has foraged in a dearth past the grace window: feed (manage_bees action=feed)`,
+        severity: 'high',
+        requires: 'manage_bees action=feed with syrup',
+        enablingTool: 'manage_bees action=feed',
+      });
+    }
+    const split = splitGate(entry, state.clock.ticks);
+    if (split.ready) {
       alerts.push({
         id: `apiary:split:${colony.id}`,
         kind: 'event',
@@ -959,6 +1074,13 @@ export function createApiarySystem(
             (apiaryBloomActive(day) ? 1 : WILDFLOWER_GAP_FACTOR);
           blooming = bonus.blooming;
         }
+        const forageDearth =
+          inNectarSeason &&
+          seam?.fieldId !== undefined &&
+          bloomMultiplier <= FORAGE_DEARTH_FLOOR;
+        const forageDearthTicks = forageDearth
+          ? (entry.forageDearthTicks ?? 0) + 1
+          : 0;
         const forageWeather = forageIndex({
           tMaxC: wx.tMaxC,
           tMinC: wx.tMinC,
@@ -995,6 +1117,17 @@ export function createApiarySystem(
             forageWeather: forageWeather * (1 - sitingHazard),
           },
         );
+        if (forageDearthTicks > FORAGE_DEARTH_GRACE_TICKS) {
+          colony = {
+            ...colony,
+            healthPct: Math.max(
+              0,
+              colony.healthPct -
+                FORAGE_DEARTH_HEALTH_PER_TICK * (1 - bloomMultiplier),
+            ),
+            population: Math.max(0, Math.round(colony.population * 0.999)),
+          };
+        }
         if (water.healthLoss > 0) {
           colony = {
             ...colony,
@@ -1180,6 +1313,7 @@ export function createApiarySystem(
           winterFeedDeficitKg,
           beeFeedTicksRemaining: feedEtaTicks,
           starvationTicks,
+          forageDearthTicks,
           sitingHazardFactor: sitingHazard,
           driftExposureFactor: siting?.driftExposureFactor ?? 0,
           smokeTaintPct,
@@ -1309,7 +1443,7 @@ export function createApiarySystem(
               ],
             )
           : state.ledger;
-      let pollinationRevenueCents = 0;
+      let pollinationCostCents = 0;
       const apiaryContracts = contractsWithOverlap.map((contract) => {
         if (
           contract.status !== 'accepted' ||
@@ -1351,9 +1485,20 @@ export function createApiarySystem(
         const coordinated =
           targetFieldId !== undefined &&
           pollinatorNoticeActive(state, targetFieldId, completedClock);
+        const sprayEvidence =
+          targetFieldId === undefined
+            ? { bloomSpray: false }
+            : contractBloomSpray(state, targetFieldId, contract);
+        const bloomSpray =
+          sprayEvidence.bloomSpray &&
+          targetFieldId !== undefined &&
+          floweringFieldIds.has(targetFieldId);
+        const sprayOrderId = bloomSpray
+          ? sprayEvidence.sprayOrderId
+          : undefined;
         const fallout = beekeeperFallout({
           hivesAdjacent: true,
-          bloomSpray: true,
+          bloomSpray,
           coordinated,
         });
         const forage = forageIndex({
@@ -1366,7 +1511,11 @@ export function createApiarySystem(
           droughtSeverity,
         });
         const forageScale = Math.max(0.4, Math.min(1, forage));
-        const feeFactor = (1 - fallout.feeDockShare) * forageScale;
+        const coverage =
+          contract.requiredHives !== undefined && contract.requiredHives > 0
+            ? Math.min(1, fulfilledColonies / contract.requiredHives)
+            : 1;
+        const feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage;
         const settlementKind = fulfilledColonies > 0 ? 'delivery' : 'booking';
         const settlementCents =
           fulfilledColonies > 0
@@ -1383,7 +1532,16 @@ export function createApiarySystem(
             `pollination contract ${contract.id} settlement is unsafe`,
           );
         }
-        pollinationRevenueCents += settlementCents;
+        pollinationCostCents += settlementCents;
+        const deliveryBasis =
+          fulfilledColonies > 0
+            ? `${fulfilledColonies} colonies flowered ${contract.bloomOverlapDays ?? 0} day(s) in the window; forage ${forageScale.toFixed(2)}, coordination ${coordinated ? 'on' : 'off'}, bloom spray ${bloomSpray ? 'on' : 'off'}${sprayOrderId === undefined ? '' : ` (${sprayOrderId})`}`
+            : (contract.bloomOverlapDays ?? 0) === 0
+              ? 'no flowering overlap during the rental window'
+              : 'no live delivered colony';
+        const riskMismatch =
+          contract.settlementRisk !== undefined &&
+          !deliveryBasis.includes(contract.settlementRisk);
         return {
           ...contract,
           status: 'settled' as const,
@@ -1398,21 +1556,25 @@ export function createApiarySystem(
             calibratedPollinationFeeCentsPerHive(),
           beekeeperFeeDockShare:
             fulfilledColonies > 0 ? fallout.feeDockShare : 0,
-          deliveryBasis:
-            fulfilledColonies > 0
-              ? `${fulfilledColonies} colonies flowered ${contract.bloomOverlapDays ?? 0} day(s) in the window; forage ${forageScale.toFixed(2)}, coordination ${coordinated ? 'on' : 'off'}`
-              : (contract.bloomOverlapDays ?? 0) === 0
-                ? 'no flowering overlap during the rental window'
-                : 'no live delivered colony',
-          ...(fulfilledColonies === 0
+          ...(fulfilledColonies > 0
             ? {
-                settlementNote:
-                  'booking fee only: no field pollination delivery recorded',
+                bloomSpray,
+                ...(sprayOrderId === undefined ? {} : { sprayOrderId }),
               }
             : {}),
+          deliveryBasis,
+          ...(fulfilledColonies === 0
+            ? {
+                settlementNote: `booking fee only: no field pollination delivery recorded${riskMismatch ? `; offered risk ${contract.settlementRisk} differs from delivery basis` : ''}`,
+              }
+            : riskMismatch
+              ? {
+                  settlementNote: `offered settlement risk (${contract.settlementRisk}) differs from recorded delivery basis`,
+                }
+              : {}),
         };
       });
-      if (!Number.isSafeInteger(pollinationRevenueCents)) {
+      if (!Number.isSafeInteger(pollinationCostCents)) {
         throw new RangeError('pollination contract settlements are unsafe');
       }
       apiary = withDerivedApiaryStanding({
@@ -1420,21 +1582,21 @@ export function createApiarySystem(
         apiary,
         apiaryContracts,
       }).apiary;
-      if (pollinationRevenueCents > 0) {
+      if (pollinationCostCents > 0) {
         ledger = postLedgerEntry(
           ledger,
           completedClock,
-          'Settle apiary pollination contracts',
+          'Pay apiary pollination contracts',
           [
             {
-              accountId: 'cash',
+              accountId: 'contractor_expense',
               direction: 'debit',
-              amountCents: pollinationRevenueCents,
+              amountCents: pollinationCostCents,
             },
             {
-              accountId: 'livestock_sales',
+              accountId: 'cash',
               direction: 'credit',
-              amountCents: pollinationRevenueCents,
+              amountCents: pollinationCostCents,
             },
           ],
         );
@@ -1442,13 +1604,30 @@ export function createApiarySystem(
       const nearestBeekeeper = state.neighbours?.find(
         (neighbour) => neighbour.kind === 'beekeeper',
       );
-      let neighboursAfter = state.neighbours;
+      const newlyDelivered = apiaryContracts.filter(
+        (contract, index) =>
+          contract.status === 'settled' &&
+          contract.pollinationDelivered === true &&
+          contractsWithOverlap[index]?.status === 'accepted',
+      );
+      let stateWithContractStanding = state;
+      if (newlyDelivered.length > 0 && nearestBeekeeper !== undefined) {
+        stateWithContractStanding = postCustomWorkStanding(
+          state,
+          COUNTERPARTY.beekeeper,
+          nearestBeekeeper.id,
+          Math.min(5, newlyDelivered.length * 2),
+          'pollination contract delivered',
+          completedClock,
+        );
+      }
+      let neighboursAfter = stateWithContractStanding.neighbours;
       if (beekeeperHit > 0 && nearestBeekeeper !== undefined) {
         const complaints = Math.max(1, Math.round(beekeeperHit / 12));
         for (let index = 0; index < complaints; index += 1) {
           neighboursAfter = recordNeighbourComplaint(
             {
-              ...state,
+              ...stateWithContractStanding,
               ...(neighboursAfter === undefined
                 ? {}
                 : { neighbours: neighboursAfter }),
@@ -1459,7 +1638,7 @@ export function createApiarySystem(
         }
       }
       return {
-        ...state,
+        ...stateWithContractStanding,
         apiary,
         ledger,
         // Stung stock pay for hives dumped on their lanes.
@@ -1484,7 +1663,7 @@ export function createApiarySystem(
                 (seam) => !removedColonyIds.has(seam.colonyId),
               ),
             }),
-        ...(neighboursAfter === state.neighbours
+        ...(neighboursAfter === stateWithContractStanding.neighbours
           ? {}
           : { neighbours: neighboursAfter }),
         notices: [
@@ -1509,7 +1688,7 @@ export function createApiarySystem(
             : []),
         ],
         finance:
-          pollinationRevenueCents > 0
+          pollinationCostCents > 0
             ? {
                 ...state.finance,
                 cashCents: accountBalanceCents(ledger, 'cash'),

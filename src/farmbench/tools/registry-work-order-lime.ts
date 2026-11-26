@@ -2,6 +2,7 @@
  * Lime work-order creation (split from `registry-work-orders.ts` for the
  * 1,250-line file-size gate). Pure move with re-export; no behavior change.
  */
+import { applyLime } from '../engine/soil.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   asRecord,
@@ -96,67 +97,66 @@ export function createLimeWorkOrder(
       data: { productId, requestedTons, availableTons },
     };
   }
-  // Lime-capable spreader: booking the load on the wrong machine hires the
-  // emergency custom run at peak rates — confirm capability up front.
-  const limeCapableRaw =
-    input['spreaderLimeCapable'] ?? input['spreader_lime_capable'];
-  if (limeCapableRaw === false) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: {
-        field: 'spreaderId',
-        reason: 'liming requires a lime-capable spreader',
-      },
-    };
-  }
+  // Lime-capable spreader: the gate resolves an owned unit against the
+  // catalog and requires the factory kit. There is no caller-optional legacy
+  // path: without a kitted spreader the full sufficiency benefit cannot be
+  // booked, so the load is refused before any inventory or ledger mutation.
   const limeSpreaderId = stringArgAny(input, 'spreaderId', 'spreader_id');
   const limeIncorporationRaw =
     input['incorporationPlanned'] ?? input['incorporation_planned'];
-  // lime-capable spreader gate against the equipment catalog.
-  // A spreaderId naming a non-spreader (or unknown machine) is rejected with
-  // a dedicated code; omitting it keeps the explicitly provisional legacy
-  // path (full pH credit without a capability check, pending external review)
-  // and ships a logged warning on the order so the gap stays auditable.
-  if (limeSpreaderId.length > 0) {
-    const machine = state.machinery.machines.find(
-      (candidate) =>
-        candidate.machineId === limeSpreaderId ||
-        candidate.equipmentId === limeSpreaderId,
+  const spreaderMachine =
+    limeSpreaderId.length > 0
+      ? state.machinery.machines.find(
+          (candidate) =>
+            candidate.machineId === limeSpreaderId ||
+            candidate.equipmentId === limeSpreaderId,
+        )
+      : undefined;
+  const catalogMachine = context?.catalog?.equipment.machines.find(
+    (candidate) =>
+      candidate.id === (spreaderMachine?.equipmentId ?? limeSpreaderId) ||
+      candidate.id === limeSpreaderId,
+  );
+  const spreaderDenied = (
+    reason: string,
+    enablingTool: 'buy_machine' | 'configure_machine',
+  ): ToolInvocationResult => ({
+    state,
+    code: 'LIME_SPREADER_REQUIRED',
+    data: {
+      spreaderId: limeSpreaderId.length > 0 ? limeSpreaderId : null,
+      reason,
+      enablingTool,
+    },
+  });
+  if (spreaderMachine === undefined) {
+    return spreaderDenied(
+      'lime requires an owned lime-capable spreader',
+      'buy_machine',
     );
-    const catalogMachine = context?.catalog?.equipment.machines.find(
-      (candidate) =>
-        candidate.id === (machine?.equipmentId ?? limeSpreaderId) ||
-        candidate.id === limeSpreaderId,
-    );
-    const kind = catalogMachine?.kind;
-    const haystack =
-      `${machine?.equipmentId ?? ''} ${machine?.machineId ?? ''} ${limeSpreaderId}`.toLowerCase();
-    const looksCapable =
-      kind === 'spreader' ||
-      (kind === undefined &&
-        (haystack.includes('lime') || haystack.includes('spread')));
-    if (machine === undefined && catalogMachine === undefined) {
-      return {
-        state,
-        code: 'LIME_SPREADER_INCOMPATIBLE',
-        data: {
-          spreaderId: limeSpreaderId,
-          reason: 'unknown spreader machine',
-        },
-      };
-    }
-    if (!looksCapable) {
-      return {
-        state,
-        code: 'LIME_SPREADER_INCOMPATIBLE',
-        data: {
-          spreaderId: limeSpreaderId,
-          reason: 'lime requires a lime-capable spreader (kind spreader)',
-        },
-      };
-    }
   }
+  if (
+    catalogMachine === undefined ||
+    catalogMachine.kind !== 'spreader' ||
+    !catalogMachine.capabilities.includes('fertilize')
+  ) {
+    return spreaderDenied(
+      'lime requires a spreader with the fertilize capability',
+      'buy_machine',
+    );
+  }
+  if (
+    !spreaderMachine.configure?.installedOptions?.includes('lime_spreader_kit')
+  ) {
+    return spreaderDenied(
+      'lime requires the lime_spreader_kit factory option',
+      'configure_machine',
+    );
+  }
+  // An omitted incorporation flag is a surface pass: only ~30% of the pH
+  // correction is credited now, full credit needs an explicit incorporation.
+  const incorporationPlanned =
+    typeof limeIncorporationRaw === 'boolean' ? limeIncorporationRaw : false;
   const limeOrder = createOperationWorkOrder(
     state,
     'fertilize',
@@ -164,10 +164,8 @@ export function createLimeWorkOrder(
     {
       kind: 'lime_soil',
       tonsPerAcre: rateValue,
-      ...(limeSpreaderId.length === 0 ? {} : { spreaderId: limeSpreaderId }),
-      ...(typeof limeIncorporationRaw !== 'boolean'
-        ? {}
-        : { incorporationPlanned: limeIncorporationRaw }),
+      spreaderId: limeSpreaderId,
+      incorporationPlanned,
     },
   );
   if (limeOrder.code !== 'OK') return limeOrder;
@@ -175,13 +173,33 @@ export function createLimeWorkOrder(
     requireRunnable: true,
   });
   if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;
-  if (limeSpreaderId.length > 0) return booked;
+  // Pre-consumption disclosure: the rate, field area, published working width
+  // and the expected pH step are visible before the lime tons are spent. The
+  // rate is locked once the pass completes, so a mis-set rate is not silently
+  // discovered as a yield shortfall after the fact.
+  const effectiveRate = incorporationPlanned
+    ? rateValue
+    : Math.max(0.05, rateValue * 0.3);
+  const expectedPhDelta =
+    Math.round(
+      (applyLime(field.soil, effectiveRate).ph - field.soil.ph) * 1000,
+    ) / 1000;
+  const bookedData = asRecord(booked.data);
+  const priorWarnings = Array.isArray(bookedData['warnings'])
+    ? (bookedData['warnings'] as string[])
+    : [];
   return {
     ...booked,
     data: {
-      ...asRecord(booked.data),
+      ...bookedData,
+      tonsPerAcre: rateValue,
+      fieldAcres: acres,
+      workingWidthM: catalogMachine?.working_width_m ?? null,
+      incorporationPlanned,
+      expectedPhDelta,
       warnings: [
-        'lime_spreader_unspecified:legacy_full_credit_provisional_pending_M9_09',
+        ...priorWarnings,
+        `lime rate ${rateValue} t/ac is locked at completion; expected pH change ${expectedPhDelta}${incorporationPlanned ? '' : ' (surface credit only, pending incorporation)'}`,
       ],
     },
   };

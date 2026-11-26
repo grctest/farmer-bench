@@ -1,5 +1,5 @@
 /** Centralizes runtime schemas and TypeScript types shared by catalog modules. */
-import { type Static, Type } from '@sinclair/typebox';
+import { type Static, type TString, Type } from '@sinclair/typebox';
 
 const SourceSchema = Type.Union([
   Type.Literal('estimate'),
@@ -257,11 +257,46 @@ export type CropDefinition = Static<typeof CropDefinitionSchema>;
 
 const AnimalSourceSchema = ProvenanceSchema;
 
+/**
+ * Canonical animal catalog ids.
+ *
+ * Purpose: the public anchor joining catalog JSON animal rows, buy-tool species
+ * arguments and livestock engine lookups. Owner: catalog/schemas.ts; Sync: must
+ * cover every id in catalog/data/animals/animals.json and stay aligned with the
+ * species caps in the livestock buy handler.
+ */
+export const ANIMAL_IDS = [
+  'layer',
+  'broiler',
+  'beef_cow_calf',
+  'feedlot',
+  'sheep',
+  'swine',
+  'dairy_cow',
+  'guardian_dog',
+  'bees',
+] as const;
+
+/** Canonical animal id derived from the animal catalog union. */
+export type AnimalId = (typeof ANIMAL_IDS)[number];
+
+/** TypeBox schema validating an animal id against the canonical catalog union. */
+export const AnimalIdSchema = Type.Union(
+  ANIMAL_IDS.map((id) => Type.Literal(id)),
+);
+
+/**
+ * Closed animal-id validator that keeps a `string` static type so existing
+ * catalog/tool assignments stay assignable while runtime validation rejects
+ * out-of-catalog ids such as `fish`.
+ */
+const ClosedAnimalIdSchema = AnimalIdSchema as unknown as TString;
+
 /** TypeBox schema validating the manure facility definition section of the catalog. */
 export const ManureFacilityDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
-    species_id: Type.String({ minLength: 1 }),
+    species_id: ClosedAnimalIdSchema,
     stage: Type.String({ minLength: 1 }),
     is_cfo: Type.Boolean(),
     design_head_capacity: Type.Integer({ minimum: 0 }),
@@ -274,7 +309,7 @@ export const ManureFacilityDefinitionSchema = Type.Object(
 /** TypeBox schema validating the animal definition section of the catalog. */
 export const AnimalDefinitionSchema = Type.Object(
   {
-    id: Type.String({ minLength: 1 }),
+    id: ClosedAnimalIdSchema,
     name: Type.String({ minLength: 1 }),
     units: Type.String({ minLength: 1 }),
     housing: Type.String({ minLength: 1 }),
@@ -287,6 +322,7 @@ export const AnimalDefinitionSchema = Type.Object(
     daily_manure_kg_per_head: Type.Number({ minimum: 0 }),
     provenance: AnimalSourceSchema,
     purchase_price_cents_per_head: Type.Optional(Type.Integer({ minimum: 1 })),
+    purchase_age_days: Type.Optional(Type.Integer({ minimum: 0 })),
   },
   { additionalProperties: false },
 );
@@ -334,6 +370,12 @@ export const MarketChannelSchema = Type.Object(
     labour_minutes_per_unit: Type.Optional(Type.Number({ minimum: 0 })),
     /** Certification ID the channel requires, if any. */
     requires_certification: Type.Optional(Type.String({ minLength: 1 })),
+    /**
+     * Named buyer-staff counterparty that receives deliveries at this channel.
+     * Purpose: lets buyer negotiations address the same reputation record the
+     * sale outlet prices. Sync: must match `COUNTERPARTY.elevatorStaff`.
+     */
+    buyer_contact_id: Type.Optional(Type.String({ minLength: 1 })),
     provenance: ProvenanceSchema,
   },
   { additionalProperties: false },
@@ -656,6 +698,20 @@ export const CommunityCatalogSchema = Type.Object(
       ),
       { minItems: 1 },
     ),
+    /** Named lessors that leases can bind to; legacy bundles may omit them. */
+    landlords: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            id: Type.String({ minLength: 1 }),
+            name: Type.String({ minLength: 1 }),
+            acres: Type.Integer({ minimum: 0 }),
+          },
+          { additionalProperties: false },
+        ),
+        { minItems: 1 },
+      ),
+    ),
     provenance: ProvenanceSchema,
   },
   { additionalProperties: false },
@@ -667,6 +723,10 @@ export type CommunityCatalog = Static<typeof CommunityCatalogSchema>;
 export type CommunityNeighbourDefinition = Static<
   typeof CommunityCatalogSchema
 >['neighbours'][number];
+/** Validated named lessor definition record derived from its TypeBox schema. */
+export type CommunityLandlordDefinition = NonNullable<
+  Static<typeof CommunityCatalogSchema>['landlords']
+>[number];
 
 const SENSOR_KIND_IDS = [
   'soil_moisture',
@@ -1134,7 +1194,7 @@ export const GeneticReferenceAnimalSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
     name: Type.String({ minLength: 1 }),
-    species_id: Type.String({ minLength: 1 }),
+    species_id: ClosedAnimalIdSchema,
     role: Type.Union([Type.Literal('sire'), Type.Literal('dam')]),
     epds: Type.Record(Type.String({ minLength: 1 }), Type.Number()),
     inbreeding_coefficient: Type.Number({ minimum: 0, maximum: 1 }),

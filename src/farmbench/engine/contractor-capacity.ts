@@ -8,7 +8,13 @@
  * `CONTRACTOR_UNAVAILABLE` together with the next week that still has room.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { contractorRate } from './commercial-helpers.ts';
+import {
+  CONTRACTOR_RATE_CEILING_MULTIPLE,
+  contractorRate,
+} from './commercial-helpers.ts';
+
+/** Published ceiling multiple, re-exported for capacity-model callers. */
+export { CONTRACTOR_RATE_CEILING_MULTIPLE };
 
 /** Contractor services that share the capacity model but keep their own seasonal curve. */
 export type ContractorService =
@@ -22,8 +28,21 @@ export type ContractorService =
   | 'plant'
   | 'drill';
 
+/** Published service ids accepted by booking handlers and state invariants. */
+export const CONTRACTOR_SERVICE_IDS: readonly ContractorService[] = [
+  'combine_harvest',
+  'spraying',
+  'hauling',
+  'tiling',
+  'baling',
+  'trucking',
+  'till',
+  'plant',
+  'drill',
+];
+
 /** Provisional base price for each service in cents per acre-equivalent unit. */
-const BASE_RATE_CENTS: Record<ContractorService, number> = {
+export const BASE_RATE_CENTS: Record<ContractorService, number> = {
   combine_harvest: 3500,
   spraying: 900,
   hauling: 700,
@@ -36,7 +55,7 @@ const BASE_RATE_CENTS: Record<ContractorService, number> = {
 };
 
 /** Week of the March-1 crop year at which NPC demand for each service peaks. */
-const PEAK_WEEK: Record<ContractorService, number> = {
+export const PEAK_WEEK: Record<ContractorService, number> = {
   combine_harvest: 30,
   spraying: 16,
   hauling: 31,
@@ -49,10 +68,10 @@ const PEAK_WEEK: Record<ContractorService, number> = {
 };
 
 /** Width in weeks of the seasonal demand window for each service. */
-const SEASON_SPREAD_WEEKS = 3;
+export const SEASON_SPREAD_WEEKS = 3;
 
 /** Base weekly crew-day pool for each service before seeded variation. */
-const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
+export const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
   combine_harvest: 24,
   spraying: 40,
   hauling: 60,
@@ -63,9 +82,6 @@ const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
   plant: 30,
   drill: 20,
 };
-
-/** Published ceiling multiple applied to the base rate. */
-export const CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5;
 
 /** Fraction of a locked booking forfeited when the agent cancels before use. */
 export const CONTRACTOR_CANCELLATION_PCT = 0.25;
@@ -91,15 +107,19 @@ export function contractorPoolCrewDays(
   seed: string,
   service: ContractorService,
   weekIndex: number,
+  yearIndex = 0,
 ): number {
   if (!Number.isSafeInteger(weekIndex) || weekIndex < 0) {
     throw new RangeError('week index must be a non-negative safe integer');
   }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
   const draw = uniform(
     seed,
     'contractors',
-    weekIndex * 7,
-    rngPhaseCoordinate(0, 'Morning', service, weekIndex.toString()),
+    yearIndex * 365 + weekIndex * 7,
+    rngPhaseCoordinate(yearIndex, 'Morning', service, weekIndex.toString()),
     0,
   );
   const base = BASE_POOL_CREW_DAYS[service];
@@ -116,17 +136,21 @@ export function contractorBookedShare(
   seed: string,
   service: ContractorService,
   weekIndex: number,
+  yearIndex = 0,
 ): number {
   if (!Number.isSafeInteger(weekIndex) || weekIndex < 0) {
     throw new RangeError('week index must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
   }
   const weeksFromPeak = (weekIndex - PEAK_WEEK[service]) / SEASON_SPREAD_WEEKS;
   const seasonal = Math.exp(-0.5 * weeksFromPeak * weeksFromPeak);
   const noise = uniform(
     seed,
     'contractors',
-    weekIndex * 7 + 1,
-    rngPhaseCoordinate(0, 'Morning', service, weekIndex.toString()),
+    yearIndex * 365 + weekIndex * 7 + 1,
+    rngPhaseCoordinate(yearIndex, 'Morning', service, weekIndex.toString()),
     1,
   );
   // NPC farms book progressively harder as the window approaches, and no week
@@ -187,7 +211,48 @@ export function nextWeekWithCapacity(
   return null;
 }
 
-/** A confirmed contractor booking with its locked rate. */
+/**
+ * Returns the first week whose physical pool can absorb `crewDays`.
+ * Purpose: a published `nextAvailableWeek` must be a week a retry can actually
+ * book, not merely a week with a nonzero percentage. Owner: this capacity
+ * model, which already owns the pool and reputation drawdown. Sync: callers
+ * pass the same per-week quotes and context used to price the booking, so a
+ * hint and a later booking agree; the returned index is relative to the quote
+ * array and callers add their own week offset.
+ */
+export function nextWeekWithCapacityFor(
+  quotes: readonly ContractorWeekQuote[],
+  fromWeek: number,
+  crewDays: number,
+  context: ContractorCapacityContext = {},
+): number | null {
+  if (!Number.isSafeInteger(fromWeek) || fromWeek < 0) {
+    throw new RangeError('from week must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
+    throw new RangeError('crew days must be a positive safe integer');
+  }
+  for (let week = fromWeek; week < quotes.length; week += 1) {
+    const quote = quotes[week];
+    if (quote === undefined) continue;
+    const remaining = contractorAdjustedRemainingPct(quote, context);
+    const availableCrewDays = Math.floor(
+      (remaining / 100) * quote.poolCrewDays,
+    );
+    if (availableCrewDays >= crewDays) return week;
+  }
+  return null;
+}
+
+/**
+ * A confirmed contractor booking with its locked rate.
+ * Purpose: the capacity reservation returned to a booking caller, carrying the
+ * state-derived quote it was priced at. Owner: engine/contractor-capacity.ts.
+ * Sync: `cancellationPenaltyCents` is the quoted 25% of the booked rate times
+ * crew-days; tool handlers re-derive the authoritative charge from the locked
+ * cost persisted on the scheduled item, so never treat this field as a price
+ * input or raise a caller-supplied offer to change it.
+ */
 export interface ContractorBooking {
   readonly service: ContractorService;
   readonly weekIndex: number;
@@ -230,10 +295,16 @@ export function contractorWeekQuote(
   seed: string,
   service: ContractorService,
   weekIndex: number,
+  yearIndex = 0,
 ): ContractorWeekQuote {
-  const poolCrewDays = contractorPoolCrewDays(seed, service, weekIndex);
+  const poolCrewDays = contractorPoolCrewDays(
+    seed,
+    service,
+    weekIndex,
+    yearIndex,
+  );
   const bookedCrewDays = Math.round(
-    poolCrewDays * contractorBookedShare(seed, service, weekIndex),
+    poolCrewDays * contractorBookedShare(seed, service, weekIndex, yearIndex),
   );
   const remainingCapacityPct = contractorRemainingCapacityPct(
     poolCrewDays,
@@ -260,7 +331,8 @@ export function contractorWeekQuote(
  *
  * The offered price is accepted as an argument only to prove that raising it
  * cannot create crews: at 0% remaining capacity the booking fails with
- * `CONTRACTOR_UNAVAILABLE` regardless of the offer.
+ * `CONTRACTOR_UNAVAILABLE` regardless of the offer. Nothing here reads the
+ * offer for allocation, rate, or the forfeiture recorded on the booking.
  */
 export function bookContractor(options: {
   readonly seed: string;
@@ -270,15 +342,25 @@ export function bookContractor(options: {
   readonly offeredRateCents?: number;
   readonly bookedCrewDays?: number;
   readonly contractorScore?: number;
+  readonly acres?: number;
+  readonly yearIndex?: number;
 }): ContractorBookingResult {
-  const { seed, service, weekIndex, crewDays } = options;
+  const { seed, service, weekIndex, crewDays, yearIndex = 0 } = options;
   if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
     throw new RangeError('crew days must be a positive safe integer');
   }
-  const quote = contractorWeekQuote(seed, service, weekIndex);
+  const quote = contractorWeekQuote(seed, service, weekIndex, yearIndex);
   const remainingCapacityPct = contractorAdjustedRemainingPct(quote, options);
-  const availableCrewDays = Math.floor(
-    (remainingCapacityPct / 100) * quote.poolCrewDays,
+  // Standing changes queue priority, never headcount: cap the adjusted figure
+  // at the physically free crew-days so a trusted farm cannot book more than
+  // the regional pool actually holds.
+  const physicalFreePct = contractorRemainingCapacityPct(
+    quote.poolCrewDays,
+    quote.bookedCrewDays + (options.bookedCrewDays ?? 0),
+  );
+  const availableCrewDays = Math.min(
+    Math.floor((remainingCapacityPct / 100) * quote.poolCrewDays),
+    Math.floor((physicalFreePct / 100) * quote.poolCrewDays),
   );
   if (remainingCapacityPct > 0 && crewDays <= availableCrewDays) {
     const rateCents = contractorQuotedRateCents(
@@ -300,15 +382,15 @@ export function bookContractor(options: {
   }
   // Fully booked (or too little room for the request): report the next week
   // whose pool can actually absorb this crew size. No price changes that.
-  const remainingByWeek: number[] = [];
-  for (let week = weekIndex; week <= weekIndex + 8; week += 1) {
-    const candidate = contractorWeekQuote(seed, service, week);
-    const candidateAvailable = Math.floor(
-      (candidate.remainingCapacityPct / 100) * candidate.poolCrewDays,
-    );
-    remainingByWeek.push(candidateAvailable >= crewDays ? 100 : 0);
-  }
-  const nextOffset = nextWeekWithCapacity(remainingByWeek, 0);
+  const candidateQuotes = Array.from({ length: 9 }, (_unused, offset) =>
+    contractorWeekQuote(seed, service, weekIndex + offset, yearIndex),
+  );
+  const nextOffset = nextWeekWithCapacityFor(
+    candidateQuotes,
+    0,
+    crewDays,
+    options,
+  );
   return {
     ok: false,
     code: 'CONTRACTOR_UNAVAILABLE',
@@ -379,8 +461,9 @@ export function applyContractorBookings(
 
 /**
  * Adjusts the share of a regional contractor pool available to this farm from
- * its contractor reputation. Neutral (50) is unchanged; a blacklisted farm sees
- * less capacity and a trusted one sees slightly more.
+ * its contractor reputation. Neutral (50) is unchanged; this is a
+ * priority/allocation signal, so callers such as bookContractor cap the
+ * resulting headcount at the physically free crew-days.
  */
 export function reputationAdjustedContractorCapacityPct(
   remainingCapacityPct: number,

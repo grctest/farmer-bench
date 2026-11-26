@@ -20,7 +20,17 @@ import type { TickSystem } from './tick.ts';
 
 const ELEVATOR_SLOT_DAYS = 7;
 const ELEVATOR_DAILY_CAPACITY_UNITS = 5_000;
-const ELEVATOR_NPC_SHARE_PCT = 40;
+
+/** Published NAV return (bps) at full contractor capacity of one elevator day. */
+export const NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20;
+
+/** Booked elevator units for one definition: its published contractor share. */
+export function competitorBookedUnits(
+  definition: CompetitorDefinition,
+): number {
+  const pct = Math.max(0, Math.min(100, definition.contractor_capacity_pct));
+  return Math.round((ELEVATOR_DAILY_CAPACITY_UNITS * pct) / 100);
+}
 
 const DAILY_RETURN_BPS: Readonly<
   Record<CompetitorDefinition['behaviour'], number>
@@ -84,28 +94,43 @@ function competitorState(
   };
 }
 
-/** Elevator slots. */
+/**
+ * Rolling seven-day shared elevator slots.
+ * Purpose: keep one contested window that survives both the daily refresh and
+ * the crop-year boundary, so a farm reservation is never silently dropped.
+ * Owner: competitor arena. Sync: slot ids are `SLOT-<year>-<day>` with a
+ * modulo-365 day; farm reservations mirror `state.scheduled` deliveries.
+ */
 function elevatorSlots(
   catalog: CompetitorCatalog,
   yearIndex: number,
   startDay: number,
+  previous: readonly SharedElevatorSlotState[] = [],
 ): SharedElevatorSlotState[] {
-  const first = catalog.competitors[0]?.id;
-  const days = Array.from(
+  const firstDefinition = catalog.competitors[0];
+  const first = firstDefinition?.id;
+  const bookedUnits =
+    firstDefinition === undefined ? 0 : competitorBookedUnits(firstDefinition);
+  const absoluteDays = Array.from(
     { length: ELEVATOR_SLOT_DAYS },
     (_unused, index) => startDay + index,
-  ).filter((day) => day >= 1 && day <= 365);
-  return days.map((day) => {
+  );
+  return absoluteDays.map((absolute) => {
+    const day = ((absolute - 1) % 365) + 1;
+    const slotYear = yearIndex + Math.floor((absolute - 1) / 365);
+    const id = `SLOT-${slotYear}-${String(day).padStart(3, '0')}`;
     const capacityUnits = ELEVATOR_DAILY_CAPACITY_UNITS;
-    const bookedUnits = Math.round(
-      (capacityUnits * ELEVATOR_NPC_SHARE_PCT) / 100,
-    );
+    const prior = previous.find((slot) => slot.id === id);
     return {
-      id: `SLOT-${yearIndex}-${String(day).padStart(3, '0')}`,
+      id,
       elevatorId: catalog.shared_market_id,
       day,
       capacityUnits,
       bookedUnits,
+      farmBookedUnits: Math.max(
+        0,
+        Math.min(capacityUnits, prior?.farmBookedUnits ?? 0),
+      ),
       ...(first === undefined ? {} : { ownerId: first }),
     };
   });
@@ -148,14 +173,28 @@ export function createCompetitorSystem(catalog: CompetitorCatalog): TickSystem {
         return state;
       }
       const competitors = (arena.competitors ?? []).map((competitor) => {
-        const behaviour =
-          definitions.get(competitor.id)?.behaviour ?? 'balanced';
+        const definition = definitions.get(competitor.id);
+        const behaviour = definition?.behaviour ?? 'balanced';
         const daily = DAILY_RETURN_BPS[behaviour];
+        const capacityUnits =
+          definition === undefined ? 0 : competitorBookedUnits(definition);
+        const customWorkBps = Math.round(
+          (capacityUnits / ELEVATOR_DAILY_CAPACITY_UNITS) *
+            NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY,
+        );
+        const crew = definition?.labour_crew ?? competitor.labourCrew ?? 0;
+        const machines =
+          definition?.machine_count ?? competitor.machineCount ?? 0;
+        const crops =
+          definition?.crop_ids?.length ?? competitor.cropIds?.length ?? 0;
+        const capacityBps = Math.min(20, crew + machines + crops);
         const phaseNoise =
           competitorJitter(
             `${arena.sharedMarketId ?? 'arena'}:${competitor.id}:${clock.yearIndex}:${clock.day}`,
           ) * 2;
-        const returnBps = Math.round(daily + phaseNoise);
+        const returnBps = Math.round(
+          daily + customWorkBps + capacityBps + phaseNoise,
+        );
         const navCents = Math.max(
           0,
           Math.round((competitor.navCents ?? 0) * (1 + returnBps / 10_000)),
@@ -176,7 +215,12 @@ export function createCompetitorSystem(catalog: CompetitorCatalog): TickSystem {
         competitors: {
           ...arena,
           competitors,
-          elevatorSlots: elevatorSlots(catalog, clock.yearIndex, clock.day),
+          elevatorSlots: elevatorSlots(
+            catalog,
+            clock.yearIndex,
+            clock.day,
+            arena.elevatorSlots,
+          ),
           lastUpdateYearIndex: clock.yearIndex,
           lastUpdateDay: clock.day,
         },
@@ -192,7 +236,12 @@ export function publicCompetitorRows(
   return [...(arena?.competitors ?? [])];
 }
 
-/** Aggregate shared-capacity summary used by the arena tools. */
+/**
+ * Aggregate shared-capacity summary used by the arena tools.
+ * Purpose: one authority label for which contractor capacity model applies.
+ * Owner: competitor arena engine. Sync: both `get_shared_market` and
+ * `get_competitors` spread this summary, so the discriminator cannot drift.
+ */
 export function competitorArenaSummary(
   arena: CompetitorArenaState | undefined,
 ): {
@@ -201,6 +250,7 @@ export function competitorArenaSummary(
   readonly totalAcres: number;
   readonly npcLabourCrew: number;
   readonly npcContractorCapacityPct: number;
+  readonly contractorSource: 'npc_arena' | 'seeded_regional_market';
   readonly elevatorCapacityUnits: number;
   readonly elevatorBookedUnits: number;
 } {
@@ -209,6 +259,8 @@ export function competitorArenaSummary(
   return {
     sharedMarketId: arena?.sharedMarketId ?? null,
     competitorCount: competitors.length,
+    contractorSource:
+      competitors.length > 0 ? 'npc_arena' : 'seeded_regional_market',
     totalAcres: competitors.reduce(
       (total, competitor) => total + competitor.acres,
       0,

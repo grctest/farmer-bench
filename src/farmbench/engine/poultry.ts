@@ -11,6 +11,7 @@ import type { SimClock } from './clock.ts';
 import { checkHousingCapacity, housingOccupancy } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
+import { weightAtAgeKg } from './livestock-growth.ts';
 import type {
   FarmState,
   HerdState,
@@ -130,7 +131,7 @@ export function registerPoultryCycle(
           placementYearIndex: state.clock.yearIndex,
           placementDay: state.clock.day,
           photoperiodHours: STIMULATORY_LIGHT_HOURS,
-          shellQualityPct: 96,
+          shellQualityPct: 100,
         }
       : undefined;
   return {
@@ -307,13 +308,23 @@ export function placeChicks(
     placementDay: clock.day,
     shellQualityPct: 96,
   };
+  // A placed cohort starts its age clock at zero. Without this stamp every
+  // age-keyed broiler mechanic (ration phase, brooder assessment, cull class,
+  // growth readout) silently falls back or is skipped on the hatchery path.
+  const placed = {
+    ...herd,
+    head: herd.head + batch.hatched,
+    poultryCycle: { ...cycle, batches },
+    ...(herd.speciesId === 'broiler'
+      ? {
+          daysSinceBirth: 0,
+          avgWeightKg: weightAtAgeKg(herd.speciesId, 0),
+        }
+      : {}),
+  };
   return {
     ok: true,
-    state: withHerd(state, herdId, {
-      ...herd,
-      head: herd.head + batch.hatched,
-      poultryCycle: { ...cycle, batches },
-    }),
+    state: withHerd(state, herdId, placed),
     data: { id: batchId, costCents: 0 },
     ...housingHint,
   };
@@ -513,8 +524,38 @@ export function advanceLayerProgramNight(
       }
       return batch;
     });
-    if (!changed) continue;
-    next = withCycle(next, herd.id, { ...cycle, batches });
+    if (changed) next = withCycle(next, herd.id, { ...cycle, batches });
+    // The night pass keeps the herd age aligned with the oldest placed broiler
+    // cohort. Placement stamps day zero; subsequent nights advance the clock
+    // from the persisted placement date so age-keyed mechanics stay live even
+    // when no phase transition occurred tonight.
+    if (herd.speciesId === 'broiler') {
+      const ages = batches
+        .filter((batch) => batch.kind === 'broilers' && batch.birdCount > 0)
+        .flatMap((batch) =>
+          batch.placementDay === undefined
+            ? []
+            : [
+                Math.max(
+                  0,
+                  clock.yearIndex * 365 +
+                    clock.day -
+                    ((batch.placementYearIndex ?? 0) * 365 +
+                      batch.placementDay),
+                ),
+              ],
+        );
+      const ageStamp = ages.length === 0 ? undefined : Math.max(...ages);
+      if (ageStamp !== undefined && ageStamp !== herd.daysSinceBirth) {
+        const current = next.livestock.find((item) => item.id === herd.id);
+        if (current !== undefined) {
+          next = withHerd(next, herd.id, {
+            ...current,
+            daysSinceBirth: ageStamp,
+          });
+        }
+      }
+    }
   }
   return next;
 }
@@ -545,6 +586,22 @@ export function poultryAlerts(state: FarmState): readonly {
         message: `${herd.id} has no coop: call create_housing to unlock housing capacity`,
         severity: 'low',
         enablingTool: 'create_housing',
+      });
+    }
+    // Planning hint: one incubator batch is capped well below a full broiler
+    // grow-out, so the agent must schedule repeated egg sets to fill a 2,500
+    // bird house. Derived from the published cap and fertility, not a new constant.
+    if (herd.speciesId === 'broiler' && herd.poultryCycle !== undefined) {
+      const broilerCap = HERD_HOUSING_CAPS['broiler'] ?? 0;
+      const batchesNeeded = Math.ceil(
+        broilerCap / (DEFAULT_INCUBATOR_CAPACITY_EGGS * HATCH_FERTILITY_RATE),
+      );
+      alerts.push({
+        id: `poultry:eggs_per_batch:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id}: a 2,500-bird broiler grow-out needs at least ${batchesNeeded} incubator batches of ${DEFAULT_INCUBATOR_CAPACITY_EGGS} eggs; call manage_poultry action:set_eggs per batch`,
+        severity: 'low',
+        enablingTool: 'manage_poultry',
       });
     }
     for (const batch of herd.poultryCycle?.batches ?? []) {

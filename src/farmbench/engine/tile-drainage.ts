@@ -170,6 +170,29 @@ export function tileDrainageForSoilWater(input: {
 }
 
 /**
+ * Waterlogging relief attributable to a persisted tile system.
+ * Purpose: settlement of a drainage hire reads this from the installed field's
+ * drainage seam instead of any caller-supplied economics label.
+ * Owner: tile-drainage; derived from drainedWaterloggingFactor, zero until
+ * `tileInstalled` is true. Sync: keep the WFPS band shared with that helper.
+ */
+export function contractorTileWaterloggingRelief(
+  field: FieldDrainage,
+  waterFilledPoreSpace = 0.7,
+): number {
+  assertFieldDrainage(field);
+  const drained = drainedWaterloggingFactor(waterFilledPoreSpace, field);
+  const undrained = drainedWaterloggingFactor(waterFilledPoreSpace, {
+    ...field,
+    tileInstalled: false,
+    tile: null,
+    outletBlocked: false,
+    outletControl: 'free',
+  });
+  return Math.round((drained - undrained) * 1000) / 1000;
+}
+
+/**
  * Surface pond depth remaining after the wet-spot fraction and drainage gain,
  * expressed in mm. Sound tile clears the wet spots faster than an undrained
  * field, so this feeds both trafficability and the ponding observation.

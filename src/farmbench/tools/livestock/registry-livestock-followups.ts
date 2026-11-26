@@ -15,6 +15,7 @@ import {
   weanEligibility,
   weanedCalfProductId,
   weanedHeadPremiumCents,
+  weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
@@ -44,6 +45,7 @@ import {
 import {
   DEPOPULATION_INDEMNITY_RATE,
   depopulationPlan,
+  isReportablePathogen,
   orderStandstill,
   REPORTABLE_PATHOGENS,
   REPORTABLE_STANDSTILL_DAYS,
@@ -372,10 +374,47 @@ function reportDiseaseFollowup(
   const herdId = herd.id;
   const pathogen = stringArgAny(input, 'pathogen', 'disease');
   const fromLiveOutbreak = herd.disease?.pathogen === pathogen;
+  const calibratedHpai = pathogen === 'high_path_ai';
+  // HPAI is a foreign-animal-disease response: a caller cannot declare it on
+  // a healthy herd to unlock a 50% depopulation indemnity. A seeded live
+  // outbreak or an approved evidence artifact is the only admissible source.
+  const evidenceArtifactId = stringArgAny(
+    input,
+    'evidenceArtifactId',
+    'evidence_artifact_id',
+  );
+  if (calibratedHpai && !fromLiveOutbreak && evidenceArtifactId.length === 0) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        herdId,
+        pathogen,
+        reason:
+          'HPAI report requires a seeded outbreak or an approved evidence artifact',
+        enablingTool: 'manage_livestock action:inspect',
+      },
+    };
+  }
+  const reportable = isReportablePathogen(pathogen);
+  const ignoredStandstillArgs = (
+    reportable
+      ? calibratedHpai
+        ? ['standstillDays', 'severity', 'milkHoldDays']
+        : ['standstillDays']
+      : []
+  ).filter((key) => input[key] !== undefined);
+  // A reportable standstill (and the dairy HPAI milk hold) comes from the
+  // calibrated response, never from a caller who would shorten control.
   const order = orderStandstill(herd, {
     pathogen,
-    standstillDays: numberArg(input, 'standstillDays', 30),
-    severity: numberArg(input, 'severity', 0.6),
+    currentTick: state.clock.ticks,
+    ...(reportable
+      ? {}
+      : {
+          standstillDays: numberArg(input, 'standstillDays', 30),
+          severity: numberArg(input, 'severity', 0.6),
+        }),
   });
   if (!order.reportable) {
     return {
@@ -426,7 +465,16 @@ function reportDiseaseFollowup(
       pathogen,
       standstillDays: order.standstillDays,
       movementBlocked: order.movementBlocked,
+      ...(order.controlZoneMiles === undefined
+        ? {}
+        : { controlZoneMiles: order.controlZoneMiles }),
+      ...(order.standstillRadiusMiles === undefined
+        ? {}
+        : { standstillRadiusMiles: order.standstillRadiusMiles }),
       reason: order.reason,
+      ...(ignoredStandstillArgs.length === 0
+        ? {}
+        : { ignoredArgs: [...ignoredStandstillArgs] }),
       ...(fromLiveOutbreak
         ? { source: 'live_outbreak', severity: herd.disease?.severity }
         : {}),
@@ -1256,12 +1304,15 @@ function weanFollowup(
   index: number,
 ): ToolInvocationResult {
   const head = numberArg(input, 'headCount', numberArg(input, 'head', 1));
-  const daysSinceBirth = numberArg(
-    input,
-    'daysSinceBirth',
-    herd.daysSinceBirth ?? Number.NaN,
+  // Age and weight come only from persisted herd truth (or the published curve
+  // for an unweighed herd). A caller-declaredwean age/weight can never mint
+  // `weanedHead`, premium or NAV; the keys are reported as ignored.
+  const ignoredArgs = ['daysSinceBirth', 'weightKg'].filter(
+    (key) => input[key] !== undefined,
   );
-  const weightKg = numberArg(input, 'weightKg', herd.avgWeightKg ?? Number.NaN);
+  const daysSinceBirth = herd.daysSinceBirth ?? 0;
+  const weightKg =
+    herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, daysSinceBirth);
   const gate = weanEligibility({
     speciesId: herd.speciesId,
     ageDays: daysSinceBirth,
@@ -1272,7 +1323,11 @@ function weanFollowup(
     return {
       state,
       code: 'WEAN_NOT_READY',
-      data: { herdId: herd.id, ...gate },
+      data: {
+        herdId: herd.id,
+        ...gate,
+        ...(ignoredArgs.length === 0 ? {} : { ignoredArgs: [...ignoredArgs] }),
+      },
     };
   }
   const weanedHead = Math.min(Math.floor(head), Math.max(0, herd.head));
@@ -1296,6 +1351,9 @@ function weanFollowup(
       premiumCents,
       premiumPerHeadCents: Math.round(premiumCents / weanedHead),
       gate,
+      ...(ignoredArgs.length === 0 ? {} : { ignoredArgs: [...ignoredArgs] }),
+      saleProductId:
+        herd.speciesId === 'beef_cow_calf' ? 'beef-calf' : productId,
     },
   };
 }

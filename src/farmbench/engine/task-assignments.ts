@@ -11,8 +11,18 @@
  * `verification.ts`.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import type { WorkerState } from './labor.ts';
-import { onboardingRampDaysRemaining } from './labour-ramp.ts';
+import { fatigueGainForHours, type WorkerState } from './labor.ts';
+import {
+  FIELD_WORK_MIN_SKILL,
+  onboardingHoursFactorForWorker,
+  onboardingRampDaysRemaining,
+} from './labour-ramp.ts';
+
+export {
+  FIELD_WORK_MIN_SKILL,
+  ONBOARDING_HOURS_MULTIPLIER,
+} from './labour-ramp.ts';
+
 import { evaluateWorkSafety } from './safety.ts';
 import {
   FOUNDATION_BOUNDS,
@@ -33,6 +43,10 @@ export interface ChoreSpec {
   readonly critical: boolean;
   /** Workers below this skill need a named escalation contact on night stock work. */
   readonly escalationBelowSkill?: number;
+  /** Pay uplift for unsocial hours; absent for daytime chores. */
+  readonly nightPremiumMultiplier?: number;
+  /** Earned certifications a hand must hold before taking this chore. */
+  readonly requiredCertifications?: readonly string[];
 }
 
 // @lat: [[engine-support#Engine support utilities#Timing and task assignment]]
@@ -44,6 +58,7 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
     minSkill: 0.3,
     critical: true,
     escalationBelowSkill: 0.8,
+    nightPremiumMultiplier: 1.25,
   },
   lambing_watch: {
     label: 'Lambing/calving watch',
@@ -51,11 +66,12 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
     minSkill: 0.6,
     critical: true,
     escalationBelowSkill: 0.8,
+    nightPremiumMultiplier: 1.25,
   },
   scouting_transect: {
     label: 'Scouting transect',
     baseHours: 1.5,
-    minSkill: 0.5,
+    minSkill: FIELD_WORK_MIN_SKILL,
     critical: true,
   },
   water_round: {
@@ -73,13 +89,13 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
   parts_run: {
     label: 'Parts run',
     baseHours: 2,
-    minSkill: 0.5,
+    minSkill: FIELD_WORK_MIN_SKILL,
     critical: false,
   },
   forage_cut_check: {
     label: 'Forage cut check',
     baseHours: 1,
-    minSkill: 0.5,
+    minSkill: FIELD_WORK_MIN_SKILL,
     critical: false,
   },
   feeding_assist: {
@@ -88,16 +104,23 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
     minSkill: 0.3,
     critical: false,
   },
+  spray: {
+    label: 'Crop protection application',
+    baseHours: 2,
+    minSkill: 0.6,
+    critical: true,
+    requiredCertifications: ['sprayer_applicator', 'wps_handler'],
+  },
   spray_guard: {
     label: 'Spray guard',
     baseHours: 2,
-    minSkill: 0.5,
+    minSkill: FIELD_WORK_MIN_SKILL,
     critical: true,
   },
   harvest_support: {
     label: 'Harvest support',
     baseHours: 3,
-    minSkill: 0.5,
+    minSkill: FIELD_WORK_MIN_SKILL,
     critical: true,
   },
   fence_patrol: {
@@ -116,6 +139,12 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
     label: 'Lane, culvert and field-entrance check',
     baseHours: 1.5,
     minSkill: 0.4,
+    critical: false,
+  },
+  milking: {
+    label: 'Parlor milking round',
+    baseHours: 1.5,
+    minSkill: 0.5,
     critical: false,
   },
   water_rounds: {
@@ -158,8 +187,6 @@ export function onboardingPhaseForDay(day: number): string {
 
 /** Vague instructions waste capacity: surcharge applied to effective hours. */
 export const VAGUE_HOURS_MULTIPLIER = 1.5;
-/** Onboarding workers are slower: surcharge while the ramp still applies. */
-export const ONBOARDING_HOURS_MULTIPLIER = 1.25;
 /** Minimum instruction wording: fewer words is always vague. */
 export const MIN_INSTRUCTION_WORDS = 4;
 /** Minimum instruction wording: shorter text is always vague. */
@@ -400,16 +427,23 @@ export function noShowProbFor(state: FarmState, workerId: string): number {
   return Math.max(0, Math.min(1, prob));
 }
 
-/** Skill-sensitive chores gated by a worker's earned production specialty. */
+/**
+ * Skill-sensitive chores gated by a worker's earned production specialty.
+ * Purpose: stock-handling chores bind only to an assigned stockperson; other
+ * entries adjust grading through `specialtySkillFactor`. Owner: engine/task-assignments.ts.
+ * Sync: specialty ids must stay members of `WORKER_SPECIALTIES`.
+ */
 export const SPECIALTY_TASK_REQUIREMENTS: Readonly<
   Partial<Record<TaskKind, string>>
 > = {
   night_check: 'stockperson',
   lambing_watch: 'stockperson',
   feeding_assist: 'stockperson',
+  spray: 'spray_hand',
   spray_guard: 'spray_hand',
   harvest_support: 'machine_operator',
   ditch_mowing: 'machine_operator',
+  milking: 'milker',
 };
 
 /** Skill multiplier applied when a specialist (or non-specialist) takes a gated chore. */
@@ -661,6 +695,8 @@ export interface PlannedChore {
   readonly requestedHours: number;
   readonly effectiveHours: number;
   readonly payCents: number;
+  /** Uplift above base pay for unsocial night hours; zero for daytime chores. */
+  readonly nightPremiumCents: number;
   readonly fatigueGain: number;
   readonly moraleDelta: number;
   readonly workQuality: TaskWorkQuality;
@@ -757,6 +793,47 @@ export function planChore(input: {
       data: { field: 'hours', reason: 'hours must be within (0, 24]' },
     };
   }
+  const requiredSpecialty = SPECIALTY_TASK_REQUIREMENTS[input.kind];
+  const assignedSpecialty = (input.state.workerSeams ?? []).find(
+    (entry) => entry.workerId === input.worker.id,
+  )?.specialty;
+  if (
+    requiredSpecialty === 'stockperson' &&
+    assignedSpecialty !== requiredSpecialty
+  ) {
+    return {
+      ok: false,
+      code: 'OPERATOR_NOT_QUALIFIED',
+      data: {
+        kind: input.kind,
+        workerId: input.worker.id,
+        requiredSpecialty,
+        enablingTool: 'manage_workforce',
+      },
+    };
+  }
+  // Application chores need the earned specialty and both safety certificates;
+  // `spray_guard` deliberately has no certification field and stays unchanged.
+  const requiredCerts = spec.requiredCertifications;
+  if (
+    requiredCerts !== undefined &&
+    (assignedSpecialty !== requiredSpecialty ||
+      requiredCerts.some(
+        (cert) => !(input.worker.certifications ?? []).includes(cert),
+      ))
+  ) {
+    return {
+      ok: false,
+      code: 'OPERATOR_NOT_QUALIFIED',
+      data: {
+        kind: input.kind,
+        workerId: input.worker.id,
+        requiredSpecialty,
+        requiredCertifications: [...requiredCerts],
+        enablingTool: 'manage_workforce',
+      },
+    };
+  }
   const attendance = rollTaskAttendance({
     seed: input.seed,
     yearIndex: input.state.clock.yearIndex,
@@ -777,6 +854,7 @@ export function planChore(input: {
         requestedHours,
         effectiveHours: 0,
         payCents: 0,
+        nightPremiumCents: 0,
         fatigueGain: 0,
         moraleDelta: -NOSHOW_MORALE_COST,
         workQuality: 'poor',
@@ -785,23 +863,34 @@ export function planChore(input: {
       },
     };
   }
-  const rampDays = onboardingRampDaysRemaining(
+  const rampPhase = onboardingPhaseForDay(input.state.clock.day);
+  const rampFactor = onboardingHoursFactorForWorker(
     input.worker,
-    onboardingPhaseForDay(input.state.clock.day),
+    rampPhase,
     input.state.clock,
   );
-  const onboarding = rampDays > 0;
+  const rampDays = onboardingRampDaysRemaining(
+    input.worker,
+    rampPhase,
+    input.state.clock,
+  );
+  const onboarding = rampFactor > 1;
   let effectiveHours = requestedHours;
   if (vague) effectiveHours *= VAGUE_HOURS_MULTIPLIER;
-  if (onboarding) effectiveHours *= ONBOARDING_HOURS_MULTIPLIER;
+  effectiveHours *= rampFactor;
   if (attendance === 'late') effectiveHours *= 1 - LATE_ARRIVAL_HOURS_LOSS;
   effectiveHours = Math.round(effectiveHours * 1000) / 1000;
   const overtimeHours = Math.max(0, effectiveHours - input.worker.shiftHours);
-  const payCents = Math.round(
+  const basePayCents = Math.round(
     (effectiveHours - overtimeHours) * input.worker.hourlyWageCents +
       overtimeHours * input.worker.hourlyWageCents * 1.5,
   );
-  const fatigueGain = Math.round(effectiveHours * 2);
+  const nightPremiumMultiplier = spec.nightPremiumMultiplier ?? 1;
+  const nightPremiumCents = Math.round(
+    basePayCents * (nightPremiumMultiplier - 1),
+  );
+  const payCents = basePayCents + nightPremiumCents;
+  const fatigueGain = fatigueGainForHours(effectiveHours);
   const seam = (input.state.workerSeams ?? []).find(
     (entry) => entry.workerId === input.worker.id,
   );
@@ -823,6 +912,7 @@ export function planChore(input: {
       requestedHours,
       effectiveHours,
       payCents,
+      nightPremiumCents,
       fatigueGain,
       moraleDelta:
         (input.kind === 'night_check' || input.kind === 'lambing_watch'

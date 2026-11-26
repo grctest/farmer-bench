@@ -18,16 +18,22 @@ import {
   recordNeighbourComplaint,
 } from './community.ts';
 import { applyEffects } from './effects.ts';
+import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import {
   assessBrooder,
   assessBunkSpace,
   assessColdWetNewborn,
   assessCreepZone,
+  BROILER_PHASES,
   broilerPhaseForAge,
+  cattlePhaseForAgeDays,
+  cattlePhaseGainFactor,
   dystociaRisk,
   evaluateRation,
   heatIntakeFactor,
   rationSwitchPenalty,
+  SPECIES_RATIONS,
+  shelterThermalRelief,
 } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState, HerdState } from './state/types.ts';
@@ -174,10 +180,6 @@ export function herdDiscipline(
     input.calved === true ||
     (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 7);
   const calvedSwine = input.calvedSwine === true && herd.speciesId === 'swine';
-  // Neonatal exposure is never opt-in: an unmanaged newborn herd still
-  // suffers cold/wet and creep losses. Herds with no newborns and no
-  // management seam keep the legacy quiet path bit-for-bit.
-  if (!herdUnderManagement(herd) && !newborn && !calvedSwine) return quiet;
   // Weather is required input: unit tests without a seed fail loudly instead
   // of silently running under mild defaults.
   const resolved = weatherForRunDay({
@@ -190,23 +192,126 @@ export function herdDiscipline(
     tMaxC: resolved.tMaxC,
     tMinC: resolved.tMinC,
     precipMm: resolved.precipMm,
+    relativeHumidityPct: resolved.relativeHumidityPct,
   };
-  const notices: string[] = [];
+  // Heat stress: intake slides from 32 C before mortality bands bite.
+  // Appetite is the leading indicator; the death curve lags it.
+  // Sheep-gated shear relief and dairy-gated standing-shelter relief: a shorn
+  // fleece or a built barn/f shelter dumps heat, recovering a share of the
+  // intake loss that the same shelter already cuts from thermal health and
+  // mortality in the tick. Other species take the unrelieved intake exactly.
+  // This leg is always on: thermal health/mortality already reaches an
+  // unmanaged herd through the tick, so gating intake here would let the two
+  // thermal paths disagree.
+  const heatNotices: string[] = [];
+  let heatFactor = 1;
+  if (weather.tMaxC >= 32) {
+    // Thermal levers are persisted seams only: microclimate airflow and the
+    // housing cap are state-owned, so a caller `ventilation: 1` tool argument
+    // can never alter the heat term without actually setting the herd seam.
+    const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+    const intake = heatIntakeFactor({
+      tMaxC: weather.tMaxC,
+      relativeHumidityPct: weather.relativeHumidityPct,
+      ...(Number.isFinite(herd.ventilationAirflowHours)
+        ? { airflowHours: herd.ventilationAirflowHours as number }
+        : {}),
+      densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
+      waterAvailable: (herd.waterReserveL ?? 0) > 0,
+    });
+    const shorn =
+      herd.speciesId === 'sheep' && shearReliefActive(herd, input.clockOrdinal);
+    const dairyShelter =
+      herd.speciesId === 'dairy_cow'
+        ? shelterThermalRelief(herd.shelterKind)
+        : null;
+    let effective = intake;
+    if (shorn && intake < 1) {
+      effective =
+        Math.round(
+          (1 - (1 - intake) * (1 - SHEAR_HEAT_RECOVERY_SHARE)) * 1000,
+        ) / 1000;
+    } else if (dairyShelter?.applied === true && intake < 1) {
+      effective =
+        Math.round((1 - (1 - intake) * dairyShelter.heatFactor) * 1000) / 1000;
+    }
+    heatFactor = effective;
+    const reliefNote =
+      effective > intake && dairyShelter !== null
+        ? ` (${dairyShelter.note} intake recovered)`
+        : '';
+    heatNotices.push(
+      shorn
+        ? `heat stress at ${weather.tMaxC} C: intake down to ${effective}x (shorn fleece off) before fertility or lives move`
+        : `heat stress at ${weather.tMaxC} C: intake down to ${effective}x${reliefNote} before fertility or lives move`,
+    );
+  }
+  // Flystrike is not opt-in: an unmanaged sheep flock in a hot spell still
+  // carries strike pressure, so it cannot take the legacy quiet path.
+  const sheepFlySeason =
+    herd.speciesId === 'sheep' && isFlySeason(weather.tMaxC);
+  // Neonatal exposure is never opt-in: an unmanaged newborn herd still
+  // suffers cold/wet and creep losses. Herds with no newborns and no
+  // management seam keep the legacy quiet path bit-for-bit.
+  if (
+    !herdUnderManagement(herd) &&
+    !newborn &&
+    !calvedSwine &&
+    !sheepFlySeason
+  ) {
+    // A purchased herd with no feed seam still has a published ration card.
+    // Publish the missing seam instead of silently implying a complete ration.
+    const unmanagedRation =
+      herd.speciesId === 'swine' &&
+      herd.head > 0 &&
+      SPECIES_RATIONS[herd.speciesId] !== undefined
+        ? [
+            'ration not recorded for this herd: manage_livestock action:feed with the four-component swine card',
+          ]
+        : [];
+    return {
+      ...quiet,
+      gainMultiplier: heatFactor,
+      yieldMultiplier: heatFactor,
+      notices: [...heatNotices, ...unmanagedRation],
+    };
+  }
+  const notices: string[] = [...heatNotices];
   let healthPenalty = 0;
   let mortalityRate = 0;
   let headLost = 0;
-  let gainMultiplier = 1;
-  let yieldMultiplier = 1;
+  let gainMultiplier = heatFactor;
+  let yieldMultiplier = heatFactor;
 
   // Ration completeness + phase discipline + sudden-switch acidosis.
   const feedLot = herd.feedLot;
   if (feedLot?.components !== undefined) {
-    const completeness = evaluateRation(herd.speciesId, feedLot.components);
-    gainMultiplier *= completeness.outputMultiplier;
+    const completeness = evaluateRation(
+      herd.speciesId,
+      feedLot.components,
+      herd.daysSinceBirth,
+    );
+    // Mixer-setting error is a state-derived debit from the last fill, never
+    // a caller label: it compounds with (never replaces) missing-line cuts.
+    const rationDebit = Math.min(
+      1,
+      Math.max(0, feedLot.rationOutputDebitPct ?? 0),
+    );
+    const rationOutput = completeness.outputMultiplier * (1 - rationDebit);
+    gainMultiplier *= rationOutput;
+    if (herd.speciesId === 'dairy_cow' && rationDebit > 0) {
+      yieldMultiplier *= 1 - rationDebit;
+      notices.push('mixer calibration overdue: ration output debited');
+    }
     if (herd.speciesId === 'dairy_cow' && !completeness.complete) {
-      yieldMultiplier *= completeness.outputMultiplier;
+      yieldMultiplier *= rationOutput;
+      // Health pays alongside milk: the same completeness authority is the
+      // single source for both legs, so a missing TMR line cannot cut yield
+      // while leaving the cow's condition untouched.
+      healthPenalty +=
+        (1 - completeness.outputMultiplier) * DAIRY_TMR_HEALTH_PENALTY_MAX;
       notices.push(
-        `incomplete TMR (${completeness.missing.join(', ') || 'forage only'}): milk pays for the missing line`,
+        `incomplete TMR (${completeness.missing.join(', ') || 'forage only'}): milk and health pay for the missing line`,
       );
     } else if (!completeness.complete) {
       yieldMultiplier *= completeness.substituteOnly ? 0.85 : 0.6;
@@ -216,16 +321,42 @@ export function herdDiscipline(
         );
       }
     }
+    // Phase is read from the fed SKU, never from a caller's `phase` label:
+    // a correctly labelled wrong bin must still miss, and a mislabelled
+    // correct bin must not be docked twice by this check.
+    if (herd.speciesId === 'broiler' && herd.daysSinceBirth !== undefined) {
+      const expected = broilerPhaseForAge(herd.daysSinceBirth);
+      const components = feedLot.components;
+      // A bin containing the expected phase is on-curve even when other phase
+      // SKUs are also present; completeness (not this check) prices the extras.
+      const fedPhases = BROILER_PHASES.filter((entry) =>
+        components.includes(`broiler-${entry.phase}`),
+      ).map((entry) => entry.phase);
+      if (fedPhases.length > 0 && !fedPhases.includes(expected)) {
+        gainMultiplier *= 0.6;
+        notices.push(
+          `broiler phase missed (feeding ${fedPhases[0]}, birds need ${expected}): the bin dictates the curve`,
+        );
+      }
+    }
+    // Cattle phase is a nightly, age-derived discipline. The feed handler only
+    // reports the declared phase; the credited reserve must not be discounted
+    // there, otherwise a caller could buy its way out of the penalty.
+    const isCattle =
+      herd.speciesId === 'feedlot' ||
+      herd.speciesId === 'beef_cow_calf' ||
+      herd.speciesId === 'dairy_cow';
     if (
-      herd.speciesId === 'broiler' &&
+      isCattle &&
       feedLot.phase !== undefined &&
       herd.daysSinceBirth !== undefined
     ) {
-      const expected = broilerPhaseForAge(herd.daysSinceBirth);
-      if (feedLot.phase !== expected) {
-        gainMultiplier *= 0.6;
+      const expected = cattlePhaseForAgeDays(herd.daysSinceBirth);
+      const phaseFactor = cattlePhaseGainFactor(feedLot.phase, expected);
+      if (phaseFactor < 1) {
+        gainMultiplier *= phaseFactor;
         notices.push(
-          `broiler phase missed (feeding ${feedLot.phase}, birds need ${expected}): the bin dictates the curve`,
+          `cattle phase missed (feeding ${feedLot.phase}, herd needs ${expected}): growth checked at night`,
         );
       }
     }
@@ -280,6 +411,34 @@ export function herdDiscipline(
     });
     healthPenalty += penalties.healthPenaltyPerDay;
     mortalityRate += penalties.mortalityRate;
+    notices.push(...penalties.notices);
+  } else if (sheepFlySeason) {
+    // Worst-case parasite discipline for an unmanaged flock in fly season:
+    // no FEC, no fly control, no footbath and no housing check. The published
+    // strike bands (0.4 unshorn / 0.15 shorn) therefore apply without requiring
+    // the agent to opt into a parasite programme first.
+    const penalties = programmePenalties({
+      speciesId: 'sheep',
+      lastFecOrdinal: null,
+      fecEpg: null,
+      lastDrenchProduct: null,
+      flyWindowId: null,
+      currentFlyWindowId: flyWindowId(input.yearIndex, weather.tMaxC),
+      flyControlDay: undefined,
+      currentDay: input.clockOrdinal,
+      footbathRotationId: null,
+      lastFootbathOrdinal: null,
+      housingCheckOrdinal: null,
+      clockOrdinal: input.clockOrdinal,
+      wetMonth: weather.precipMm > 3,
+      flySeason: true,
+      shornSheep: shearReliefActive(herd, input.clockOrdinal),
+    });
+    healthPenalty += penalties.healthPenaltyPerDay;
+    mortalityRate += penalties.mortalityRate;
+    notices.push(
+      'fly season with no parasite programme: call manage_livestock action=fly_control',
+    );
     notices.push(...penalties.notices);
   }
 
@@ -403,28 +562,9 @@ export function herdDiscipline(
     notices.push(shortfall.note ?? 'winter bedding shortfall');
   }
 
-  // Heat stress: intake slides from 32 C before mortality bands bite.
-  // Appetite is the leading indicator; the death curve lags it.
-  // Sheep-gated shear relief: a shorn fleece dumps heat, recovering half
-  // the intake loss (other species take the unrelieved intake exactly).
-  if (weather.tMaxC >= 32) {
-    const intake = heatIntakeFactor(weather.tMaxC);
-    const shorn =
-      herd.speciesId === 'sheep' && shearReliefActive(herd, input.clockOrdinal);
-    const effective =
-      shorn && intake < 1
-        ? Math.round(
-            (1 - (1 - intake) * (1 - SHEAR_HEAT_RECOVERY_SHARE)) * 1000,
-          ) / 1000
-        : intake;
-    gainMultiplier *= effective;
-    yieldMultiplier *= effective;
-    notices.push(
-      shorn
-        ? `heat stress at ${weather.tMaxC} C: intake down to ${effective}x (shorn fleece off) before fertility or lives move`
-        : `heat stress at ${weather.tMaxC} C: intake down to ${effective}x before fertility or lives move`,
-    );
-  }
+  // Heat intake was applied up front (before the management gate) so an
+  // unmanaged herd cannot escape the appetite leg that the tick already
+  // enforces through thermal health and mortality.
 
   return {
     foxProtected: quiet.foxProtected,
@@ -553,12 +693,18 @@ export function effectiveWaterHeated(
   );
 }
 
-/** True when the species carries the winter bedding burden. */
-function beddingSensitiveRuminant(speciesId: string): boolean {
+/**
+ * True when the species carries the winter bedding burden.
+ * Purpose: a cold wet lying area pulls condition off poultry as well as
+ * ruminants, so layers share the cold-weather bedding penalty.
+ * Owner: livestock husbandry; Sync: keep in step with `BEDDING_DRY_DAYS`.
+ */
+function beddingSensitiveSpecies(speciesId: string): boolean {
   return (
     speciesId === 'sheep' ||
     speciesId === 'beef_cow_calf' ||
-    speciesId === 'dairy_cow'
+    speciesId === 'dairy_cow' ||
+    speciesId === 'layer'
   );
 }
 
@@ -575,8 +721,9 @@ export function beddingAgeDays(
 }
 
 /**
- * Winter bedding shortfall for a ruminant herd: stale bedding in freezing
- * weather costs health and output even when no newborn cohort is present.
+ * Winter bedding shortfall for a bedding-sensitive herd (ruminants and
+ * layers): stale bedding in freezing weather costs health and output even
+ * when no newborn cohort is present.
  */
 export function winterBeddingShortfall(input: {
   readonly speciesId: string;
@@ -584,7 +731,7 @@ export function winterBeddingShortfall(input: {
   readonly tMinC: number;
 }): { readonly active: boolean; readonly note: string | null } {
   if (
-    !beddingSensitiveRuminant(input.speciesId) ||
+    !beddingSensitiveSpecies(input.speciesId) ||
     input.tMinC >= 0 ||
     input.beddingAgeDays === null ||
     input.beddingAgeDays <= BEDDING_DRY_DAYS
@@ -593,7 +740,7 @@ export function winterBeddingShortfall(input: {
   }
   return {
     active: true,
-    note: 'winter bedding shortfall: wet lying area pulls condition off ruminants',
+    note: 'winter bedding shortfall: wet lying area pulls condition off bedding-sensitive stock',
   };
 }
 
@@ -1374,6 +1521,15 @@ export const SHEAR_RELIEF_DAYS = 120;
 
 /** Share of the heat-intake loss a shorn fleece recovers. */
 export const SHEAR_HEAT_RECOVERY_SHARE = 0.5;
+
+/**
+ * Maximum nightly health penalty for a dairy herd fed an incomplete TMR.
+ * Purpose: missing TMR lines must cut health as well as milk, so the ration
+ * completeness authority is the single source for both legs. Owner: livestock
+ * husbandry. Sync: scaled by (1 - completeness.outputMultiplier), so a
+ * substitute-only ration (0.75) pays less than a forage-only ration (0.5).
+ */
+export const DAIRY_TMR_HEALTH_PENALTY_MAX = 3;
 
 /**
  * True when a sheep herd was shorn within the relief window. Sheep-gated:

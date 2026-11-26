@@ -18,6 +18,7 @@
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
+import { certificationStatusFromState } from './certifications.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
@@ -32,11 +33,20 @@ import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
 } from './lease-engine.ts';
-import { accountBalanceCents } from './ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerState,
+  SOIL_SERVICE_CREDIT_MEMO,
+} from './ledger.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import { futuresMarginAssetCents } from './market-system.ts';
 import { powerAvailable } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
+import {
+  DEFAULT_REPUTATION_SCORE,
+  getReputationScore,
+  landlordReputationKey,
+} from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import {
   cleanAuditCreditCents,
@@ -77,6 +87,8 @@ export interface NavBreakdown {
   readonly ecosystemCreditsNavCents?: number;
   /** Signed book adjustment for environmental quality (condition, soil, standing, grade). */
   readonly environmentalQuality?: number;
+  /** Certified-application value minus pending reinstatement liability; neutral when absent. */
+  readonly certificationNavCents?: number;
   /** Weaned-head premium published by the livestock growth authority; priced at the livestock haircut. */
   readonly weanedHeadPremium?: number;
   /** Contracted annual land-enterprise payment. Audited at its haircut basis but already realised in cash: excluded from assets to prevent a double count. */
@@ -85,6 +97,7 @@ export interface NavBreakdown {
   readonly leaseRentLiability?: number;
   readonly termLoanDebt: number;
   readonly debt: number;
+  /** Scheduled payables plus unpaid `labour.wagesPayableCents`; no ledger cash movement until `pay_payroll`. */
   readonly obligations: number;
   readonly total: number;
 }
@@ -176,6 +189,7 @@ interface RawNavSums {
   readonly margin: number;
   readonly ecosystemCredits: number;
   readonly environmentalQuality: number;
+  readonly certificationNavCents: number;
   readonly quality: EnvironmentalQualityBreakdown;
   readonly landEnterprise: number;
   readonly leaseRent: number;
@@ -288,6 +302,8 @@ export interface EnvironmentalQualityBreakdown {
   readonly soilQualityCents: number;
   /** Signed neighbour-standing conduct adjustment. */
   readonly standingCents: number;
+  /** Signed landlord-standing adjustment on the resolved lease key. */
+  readonly landlordStandingCents: number;
   /** Signed apiary honey-grade adjustment. */
   readonly honeyGradeCents: number;
   /** Signed herd head/health/condition delta against the opening baseline. */
@@ -296,9 +312,18 @@ export interface EnvironmentalQualityBreakdown {
   readonly powerContinuityCents: number;
   /** Signed verified traceability and chain-audit credit. */
   readonly traceabilityCreditCents: number;
+  /** Signed residue-lot compliance credit/write-down from persisted lab results. */
+  readonly residueComplianceCents: number;
   /** Sum of all components; added to NAV at par. */
   readonly totalCents: number;
 }
+
+/** Book credit for each persisted passing residue result, in cents. */
+export const RESIDUE_NAV_PASS_CREDIT_CENTS = 100;
+/** Book write-down for each failing residue result still held in inventory. */
+export const RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS = 500;
+/** Absolute bound on the residue NAV bucket so a many-lot farm cannot skew NAV. */
+export const RESIDUE_NAV_BUCKET_CAP_CENTS = 10_000;
 
 /**
  * Prices documented-but-cosmetic environmental quality into book NAV.
@@ -345,6 +370,10 @@ export function environmentalQualityBreakdown(
         SOIL_K_REFERENCE_KG_HA,
       ) / SOIL_K_REFERENCE_KG_HA;
     const compaction = 1 - bounded(field.compaction, 0, 1, 0) * 0.2;
+    // Subsoil compaction is a signed NAV sub-bucket of soil quality: deep
+    // traffic writes it down, a validated deep rip lifts it back. Fields
+    // without the seam stay neutral so opening NAV is unchanged.
+    const deepCompaction = 1 - bounded(field.deepCompaction, 0, 1, 0) * 0.08;
     const stone = 1 - (bounded(field.stoneLoad, 0, 3, 0) / 3) * 0.15;
     const soilQualityFactor = Math.max(
       0.5,
@@ -355,6 +384,7 @@ export function environmentalQualityBreakdown(
           potassiumSufficiencyRatio) /
           3) *
           compaction *
+          deepCompaction *
           stone,
       ),
     );
@@ -371,10 +401,29 @@ export function environmentalQualityBreakdown(
       100,
       NEUTRAL_STANDING_POINTS,
     );
+    // Donation-originated standing is neutralized so a no-cash gift cannot book
+    // a free NAV credit. Complaint losses still price; only donated points above
+    // neutral are removed, capped by the points still recorded for that neighbour.
+    const donatedPoints = bounded(
+      state.extendedSystems?.foodBank?.donationStandingPoints?.[neighbour.id],
+      0,
+      100,
+      0,
+    );
+    const pricedStanding =
+      standing -
+      Math.min(donatedPoints, Math.max(0, standing - NEUTRAL_STANDING_POINTS));
     standingCents += Math.round(
-      (standing - NEUTRAL_STANDING_POINTS) * STANDING_CENTS_PER_POINT,
+      (pricedStanding - NEUTRAL_STANDING_POINTS) * STANDING_CENTS_PER_POINT,
     );
   }
+
+  // Landlord standing is a state-derived book quality: one resolved lessor key
+  // prices the lease relationship. An absent seam stays exactly neutral.
+  const landlordScore = getReputationScore(state, landlordReputationKey(state));
+  const landlordStandingCents = Math.round(
+    (landlordScore - DEFAULT_REPUTATION_SCORE) * STANDING_CENTS_PER_POINT,
+  );
 
   let honeyGradeCents = 0;
   for (const colony of state.apiary ?? []) {
@@ -404,33 +453,69 @@ export function environmentalQualityBreakdown(
       : -Math.round(automationCapitalCents(state) * (1 - availability));
 
   const verification = state.extendedSystems?.verification as
-    | { readonly traceabilityCreditCents?: number }
+    | {
+        readonly traceabilityCreditCents?: number;
+        readonly creditSettlementYearIndex?: number;
+      }
     | undefined;
-  const traceabilityCreditCents = Math.round(
-    bounded(
-      verification?.traceabilityCreditCents,
-      0,
-      Number.MAX_SAFE_INTEGER,
-      0,
-    ),
+  // A settled credit already sits in cash; counting the book bucket too would
+  // double NAV, so the bucket is neutral once its one posting has happened.
+  const traceabilityCreditCents =
+    verification?.creditSettlementYearIndex === undefined
+      ? Math.round(
+          bounded(
+            verification?.traceabilityCreditCents,
+            0,
+            Number.MAX_SAFE_INTEGER,
+            0,
+          ),
+        )
+      : 0;
+
+  // Residue compliance is a state-derived book quality: a persisted passing
+  // result adds a small credit, a failing result still held as a lot is a
+  // write-down. Absent residue state leaves the bucket exactly neutral.
+  let residueRawCents = 0;
+  for (const lot of state.inventory ?? []) {
+    const result = (
+      lot as {
+        readonly residueTestResult?: {
+          readonly tested?: boolean;
+          readonly passed?: boolean;
+        };
+      }
+    ).residueTestResult;
+    if (result?.tested !== true) continue;
+    residueRawCents +=
+      result.passed === true
+        ? RESIDUE_NAV_PASS_CREDIT_CENTS
+        : -RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS;
+  }
+  const residueComplianceCents = Math.max(
+    -RESIDUE_NAV_BUCKET_CAP_CENTS,
+    Math.min(RESIDUE_NAV_BUCKET_CAP_CENTS, residueRawCents),
   );
 
   const totalCents =
     structureConditionCents +
     soilQualityCents +
     standingCents +
+    landlordStandingCents +
     honeyGradeCents +
     herdConditionCents +
     powerContinuityCents +
-    traceabilityCreditCents;
+    traceabilityCreditCents +
+    residueComplianceCents;
   return {
     structureConditionCents,
     soilQualityCents,
     standingCents,
+    landlordStandingCents,
     honeyGradeCents,
     herdConditionCents,
     powerContinuityCents,
     traceabilityCreditCents,
+    residueComplianceCents,
     totalCents,
   };
 }
@@ -524,6 +609,16 @@ function collectRawSums(
     margin,
     ecosystemCredits,
     environmentalQuality: quality.totalCents,
+    certificationNavCents:
+      state.extendedSystems?.certifications?.applications.reduce(
+        (total, application) => {
+          const status = certificationStatusFromState(application, state.clock);
+          if (status === 'certified') return total + application.feeCents;
+          if (status === 'suspended') return total - application.feeCents;
+          return total;
+        },
+        0,
+      ) ?? 0,
     quality,
     landEnterprise,
     leaseRent,
@@ -584,7 +679,8 @@ function assembleNav(
     waterRights +
     margin +
     ecosystemCredits +
-    sums.environmentalQuality -
+    sums.environmentalQuality +
+    sums.certificationNavCents -
     sums.debt -
     sums.obligations;
   return {
@@ -608,6 +704,7 @@ function assembleNav(
     ecosystemCredits,
     ecosystemCreditsNavCents,
     environmentalQuality: sums.environmentalQuality,
+    certificationNavCents: sums.certificationNavCents,
     landEnterpriseReceivable,
     leaseRentLiability,
     termLoanDebt: sums.termLoanDebt,
@@ -739,6 +836,26 @@ export interface FarmScoreBreakdown {
   readonly terminalBases?: DualBasisNav;
   /** Bounded stewardship signals reported beside profit; never change the published basis. */
   readonly stewardshipSignals?: StewardshipSignals;
+  /**
+   * One-time cover-mix soil-service income read from posted ledger memos.
+   * Purpose: makes the headline ecological credit auditable beside profit
+   * without a caller-supplied label. Owner: ledger posting; Sync: only present
+   * when a terminal state actually posted the credit, so credit-free runs
+   * keep a byte-identical score object.
+   */
+  readonly serviceCreditCents?: number;
+}
+
+/** Sums soil-service postings from the ledger; caller labels are never used. */
+export function soilServiceCreditCents(ledger: LedgerState): number {
+  return ledger.postings.reduce((total, posting) => {
+    if (!posting.memo.startsWith(`${SOIL_SERVICE_CREDIT_MEMO}:`)) return total;
+    const credit = posting.entries.find(
+      (entry) =>
+        entry.accountId === 'other_income' && entry.direction === 'credit',
+    );
+    return total + (credit?.amountCents ?? 0);
+  }, 0);
 }
 
 /** Both NAV bases for one state: holding mark and forced-liquidation mark. */
@@ -840,6 +957,7 @@ export function scoreFarmRun(
   const terminal =
     resolvedOutcome === 'completed' ? terminalHolding : terminalForced;
   const profitCents = terminal.total - opening.total;
+  const serviceCreditCents = soilServiceCreditCents(terminalState.ledger);
   return {
     opening,
     terminal,
@@ -849,6 +967,7 @@ export function scoreFarmRun(
     openingBases: { holding: openingHolding, forced: openingForced },
     terminalBases: { holding: terminalHolding, forced: terminalForced },
     stewardshipSignals: stewardshipSignals(terminalState),
+    ...(serviceCreditCents > 0 ? { serviceCreditCents } : {}),
   };
 }
 
@@ -882,7 +1001,8 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     (breakdown.waterRights ?? 0) +
     (breakdown.margin ?? 0) +
     (breakdown.ecosystemCredits ?? breakdown.ecosystemCreditsNavCents ?? 0) +
-    (breakdown.environmentalQuality ?? 0)
+    (breakdown.environmentalQuality ?? 0) +
+    (breakdown.certificationNavCents ?? 0)
   );
 }
 
@@ -1011,7 +1131,14 @@ function contractedLeaseRentCents(state: FarmState): number {
   }, 0);
 }
 
-/** Totals the farm's unpaid financial obligations. */
+/**
+ * Totals the farm's unpaid financial obligations.
+ * Purpose: feeds both the liquidation total and the NAV obligations bucket, so
+ * every unpaid bill lowers terminal NAV exactly once.
+ * Owner: engine/scoring.ts. Sync: includes settled-but-unpaid labour wages,
+ * which accrue to `labour.wagesPayableCents` without a ledger posting until
+ * `pay_payroll`; do not also count them through accounts_payable.
+ */
 function outstandingObligationsCents(state: FarmState): number {
   const scheduled = state.obligations.reduce(
     (total, obligation) => total + obligation.amountCents,
@@ -1023,8 +1150,25 @@ function outstandingObligationsCents(state: FarmState): number {
     (total, parcel) => total + (parcel.mortgageBalanceCents ?? 0),
     0,
   );
+  // A locked contractor booking is a payable liability from hire time until
+  // Night removes it; leaving it off-balance-sheet would overstate NAV.
+  const bookedContractorCents = state.scheduled.reduce(
+    (total, item) =>
+      item.kind === 'contractor_booking' &&
+      item.settled !== true &&
+      (item.amountCents ?? 0) > 0
+        ? total + (item.amountCents ?? 0)
+        : total,
+    0,
+  );
   return (
-    scheduled + payables + taxes + mortgages + contractedLeaseRentCents(state)
+    scheduled +
+    bookedContractorCents +
+    payables +
+    taxes +
+    mortgages +
+    contractedLeaseRentCents(state) +
+    (state.labour?.wagesPayableCents ?? 0)
   );
 }
 

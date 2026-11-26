@@ -160,10 +160,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   ) {
     state = applyRunConfigToState(state, config, catalog);
   }
-  if (
-    catalog.competitors !== undefined &&
-    (explicitConfig || options.competitors === true)
-  ) {
+  if (catalog.competitors !== undefined) {
     state = {
       ...state,
       competitors: createCompetitorArenaState(

@@ -41,6 +41,7 @@ export type { ResidueTestResult } from '../engine/food-safety.ts';
 export {
   herdWithdrawalActive,
   matchingWithdrawalActive,
+  RESIDUE_TEST_FEE_CENTS,
   RESIDUE_TEST_FINE_CENTS,
   RESIDUE_TESTED_PRODUCTS,
   residueTestOutcome,

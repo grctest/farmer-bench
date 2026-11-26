@@ -140,18 +140,90 @@ export function claimPayoutCents(
   );
 }
 
-/** A lapsed policy never responds to events before re-enrolment. */
+/** Crop-year context used to keep a lapsed policy lapsed across the year reset. */
+export interface NonCropPolicyYearContext {
+  readonly yearIndex: number;
+  readonly lapsedYearIndex?: number | undefined;
+  readonly reEnrolledYearIndex?: number | undefined;
+}
+
+/**
+ * A lapsed policy never responds to events before re-enrolment.
+ * Purpose: day-only checks treated every new crop year as fresh coverage.
+ * Owner: engine/non-crop-insurance.ts. Sync: callers pass year context built
+ * from the lapse/re-enrol markers in programsState.applications.
+ */
 export function policyActive(
   renewalDay: number,
   currentDay: number,
   reEnrolledDay?: number,
+  yearContext?: NonCropPolicyYearContext,
 ): boolean {
   if (!Number.isSafeInteger(renewalDay) || !Number.isSafeInteger(currentDay)) {
     throw new RangeError('policy days must be safe integers');
   }
-  if (currentDay <= renewalDay) return true;
-  if (reEnrolledDay === undefined) return false;
-  return currentDay >= reEnrolledDay;
+  let active = true;
+  if (currentDay > renewalDay) {
+    active = reEnrolledDay !== undefined && currentDay >= reEnrolledDay;
+  }
+  if (yearContext === undefined) return active;
+  if (
+    !Number.isSafeInteger(yearContext.yearIndex) ||
+    yearContext.yearIndex < 0
+  ) {
+    throw new RangeError('policy year index must be non-negative');
+  }
+  const lapsed =
+    yearContext.lapsedYearIndex !== undefined &&
+    yearContext.lapsedYearIndex < yearContext.yearIndex;
+  if (!lapsed) return active;
+  return (
+    yearContext.reEnrolledYearIndex !== undefined &&
+    yearContext.reEnrolledYearIndex >= yearContext.yearIndex &&
+    active
+  );
+}
+
+/** Latest crop year in which a policy was recorded as lapsed. */
+export function nonCropLapsedYear(
+  applications: readonly string[],
+  policyId: string,
+): number | undefined {
+  let latest: number | undefined;
+  for (const application of applications) {
+    if (!application.startsWith('noncrop_lapsed:')) continue;
+    const parts = application.split(':');
+    if (parts.length !== 3) continue;
+    if (decodeURIComponent(parts[1] ?? '') !== policyId) continue;
+    const year = Number(parts[2]);
+    if (Number.isSafeInteger(year) && (latest === undefined || year > latest)) {
+      latest = year;
+    }
+  }
+  return latest;
+}
+
+/** Latest crop year in which a policy was explicitly re-enrolled. */
+export function nonCropReEnrolledYear(
+  applications: readonly string[],
+  policyId: string,
+): number | undefined {
+  let latest: number | undefined;
+  for (const application of applications) {
+    if (!application.startsWith(NON_CROP_REENROLL_PREFIX)) continue;
+    const parts = application.split(':');
+    if (parts.length !== 3 && parts.length !== 4) continue;
+    if (decodeURIComponent(parts[1] ?? '') !== policyId) continue;
+    const year = parts.length === 4 ? Number(parts[2]) : undefined;
+    if (
+      year !== undefined &&
+      Number.isSafeInteger(year) &&
+      (latest === undefined || year > latest)
+    ) {
+      latest = year;
+    }
+  }
+  return latest;
 }
 
 /** Premium uplift applied after claims, in percentage points per claim. */
@@ -251,6 +323,20 @@ export function nonCropPremiumPaidKey(
 /** Marker recording a settled non-crop claim count key in programsState.funds. */
 export function nonCropClaimCountKey(policyId: string): string {
   return `noncrop_claims_${policyId}`;
+}
+
+/**
+ * Funds marker key for one settled loss per policy, evidence record and year.
+ * Purpose: a single incident or active event may only pay one non-crop claim.
+ * Owner: engine/non-crop-insurance.ts. Sync: the reference must come from
+ * deriveNonCropLossCents so it cannot be chosen by the caller.
+ */
+export function nonCropSettledClaimKey(
+  policyId: string,
+  reference: string,
+  yearIndex: number,
+): string {
+  return `noncrop_claim_settled:${encodeURIComponent(policyId)}:${encodeURIComponent(reference)}:${yearIndex}`;
 }
 
 /** A registered non-crop asset policy (additive state seam, read-only to status). */
@@ -559,9 +645,9 @@ export function nonCropReEnrolledDay(
   for (const application of applications) {
     if (!application.startsWith(NON_CROP_REENROLL_PREFIX)) continue;
     const parts = application.split(':');
-    if (parts.length !== 3) continue;
+    if (parts.length !== 3 && parts.length !== 4) continue;
     if (decodeURIComponent(parts[1] ?? '') !== policyId) continue;
-    const day = Number(parts[2]);
+    const day = Number(parts[parts.length - 1]);
     if (Number.isSafeInteger(day) && (latest === undefined || day > latest)) {
       latest = day;
     }
@@ -601,7 +687,13 @@ export function settleDueNonCropPremiums(
     const paidKey = nonCropPremiumPaidKey(policy.policyId, clock.yearIndex);
     if (apps.includes(paidKey)) continue;
     const reEnrolled = nonCropReEnrolledDay(apps, policy.policyId);
-    if (!policyActive(policy.renewalDay, clock.day, reEnrolled)) {
+    if (
+      !policyActive(policy.renewalDay, clock.day, reEnrolled, {
+        yearIndex: clock.yearIndex,
+        lapsedYearIndex: nonCropLapsedYear(apps, policy.policyId),
+        reEnrolledYearIndex: nonCropReEnrolledYear(apps, policy.policyId),
+      })
+    ) {
       const lapseKey = `noncrop_lapsed:${policy.policyId}:${clock.yearIndex}`;
       if (!apps.includes(lapseKey)) {
         apps.push(lapseKey);
@@ -699,6 +791,7 @@ export function nonCropPolicyStatus(input: {
   readonly reEnrolledDay?: number;
   readonly claimCount?: number;
   readonly exclusions?: readonly string[];
+  readonly yearContext?: NonCropPolicyYearContext;
 }): NonCropPolicyStatus {
   const requiredPct = COINSURANCE_REQUIRED_PCT;
   const replacement = input.replacementValueCents;
@@ -706,6 +799,7 @@ export function nonCropPolicyStatus(input: {
     input.renewalDay,
     input.currentDay,
     input.reEnrolledDay,
+    input.yearContext,
   );
   const claims = input.claimCount ?? 0;
   const premium = renewalPremiumCents(

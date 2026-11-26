@@ -6,6 +6,15 @@
 
 import type { SimClock } from '../clock.ts';
 
+/** A dated field/herd operation that backs one certification record. */
+export interface CertificationRecord {
+  readonly fieldId?: string;
+  readonly herdId?: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly kind: string;
+}
+
 // @lat: [[state-seams#State seams#Herds, community, and compliance]]
 export interface CertificationApplicationState {
   readonly id: string;
@@ -18,6 +27,8 @@ export interface CertificationApplicationState {
   readonly feeCents: number;
   /** Compliance records filed for the current crop year. */
   readonly recordCount: number;
+  /** Dated work evidence backing the filed records; absent on legacy applications. */
+  readonly records?: readonly CertificationRecord[];
   readonly lastAuditYearIndex?: number;
   readonly lastAuditPassed?: boolean;
   readonly suspendedUntilDay?: number;

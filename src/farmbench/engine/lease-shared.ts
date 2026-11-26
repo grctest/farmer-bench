@@ -1,5 +1,15 @@
 /** Shared lease primitives with no engine dependencies, kept cycle-free. */
 
+/**
+ * Default named lessor shipped in the community catalog.
+ * Purpose: gives landlord-facing tools a concrete counterparty id instead of
+ * only the abstract reputation key.
+ * Owner: lease-shared.ts (identifier); the catalog row lives in
+ * catalog/data/community/landlords.json.
+ * Sync: must match that catalog row's `id` and the scenario reputation seed.
+ */
+export const NAMED_LANDLORD_ID = 'landlord-hansen';
+
 /** Structured lease terms exchanged between lease callers. */
 export interface LeaseTerms {
   readonly acres: number;

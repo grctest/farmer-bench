@@ -12,6 +12,7 @@ import type {
   ZoneApplicationLogEntry,
   ZonePlot,
 } from '../spatial-nutrients-spray-health.ts';
+import type { SpecialtyIdentityRecord } from '../specialty-contracts.ts';
 import type { FieldDrainage } from '../tile-drainage.ts';
 import type { VriZoneSettlement } from '../variable-irrigation.ts';
 import type { FieldWeatherProfile } from '../weather.ts';
@@ -54,11 +55,35 @@ export interface FieldState {
     readonly lastScoutYearIndex?: number | undefined;
     readonly lastScoutDay: number;
     readonly beneficialReleases: number;
+    /**
+     * Active controller fault: the named component cannot hold the setpoint
+     * until its absolute day ordinal expires. Purpose: makes the advertised
+     * failure/recovery path a persisted, observable state rather than a
+     * transient roll. Owner: engine/greenhouse-climate night pass writes it;
+     * the service tool clears it. Sync: `untilDay` is an absolute
+     * `yearIndex * 365 + day` ordinal, never a caller-supplied calendar label.
+     */
+    readonly fault?: {
+      readonly kind: 'heater' | 'vent' | 'sensor';
+      readonly untilDay: number;
+    };
+    /** Absolute day ordinal of the last paid controller service (idempotency). */
+    readonly lastServiceOrdinal?: number;
   };
   /** Surface residue carried after harvest (kg/ha); consumed by baling/mulch/till. Provisional. */
   readonly residueKgHa?: number;
   /** Compaction index 0..1 from wet-field work; decays nightly, eased by cover. Provisional. */
   readonly compaction?: number;
+  /**
+   * Deep (subsoil) compaction index 0..1. Purpose: carries the layer a shallow
+   * pass cannot reach, so deep ripping has a distinct, durable consequence.
+   * Owner: tillage completion writes it; harvest grading and NAV soil quality
+   * read it. Sync: bounded to [0,1] like `compaction`; defaults to the surface
+   * reading so legacy fields keep their prior behaviour.
+   */
+  readonly deepCompaction?: number;
+  /** Effective rooting depth in cm; deep ripping extends it. Provisional. */
+  readonly rootingDepthCm?: number;
   /** Phytotoxicity from over-rate spray (0..0.5); decays nightly. Provisional. */
   readonly sprayDamage?: number;
   /** Cumulative completed spray passes on this field (resistance selection). Provisional. */
@@ -87,6 +112,16 @@ export interface FieldState {
   readonly enrolledAcres?: number;
   /** Standing forage dry matter on pasture (kg/ha). */
   readonly forageKgHa?: number;
+  /**
+   * Crop year in which this field's one-time cover-mix soil-service credit
+   * was posted. Purpose: makes the 5,000¢/ac ledger posting idempotent across
+   * duplicate terminations and phase/year boundaries. Owner: engine cover
+   * termination; Sync: compare against `SimClock.yearIndex`, never a caller
+   * label, and leave absent on fields that never grew a service-credit crop.
+   */
+  readonly serviceCreditPostedYearIndex?: number;
+  /** Identity-preserved contract traits carried on the field across settlement. */
+  readonly specialtyIdentity?: SpecialtyIdentityRecord;
   /** Last pasture/forage cut on this field (the mower takes the flowers too). */
   readonly lastForageCutYearIndex?: number;
   readonly lastForageCutDay?: number;
@@ -151,6 +186,15 @@ export interface FieldState {
   readonly lastRollDay?: number;
   readonly lastTillageYearIndex?: number;
   readonly lastTillageDay?: number;
+  /**
+   * Seedbed readiness stamped by a completed cultivation pass. Owner:
+   * crop-operations (the till completion is the only writer). Sync: only a
+   * same-year flag earns a planting bonus; `seedbedYearIndex` is the authority
+   * for the current-year check and `seedbedQuality` is bounded 0..1.
+   */
+  readonly seedbedPrepared?: boolean;
+  readonly seedbedQuality?: number;
+  readonly seedbedYearIndex?: number;
   readonly establishmentBonusPct?: number;
   readonly soilCeiling?: SoilCeilingState;
   readonly tileRepair?: TileRepairSeamState;
@@ -176,6 +220,14 @@ export interface FieldState {
   readonly intercrop?: IntercropState;
   /** Persisted rotational paddock view used by cover-crop grazing. */
   readonly coverGrazingPaddock?: PaddockState;
+  /**
+   * Grazing bouts on a whole-field cover_mix stand (no companion seam).
+   * Purpose: keeps the grazing rest/cap rule working when a cover is planted
+   * through `plant_field` instead of `plant_intercrop`.
+   * Owner: engine/intercropping. Sync: identical CoverGrazingRecord shape to
+   * `intercrop.grazing`; termination reads the reduced `forageKgHa`.
+   */
+  readonly coverGrazingHistory?: readonly CoverGrazingRecord[];
   /** Land-use restriction from an enrolled conservation enterprise. */
   readonly enterpriseUse?: 'conservation_easement';
   /** Energy installation that has replaced cropping on this field. */

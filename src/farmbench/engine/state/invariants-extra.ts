@@ -1,7 +1,11 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 
 import { isSyncProtocolId } from '../advanced-reproduction.ts';
-import { MAX_FISH_PONDS } from '../animal-enterprises.ts';
+import {
+  FISH_GROWTH_DAYS,
+  MAX_FINGERLINGS_PER_ACRE,
+  MAX_FISH_PONDS,
+} from '../animal-enterprises.ts';
 import {
   isAutomationAssetKind,
   MAX_AUTOMATION_ASSETS,
@@ -11,6 +15,13 @@ import {
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from '../beneficials.ts';
 import { isCareTask } from '../care.ts';
+import {
+  MAX_CONSULTATIONS,
+  MAX_CONSULTS_PER_SPECIALIST,
+  MIN_BRIEF_CHARS,
+  SPECIALISTS,
+} from '../consultation.ts';
+import { CONTRACTOR_SERVICE_IDS } from '../contractor-capacity.ts';
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import {
@@ -41,6 +52,7 @@ import {
 } from '../labour-compliance.ts';
 import { isLandEnterpriseId } from '../land-enterprises.ts';
 import { isLetterTemplateId, MAX_LETTERS } from '../letters.ts';
+import { isAdviceTopic, MAX_PENDING_ADVICE } from '../market-advice.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
   MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
@@ -74,6 +86,10 @@ import {
   MAX_PROCESSING_LINES,
 } from '../value-added-processing.ts';
 import { MAX_VRI_ZONES } from '../variable-irrigation.ts';
+import {
+  cleanAuditCreditCents,
+  MAX_VERIFICATION_OUTCOMES,
+} from '../verification.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import {
   isWildlifeControlId,
@@ -85,7 +101,7 @@ import {
   MAX_DUTY_COMPLETIONS,
   MAX_STANDING_DUTIES,
 } from '../workforce.ts';
-import { FOUNDATION_BOUNDS } from './foundation-seams.ts';
+import { FOUNDATION_BOUNDS, VERIFY_CHECK_KINDS } from './foundation-seams.ts';
 import type { FarmState } from './types.ts';
 
 /** Validates crop/animal expansion seams. */
@@ -156,23 +172,56 @@ export function assertExpansionState(state: FarmState): void {
   if (
     structures.some(
       (structure) =>
-        structure.kind.length === 0 || !fieldIds.has(structure.fieldId),
+        structure.kind.length === 0 ||
+        structure.id.length === 0 ||
+        !fieldIds.has(structure.fieldId),
     )
   ) {
     throw new TypeError('protected structure is invalid');
+  }
+  if (
+    new Set(structures.map((structure) => structure.id)).size !==
+    structures.length
+  ) {
+    throw new TypeError('protected structure ids must be unique');
+  }
+  const assetIds = new Set(state.structures.map((structure) => structure.id));
+  if (structures.some((structure) => !assetIds.has(structure.id))) {
+    throw new TypeError('protected structure has no NAV asset');
   }
   const ponds = extended?.aquaculture?.ponds ?? [];
   if (ponds.length > MAX_FISH_PONDS) {
     throw new TypeError('fish ponds exceed their cap');
   }
+  if (new Set(ponds.map((pond) => pond.id)).size !== ponds.length) {
+    throw new TypeError('fish pond ids must be unique');
+  }
   if (
-    ponds.some(
-      (pond) =>
+    ponds.some((pond) => {
+      const health = pond.healthPct;
+      const survival = pond.survivalPct;
+      const growth = pond.growthDays;
+      return (
         !Number.isFinite(pond.acres) ||
         pond.acres <= 0 ||
+        pond.id.length === 0 ||
         (pond.fingerlings !== undefined &&
-          (!Number.isSafeInteger(pond.fingerlings) || pond.fingerlings < 0)),
-    )
+          (!Number.isSafeInteger(pond.fingerlings) || pond.fingerlings < 0)) ||
+        (pond.fingerlings !== undefined &&
+          pond.fingerlings >
+            Math.floor(pond.acres * MAX_FINGERLINGS_PER_ACRE)) ||
+        (health !== undefined &&
+          (!Number.isFinite(health) || health < 0 || health > 100)) ||
+        (survival !== undefined &&
+          (!Number.isFinite(survival) || survival < 0 || survival > 100)) ||
+        (growth !== undefined &&
+          (!Number.isFinite(growth) ||
+            growth < 0 ||
+            growth > FISH_GROWTH_DAYS)) ||
+        (pond.residueLb !== undefined &&
+          (!Number.isFinite(pond.residueLb) || pond.residueLb < 0))
+      );
+    })
   ) {
     throw new TypeError('fish pond is invalid');
   }
@@ -609,9 +658,28 @@ export function assertOwnerWorkState(state: FarmState): void {
 }
 
 // @lat: [[invariants#Invariants#Foundation and extra]]
-/** Validates scheduled input-delivery records. */
+/** Validates scheduled input deliveries and locked contractor bookings. */
 export function assertScheduledItems(state: FarmState): void {
   for (const item of state.scheduled) {
+    if (item.kind === 'contractor_booking') {
+      if (
+        !Number.isSafeInteger(item.amountCents) ||
+        (item.amountCents ?? 0) <= 0 ||
+        !Number.isSafeInteger(item.quantity) ||
+        (item.quantity ?? 0) <= 0 ||
+        item.productId === undefined ||
+        !CONTRACTOR_SERVICE_IDS.includes(
+          item.productId as (typeof CONTRACTOR_SERVICE_IDS)[number],
+        ) ||
+        item.supplierId === undefined ||
+        !state.fields.some((field) => field.id === item.supplierId)
+      ) {
+        throw new TypeError(
+          `scheduled contractor booking ${item.id} is invalid`,
+        );
+      }
+      continue;
+    }
     if (item.kind !== 'input_delivery') {
       continue;
     }
@@ -699,6 +767,29 @@ export function assertCertifications(state: FarmState): void {
     ) {
       throw new TypeError('certification application is invalid');
     }
+    if (application.records !== undefined) {
+      if (
+        !Array.isArray(application.records) ||
+        application.records.length > 2000
+      ) {
+        throw new TypeError('certification records must be a bounded array');
+      }
+      for (const record of application.records) {
+        if (
+          !Number.isSafeInteger(record.day) ||
+          record.day < 1 ||
+          record.day > 365 ||
+          !Number.isSafeInteger(record.yearIndex) ||
+          record.yearIndex < 0 ||
+          typeof record.kind !== 'string' ||
+          record.kind.length === 0 ||
+          (typeof record.fieldId !== 'string' &&
+            typeof record.herdId !== 'string')
+        ) {
+          throw new TypeError('certification record is invalid');
+        }
+      }
+    }
     ids.add(application.id);
   }
 }
@@ -770,6 +861,7 @@ const CONSULT_SUGGESTION_IDS = [
   'seek_second_opinion',
   'no_action',
 ] as const;
+const CONTRACT_REVIEW_IDS = ['clear', 'downgraded', 'blocked'] as const;
 
 /** Validates bounded herd-work sessions and fridge state. */
 export function assertHerdWorkState(state: FarmState): void {
@@ -850,6 +942,9 @@ export function assertGreenhouseState(state: FarmState): void {
   for (const field of state.fields) {
     const climate = field.greenhouseClimate;
     if (climate === undefined) continue;
+    if (field.protectedStructure === undefined) {
+      throw new TypeError('greenhouse climate has no owning structure');
+    }
     if (
       climate.mode !== 'vent' &&
       climate.mode !== 'heat' &&
@@ -868,9 +963,25 @@ export function assertGreenhouseState(state: FarmState): void {
       climate.degreeHours < 0 ||
       climate.stickyCount < 0 ||
       climate.stickyCount > 40 ||
-      climate.beneficialReleases < 0
+      climate.beneficialReleases < 0 ||
+      (climate.lastServiceOrdinal !== undefined &&
+        (!Number.isSafeInteger(climate.lastServiceOrdinal) ||
+          climate.lastServiceOrdinal < 0))
     ) {
       throw new TypeError('greenhouse climate is out of bounds');
+    }
+    const fault = climate.fault;
+    if (fault !== undefined) {
+      if (
+        (fault.kind !== 'heater' &&
+          fault.kind !== 'vent' &&
+          fault.kind !== 'sensor') ||
+        !Number.isSafeInteger(fault.untilDay) ||
+        fault.untilDay < 0 ||
+        fault.untilDay > 365 * 10
+      ) {
+        throw new TypeError('greenhouse controller fault is invalid');
+      }
     }
   }
 }
@@ -960,6 +1071,15 @@ export function assertManureStorageState(state: FarmState): void {
   ) {
     throw new TypeError('manure storage collections exceed their caps');
   }
+  const lastHerdKg = state.extendedSystems?.manureStorageLastHerdKg;
+  if (
+    lastHerdKg !== undefined &&
+    (!Number.isFinite(lastHerdKg) || lastHerdKg < 0)
+  ) {
+    throw new TypeError(
+      'manure storage last-herd snapshot must be non-negative',
+    );
+  }
   const facilityIds = new Set(storage.facilities.map((item) => item.id));
   if (facilityIds.size !== storage.facilities.length) {
     throw new TypeError('manure facility ids must be unique');
@@ -1002,11 +1122,86 @@ export function assertManureStorageState(state: FarmState): void {
   }
 }
 
+/** Validates bounded analyst requests, delivered signals and dedupe keys. */
+export function assertAdviceState(state: FarmState): void {
+  const info = state.extendedSystems?.infoNetwork;
+  if (info === undefined) return;
+  const keys = info.adviceRequestKeys ?? [];
+  const pending = info.pendingAdviceRequests ?? [];
+  if (
+    keys.length > MAX_PENDING_ADVICE ||
+    pending.length > MAX_PENDING_ADVICE ||
+    new Set(keys).size !== keys.length ||
+    new Set(pending.map((request) => request.id)).size !== pending.length
+  ) {
+    throw new TypeError('advice collections exceed their caps or repeat ids');
+  }
+  if (
+    pending.some(
+      (request) =>
+        !isAdviceTopic(request.topic) ||
+        request.id.length === 0 ||
+        request.signalRef.length === 0 ||
+        request.requestedAt.day < 1 ||
+        request.requestedAt.day > 365 ||
+        !Number.isSafeInteger(request.requestedAt.yearIndex) ||
+        request.requestedAt.yearIndex < 0 ||
+        request.dueAt.day < 1 ||
+        request.dueAt.day > 365 ||
+        !Number.isSafeInteger(request.dueAt.yearIndex) ||
+        request.dueAt.yearIndex < 0 ||
+        !Number.isFinite(request.noise) ||
+        !Number.isFinite(request.fidelity) ||
+        !Number.isSafeInteger(request.costCents) ||
+        request.costCents < 0 ||
+        !Number.isFinite(request.ownerHours) ||
+        request.ownerHours < 0,
+    )
+  ) {
+    throw new TypeError('pending advice request is invalid');
+  }
+  const signal = info.lastPriceSignal;
+  if (signal !== undefined) {
+    if (
+      !isAdviceTopic(signal.topic) ||
+      signal.signalRef.length === 0 ||
+      !Number.isFinite(signal.observation.value) ||
+      !Number.isFinite(signal.observation.errorBand) ||
+      signal.observation.errorBand < 0 ||
+      signal.observedAt.day < 1 ||
+      signal.observedAt.day > 365 ||
+      signal.dueAt.day < 1 ||
+      signal.dueAt.day > 365 ||
+      signal.expiresYearIndex < signal.dueAt.yearIndex ||
+      signal.expiresDay < 1 ||
+      signal.expiresDay > 365 ||
+      !Number.isSafeInteger(signal.costCents) ||
+      signal.costCents < 0 ||
+      !Number.isFinite(signal.ownerHours) ||
+      signal.ownerHours < 0
+    ) {
+      throw new TypeError('delivered advice signal is invalid');
+    }
+  }
+  if (
+    (info.adviceVisits !== undefined &&
+      (!Number.isSafeInteger(info.adviceVisits) || info.adviceVisits < 0)) ||
+    (info.adviceOwnerHoursToday !== undefined &&
+      (!Number.isFinite(info.adviceOwnerHoursToday) ||
+        info.adviceOwnerHoursToday < 0)) ||
+    (info.lastAdviceYearIndex !== undefined &&
+      (!Number.isSafeInteger(info.lastAdviceYearIndex) ||
+        info.lastAdviceYearIndex < 0))
+  ) {
+    throw new TypeError('advice counters are invalid');
+  }
+}
+
 /** Validates bounded paid consultations and their replies. */
 export function assertConsultationState(state: FarmState): void {
   const requests = state.extendedSystems?.consultations?.requests;
   if (requests === undefined) return;
-  if (requests.length > 24) {
+  if (requests.length > MAX_CONSULTATIONS) {
     throw new TypeError('consultation collection exceeds its cap');
   }
   const ids = new Set(requests.map((request) => request.id));
@@ -1015,11 +1210,31 @@ export function assertConsultationState(state: FarmState): void {
   }
   const perSpecialist = new Map<string, number>();
   for (const request of requests) {
-    perSpecialist.set(
-      request.specialistId,
-      (perSpecialist.get(request.specialistId) ?? 0) + 1,
-    );
+    const capKey = `${request.requestedYearIndex}:${request.specialistId}`;
+    perSpecialist.set(capKey, (perSpecialist.get(capKey) ?? 0) + 1);
+    const specialist = (
+      SPECIALISTS as Readonly<
+        Record<
+          string,
+          { readonly costCents: number; readonly conflict: boolean }
+        >
+      >
+    )[request.specialistId];
+    const catalogFeeOk =
+      specialist !== undefined &&
+      (request.specialistId === 'vet'
+        ? request.costCents >= Math.round(specialist.costCents * 0.9) &&
+          request.costCents <= Math.round(specialist.costCents * 1.1)
+        : request.costCents === specialist.costCents);
     if (
+      specialist === undefined ||
+      !catalogFeeOk ||
+      request.briefQuality < 0.5 ||
+      request.briefQuality > 1 ||
+      request.conflictOfInterest !== specialist.conflict ||
+      request.arrivalYearIndex < 0 ||
+      request.requestedYearIndex < 0 ||
+      request.brief.trim().length < MIN_BRIEF_CHARS ||
       !(SPECIALIST_IDS as readonly string[]).includes(request.specialistId) ||
       !(CONSULT_TOPIC_IDS as readonly string[]).includes(request.topic) ||
       request.brief.length === 0 ||
@@ -1033,12 +1248,37 @@ export function assertConsultationState(state: FarmState): void {
       (request.suggestion !== undefined &&
         !(CONSULT_SUGGESTION_IDS as readonly string[]).includes(
           request.suggestion,
-        ))
+        )) ||
+      (request.deliverable !== undefined &&
+        (request.deliverable.kind !== 'cash_flow_projection' ||
+          !Number.isSafeInteger(request.deliverable.basisYearIndex) ||
+          request.deliverable.basisDay < 1 ||
+          request.deliverable.basisDay > 365 ||
+          !request.deliverable.documentKey.startsWith(
+            'lender_doc:cash_flow_projection:',
+          ) ||
+          request.deliverable.quality < 0 ||
+          request.deliverable.quality > 1)) ||
+      (request.contractReview !== undefined &&
+        !(CONTRACT_REVIEW_IDS as readonly string[]).includes(
+          request.contractReview,
+        )) ||
+      (request.expiresYearIndex !== undefined &&
+        (!Number.isSafeInteger(request.expiresYearIndex) ||
+          request.expiresYearIndex < request.arrivalYearIndex)) ||
+      (request.expiresDay !== undefined &&
+        (!Number.isSafeInteger(request.expiresDay) ||
+          request.expiresDay < 1 ||
+          request.expiresDay > 365))
     ) {
       throw new TypeError('consultation record is invalid');
     }
   }
-  if ([...perSpecialist.values()].some((count) => count > 6)) {
+  if (
+    [...perSpecialist.values()].some(
+      (count) => count > MAX_CONSULTS_PER_SPECIALIST,
+    )
+  ) {
     throw new TypeError('per-specialist consultation cap exceeded');
   }
 }
@@ -1113,6 +1353,10 @@ export function assertStandingDutiesState(state: FarmState): void {
     if (ids.size !== roster.duties.length) {
       throw new TypeError('standing duty ids must be unique');
     }
+    const completionIds = new Set(roster.completions.map((entry) => entry.id));
+    if (completionIds.size !== roster.completions.length) {
+      throw new TypeError('standing duty completion ids must be unique');
+    }
     if (
       roster.duties.some(
         (duty) =>
@@ -1125,6 +1369,23 @@ export function assertStandingDutiesState(state: FarmState): void {
       )
     ) {
       throw new TypeError('standing duty is invalid');
+    }
+  }
+  const sprayRoster = state.extendedSystems?.sprayStandingDuties;
+  if (sprayRoster !== undefined) {
+    const ids = new Set(sprayRoster.duties.map((duty) => duty.id));
+    if (
+      ids.size !== sprayRoster.duties.length ||
+      sprayRoster.duties.some(
+        (duty) =>
+          duty.assignees.length === 0 ||
+          duty.intervalDays < 1 ||
+          duty.intervalDays > 30 ||
+          duty.lastDoneDay < 1 ||
+          duty.lastDoneDay > 365,
+      )
+    ) {
+      throw new TypeError('spray standing duty is invalid');
     }
   }
   for (const seam of state.workerSeams ?? []) {
@@ -1426,6 +1687,43 @@ export function assertOperationsLogState(state: FarmState): void {
       throw new TypeError(`operations log entry ${entry.id} is invalid`);
     }
     ids.add(entry.id);
+  }
+}
+
+/** Validates bounded verification outcomes and the settled credit bucket. */
+export function assertVerificationState(state: FarmState): void {
+  const verification = state.extendedSystems?.verification;
+  if (verification === undefined) return;
+  if (
+    !Array.isArray(verification.outcomes) ||
+    verification.outcomes.length > MAX_VERIFICATION_OUTCOMES
+  ) {
+    throw new TypeError('verification outcomes must be a bounded array');
+  }
+  const keys = new Set<string>();
+  for (const record of verification.outcomes) {
+    if (
+      !(VERIFY_CHECK_KINDS as readonly string[]).includes(record.checkKind) ||
+      !Number.isSafeInteger(record.reworkHours) ||
+      record.reworkHours < 0 ||
+      !Number.isSafeInteger(record.yearIndex) ||
+      record.yearIndex < 0 ||
+      !Number.isSafeInteger(record.day) ||
+      record.day < 1 ||
+      record.day > 365 ||
+      (record.finding !== 'PASS' && record.finding !== 'ISSUE_FOUND') ||
+      record.key.length === 0 ||
+      keys.has(record.key)
+    ) {
+      throw new TypeError(`verification record ${record.key} is invalid`);
+    }
+    keys.add(record.key);
+  }
+  if (
+    verification.traceabilityCreditCents !== undefined &&
+    verification.traceabilityCreditCents !== cleanAuditCreditCents(state)
+  ) {
+    throw new TypeError('verification credit disagrees with the audit gate');
   }
 }
 

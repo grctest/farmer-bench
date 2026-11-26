@@ -107,7 +107,8 @@
         "confidence": "low"
       },
       "lead_time_days": 0,
-      "fuel_capacity_l": null
+      "fuel_capacity_l": null,
+      "implement_weight_kg": 2800
     },
     {
       "id": "planter_16row",
@@ -134,7 +135,8 @@
         "confidence": "low"
       },
       "lead_time_days": 21,
-      "fuel_capacity_l": null
+      "fuel_capacity_l": null,
+      "implement_weight_kg": 4500
     },
     {
       "id": "sprayer_pull_60ft",
@@ -361,7 +363,7 @@
       "power_hp": null,
       "required_power_hp": 150,
       "working_width_m": 3,
-      "working_speed_kph": null,
+      "working_speed_kph": 5,
       "acres_per_hour": null,
       "fuel_l_per_hour": null,
       "fuel_l_per_km": null,
@@ -434,6 +436,87 @@
       "fuel_capacity_l": 70
     },
     {
+      "id": "skid_loader_bucket",
+      "name": "Skid loader bucket",
+      "kind": "loader",
+      "tier": "T1",
+      "mount": "self_propelled",
+      "power_hp": null,
+      "required_power_hp": null,
+      "working_width_m": 1.8,
+      "working_speed_kph": null,
+      "acres_per_hour": null,
+      "fuel_l_per_hour": null,
+      "fuel_l_per_km": null,
+      "grain_tank_bu": null,
+      "payload_tons": null,
+      "purchase_price_cents": 150000,
+      "used_price_cents": 75000,
+      "lease_cents_per_month": 4000,
+      "capabilities": ["construct"],
+      "crop_scope": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "lead_time_days": 0,
+      "fuel_capacity_l": null
+    },
+    {
+      "id": "skid_loader_blade",
+      "name": "Skid loader blade",
+      "kind": "loader",
+      "tier": "T1",
+      "mount": "self_propelled",
+      "power_hp": null,
+      "required_power_hp": null,
+      "working_width_m": 2.1,
+      "working_speed_kph": null,
+      "acres_per_hour": null,
+      "fuel_l_per_hour": null,
+      "fuel_l_per_km": null,
+      "grain_tank_bu": null,
+      "payload_tons": null,
+      "purchase_price_cents": 180000,
+      "used_price_cents": 90000,
+      "lease_cents_per_month": 4800,
+      "capabilities": ["construct"],
+      "crop_scope": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "lead_time_days": 0,
+      "fuel_capacity_l": null
+    },
+    {
+      "id": "skid_loader_forks",
+      "name": "Skid loader pallet forks",
+      "kind": "loader",
+      "tier": "T1",
+      "mount": "self_propelled",
+      "power_hp": null,
+      "required_power_hp": null,
+      "working_width_m": 1.2,
+      "working_speed_kph": null,
+      "acres_per_hour": null,
+      "fuel_l_per_hour": null,
+      "fuel_l_per_km": null,
+      "grain_tank_bu": null,
+      "payload_tons": null,
+      "purchase_price_cents": 165000,
+      "used_price_cents": 82500,
+      "lease_cents_per_month": 4400,
+      "capabilities": ["construct"],
+      "crop_scope": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "lead_time_days": 0,
+      "fuel_capacity_l": null
+    },
+    {
       "id": "irrigation_pivot",
       "name": "Irrigation pivot (installed per field)",
       "kind": "irrigation",
@@ -444,7 +527,7 @@
       "working_width_m": null,
       "working_speed_kph": null,
       "acres_per_hour": null,
-      "fuel_l_per_hour": null,
+      "fuel_l_per_hour": 12,
       "fuel_l_per_km": null,
       "grain_tank_bu": null,
       "payload_tons": null,
@@ -458,7 +541,7 @@
         "confidence": "low"
       },
       "lead_time_days": 28,
-      "fuel_capacity_l": null
+      "fuel_capacity_l": 100
     },
     {
       "id": "roller",
@@ -843,6 +926,7 @@
       "lease_cents_per_month": 200000,
       "capabilities": ["construct"],
       "crop_scope": [],
+      "stalls": 6,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -870,6 +954,7 @@
       "lease_cents_per_month": 50000,
       "capabilities": ["construct"],
       "crop_scope": [],
+      "milk_capacity_l": 2000,
       "provenance": {
         "source": "estimate",
         "confidence": "low"

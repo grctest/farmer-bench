@@ -24,9 +24,18 @@ import {
   TANK_TEMP_SAFE_MAX_C,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
-import { traceabilityLotId } from '../../engine/food-safety.ts';
+import {
+  matchingWithdrawalActive,
+  residueTestAcrossLots,
+  residueTestRequired,
+  traceabilityComplete,
+  traceabilityLotId,
+} from '../../engine/food-safety.ts';
 import {
   checkHousingCapacity,
+  eggPremiumMultiplierFor,
+  type HousingKind,
+  herdHousingSeams,
   housingOccupancy,
 } from '../../engine/housing.ts';
 import {
@@ -42,7 +51,12 @@ import {
   appendGeneticsRecord,
   purchaseBirthDate,
 } from '../../engine/livestock-cohorts.ts';
+import { WORKING_DOG_CAP } from '../../engine/livestock-constants.ts';
 import {
+  ageFromWeightDays,
+  FEEDLOT_PURCHASE_WEIGHT_KG,
+  SPECIES_GROWTH_CURVES,
+  WEAN_MIN_AGE_DAYS,
   weanedCalfProductId,
   weanedHeadPremiumCents,
 } from '../../engine/livestock-growth.ts';
@@ -51,10 +65,13 @@ import {
   appendHerdMovement,
   defaultPremisesId,
 } from '../../engine/livestock-movements.ts';
-import { processorPickupFromSale } from '../../engine/livestock-processing.ts';
+import {
+  meatChickenGrade,
+  processorPickupFromSale,
+} from '../../engine/livestock-processing.ts';
+import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from '../../engine/livestock-reserves.ts';
 import {
-  livestockResidueTest,
   livestockSaleGate,
   lotFoodSafetyBlock,
 } from '../../engine/livestock-sale-gate.ts';
@@ -100,8 +117,6 @@ export function speciesForLivestockProduct(productId: string): string | null {
       return 'feedlot';
     case 'meat-chicken':
       return 'broiler';
-    case 'weaned_calf':
-      return 'beef_cow_calf';
     case 'weaned_lamb':
       return 'sheep';
     case 'weaned_piglet':
@@ -119,8 +134,6 @@ export function speciesIdsForLivestockProduct(
       return ['dairy_cow', 'beef_cow_calf'];
     case 'graded-carcass':
       return ['feedlot', 'beef_cow_calf'];
-    case 'weaned_calf':
-      return ['beef_cow_calf', 'dairy_cow'];
     default: {
       const primary = speciesForLivestockProduct(productId);
       return primary === null ? [] : [primary];
@@ -138,9 +151,12 @@ export const NON_ANIMAL_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
   'honey_extracted',
 ]);
 
-/** Live head is already written off at weaning; these lots never remove head again. */
+/**
+ * Live head is already written off at weaning; these lots never remove head
+ * again. `weaned_calf` is a premium modifier on a `beef-calf` sale, not a
+ * catalog product, so it is deliberately absent from this sellable set.
+ */
 export const WEANED_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
-  'weaned_calf',
   'weaned_lamb',
   'weaned_piglet',
 ]);
@@ -210,6 +226,67 @@ export function eggShellQualityMultiplier(state: FarmState): number {
   return Math.max(0.5, Math.min(1, average / 100));
 }
 
+/**
+ * Range-egg premium from persisted herd housing, not from a caller argument.
+ * Purpose: the live sale must pay the same published 1.12 free-range premium
+ * the housing guide advertises; a caged flock stays at the 1.0 baseline.
+ * Owner: livestock sales, using the engine housing matrix as authority.
+ * Sync: reconciles the herd's `housing` seam with a named facility kind via
+ * `herdHousingSeams`; a confinement facility never earns the range premium.
+ */
+export function eggHousingPremiumMultiplier(
+  state: FarmState,
+  herd: HerdState | undefined,
+): number {
+  if (herd === undefined || herd.speciesId !== 'layer') return 1;
+  const facility =
+    herd.housingId === undefined
+      ? undefined
+      : state.housings?.find((housing) => housing.id === herd.housingId);
+  const kind: HousingKind =
+    facility?.kind ?? (herd.housing === 'range' ? 'freerange' : 'confinement');
+  return herdHousingSeams(kind).housing === 'range'
+    ? eggPremiumMultiplierFor('freerange')
+    : eggPremiumMultiplierFor('confinement');
+}
+
+type MilkLot = FarmState['inventory'][number] & {
+  readonly milkFatPct?: number;
+  readonly milkProteinPct?: number;
+  readonly scc?: number;
+  readonly grade?: string;
+  readonly netPriceMultiplier?: number;
+};
+
+/** Settled milk quality read only from persisted collection-time lot truth. */
+function settledMilkPricingFromLots(
+  lots: readonly FarmState['inventory'][number][],
+):
+  | {
+      readonly fatPct: number;
+      readonly proteinPct: number;
+      readonly scc: number;
+      readonly netMultiplier: number;
+      readonly grade: string;
+    }
+  | undefined {
+  const lot = lots.find((candidate) => {
+    const milk = candidate as MilkLot;
+    return (
+      typeof milk.netPriceMultiplier === 'number' &&
+      typeof milk.milkFatPct === 'number'
+    );
+  }) as MilkLot | undefined;
+  if (lot === undefined) return undefined;
+  return {
+    fatPct: lot.milkFatPct ?? 0,
+    proteinPct: lot.milkProteinPct ?? 0,
+    scc: lot.scc ?? 0,
+    netMultiplier: lot.netPriceMultiplier ?? 0,
+    grade: lot.grade ?? 'standard',
+  };
+}
+
 /** Structural gate readout for every product outlet, before any penalty posts. */
 function livestockProductGateBlock(
   state: FarmState,
@@ -217,6 +294,24 @@ function livestockProductGateBlock(
   species: readonly string[],
   herds: readonly HerdState[],
 ): ToolInvocationResult | null {
+  if (productId === 'milk') {
+    for (const herd of herds) {
+      const hold = milkHoldStatus(herd, state.clock.ticks);
+      if (!hold.active) continue;
+      return {
+        state,
+        code: 'MILK_HOLD',
+        data: {
+          productId,
+          herdId: herd.id,
+          pathogen: herd.disease?.pathogen ?? 'high_path_ai',
+          milkHoldUntilTick: hold.untilTick,
+          remainingTicks: hold.remainingTicks,
+          enablingTool: 'manage_livestock action:standstill_status',
+        },
+      };
+    }
+  }
   for (const herd of herds) {
     const gate = livestockSaleGate(state, {
       herd,
@@ -276,6 +371,15 @@ export function sellLivestockProduct(
     'missedContracts',
     'residueViolations',
     'yearsTrading',
+    'eggPremium',
+    'eggPremiumPct',
+    'milkFatPct',
+    'milkProteinPct',
+    'scc',
+    'grade',
+    'netPriceMultiplier',
+    'antibioticScreenPositive',
+    'milkHoldDays',
   ]) {
     if (input[key] !== undefined) ignoredCallerArgs.push(key);
   }
@@ -404,21 +508,22 @@ export function sellLivestockProduct(
     productId === 'honey_extracted' ? honeyQualityMultiplier(state) : null;
   const shellQualityMultiplier =
     productId === 'eggs' ? eggShellQualityMultiplier(state) : 1;
-  const lotQualityMultiplier = lots.reduce(
-    (minimum, lot) =>
-      Math.min(
-        minimum,
-        gradeMultiplier(
-          typeof (lot as { grade?: unknown }).grade === 'string'
-            ? ((lot as { grade?: string }).grade as string)
-            : typeof (lot as { qualityGrade?: unknown }).qualityGrade ===
-                'string'
-              ? ((lot as { qualityGrade?: string }).qualityGrade as string)
-              : null,
-        ),
-      ),
-    1,
-  );
+  const lotQualityMultiplier = lots.reduce((minimum, lot) => {
+    const declaredGrade =
+      typeof (lot as { grade?: unknown }).grade === 'string'
+        ? ((lot as { grade?: string }).grade as string)
+        : typeof (lot as { qualityGrade?: unknown }).qualityGrade === 'string'
+          ? ((lot as { qualityGrade?: string }).qualityGrade as string)
+          : null;
+    // Meat lots carry the processing-time health/weight/welfare snapshot, so
+    // a label on the lot cannot upgrade a docked carcass after the herd was
+    // removed. Other product grades keep their settled lot label.
+    const stateGrade =
+      productId === 'meat-chicken' && lot.processingQuality !== undefined
+        ? meatChickenGrade(lot.processingQuality)
+        : null;
+    return Math.min(minimum, gradeMultiplier(stateGrade ?? declaredGrade));
+  }, 1);
   const productQualityMultiplier = Math.max(
     0.25,
     Math.min(
@@ -443,6 +548,41 @@ export function sellLivestockProduct(
   const welfareHerds = state.livestock.filter((herd) =>
     productSpeciesIds.includes(herd.speciesId),
   );
+  if (
+    productId === 'milk' &&
+    welfareHerds.some((herd) => herd.antibioticScreenPositive === true)
+  ) {
+    return {
+      state,
+      code: 'ANTIBIOTIC_SCREEN_POSITIVE',
+      data: {
+        productId,
+        reason: 'positive antibiotic screen: milk rejected, no receivable',
+        enablingTool: 'manage_livestock action:milk_screen',
+      },
+    };
+  }
+  // Range premium follows the herd that actually produced the eggs (the lot's
+  // persisted origin), never a caller-supplied egg premium argument.
+  let eggSourceHerd: HerdState | undefined;
+  if (productId === 'eggs') {
+    for (const lot of lots) {
+      const origin = (lot as { origin?: { herdId?: string } }).origin;
+      if (origin?.herdId === undefined) continue;
+      const candidate = state.livestock.find(
+        (herd) => herd.id === origin.herdId,
+      );
+      if (candidate !== undefined) {
+        eggSourceHerd = candidate;
+        break;
+      }
+    }
+    eggSourceHerd ??= welfareHerds[0];
+  }
+  const eggHousingPremium =
+    productId === 'eggs'
+      ? eggHousingPremiumMultiplier(state, eggSourceHerd)
+      : 1;
   const gateBlock = livestockProductGateBlock(
     state,
     productId,
@@ -450,26 +590,55 @@ export function sellLivestockProduct(
     welfareHerds,
   );
   if (gateBlock !== null) return gateBlock;
-  // Sale-side residue and foreign-matter testing. Treated animals/eggs remain
-  // sellable; a seeded buyer test may reject the lot, fine the farm and
-  // record a violation. Egg/milk withdrawal already blocks production.
-  const testedLot = lots[0];
-  const residueTest = livestockResidueTest({
-    state,
-    productId,
-    lots,
+  // Raw products must prove lot lineage before any residue draw; finished
+  // goods have their own gate and honey uses the apiary lineage check above.
+  const untraceableLots = lots.filter(
+    (lot) => lot.quantity > 0 && !traceabilityComplete(lot),
+  );
+  if (residueTestRequired(productId) && untraceableLots.length > 0) {
+    return {
+      state,
+      code: 'TRACEABILITY_INCOMPLETE',
+      data: {
+        productId,
+        lotIds: untraceableLots.map((lot) => lot.id),
+        enablingTool: 'manage_livestock action:inspect',
+      },
+    };
+  }
+  // Sale-side residue and foreign-matter testing. Every saleable lot is
+  // tested (persisted results are authoritative on replay); a failure rejects
+  // the sale, posts one once-only fine and records a violation.
+  const residueOutcome = residueTestAcrossLots({
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    productId,
+    clock: state.clock,
+    withdrawalActive: matchingWithdrawalActive(
+      state.livestock,
+      productId,
+      state.clock.ticks,
+    ),
+    lots,
   });
-  if (residueTest.tested && !residueTest.passed) {
+  const failing = residueOutcome.results.find((entry) => !entry.result.passed);
+  const testedLot = lots.find(
+    (lot) => lot.id === residueOutcome.testedLotIds[0],
+  );
+  if (residueOutcome.tested && !residueOutcome.passed) {
     const prior = state.extendedSystems?.marketSalePaths;
     const buyerStanding =
       prior?.counterpartyStanding?.['livestock_buyer'] ?? 70;
-    const rejected = recordViolation(state, { kind: 'residue_test' });
-    const fineCents = Number.isSafeInteger(residueTest.fineCents)
-      ? Math.max(0, residueTest.fineCents)
+    const fineKey = `${productId}:${failing?.lotId ?? productId}:${state.clock.yearIndex}`;
+    const alreadyPosted = prior?.residueFinePosted?.[fineKey] === true;
+    const rejected = alreadyPosted
+      ? state
+      : recordViolation(state, { kind: 'residue_test' });
+    const rawFineCents = failing?.result.fineCents ?? 0;
+    const fineCents = Number.isSafeInteger(rawFineCents)
+      ? Math.max(0, rawFineCents)
       : 0;
     const fined =
-      fineCents > 0 && rejected.finance.cashCents >= fineCents
+      !alreadyPosted && fineCents > 0 && rejected.finance.cashCents >= fineCents
         ? postLedgerEntry(
             rejected.ledger,
             rejected.clock,
@@ -499,6 +668,7 @@ export function sellLivestockProduct(
               cashCents: accountBalanceCents(fined, 'cash'),
             },
           };
+    const failingLot = lots.find((lot) => lot.id === failing?.lotId);
     return {
       state: {
         ...finedState,
@@ -507,6 +677,14 @@ export function sellLivestockProduct(
           marketSalePaths: {
             contracts: prior?.contracts ?? 0,
             ...prior,
+            ...(fined === null
+              ? {}
+              : {
+                  residueFinePosted: {
+                    ...(prior?.residueFinePosted ?? {}),
+                    [fineKey]: true as const,
+                  },
+                }),
             counterpartyStanding: {
               ...(prior?.counterpartyStanding ?? {}),
               livestock_buyer: Math.max(0, buyerStanding - 10),
@@ -518,23 +696,27 @@ export function sellLivestockProduct(
       data: {
         productId,
         quantity,
-        reason: residueTest.reason,
-        riskPct: residueTest.riskPct,
+        reason: failing?.result.reason ?? residueOutcome.reason,
+        riskPct: failing?.result.riskPct ?? 0,
         fineCents,
         finePosted: fined !== null,
-        lotId: testedLot === undefined ? null : traceabilityLotId(testedLot),
+        fineKey,
+        failedLotIds: residueOutcome.failedLotIds,
+        lotId: failingLot === undefined ? null : traceabilityLotId(failingLot),
         buyerStanding: Math.max(0, buyerStanding - 10),
       },
     };
   }
   const certificationDefinitions: readonly CertificationDefinition[] =
     context?.catalog?.certifications.certifications ?? [];
+  const preAuditState = state;
   const certificationOutcome = resolveCertificationSale({
     state,
     definitions: certificationDefinitions,
     cropId: productId,
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
     clock: state.clock,
+    saleUnits: quantity,
     recordViolation,
   });
   state = certificationOutcome.state;
@@ -571,12 +753,16 @@ export function sellLivestockProduct(
           state.clock.ticks,
         ).allowed,
     );
+    // A collected lot carries its settled SCC: a later herd spike must not
+    // regrade or dump milk that was already quality-checked at collection.
+    const settledForGate = settledMilkPricingFromLots(lots);
+    const gateScc = settledForGate?.scc ?? average((herd) => herd.scc ?? 100);
     const block = milkAndBlock(
       {
         id: 'milk-sale',
         daysInMilk: average((herd) => herd.lactationDay ?? 0),
         peakYieldKg: calibratedPeakYieldKg(),
-        somaticCellCount: average((herd) => herd.scc ?? 100),
+        somaticCellCount: gateScc,
         mastitisCases: average((herd) => herd.mastitis ?? 0),
       },
       {
@@ -587,7 +773,7 @@ export function sellLivestockProduct(
     );
     if (block.saleBlocked) {
       return {
-        state,
+        state: preAuditState,
         code:
           block.blockReason === 'WITHDRAWAL'
             ? 'WITHDRAWAL_BLOCKED'
@@ -599,7 +785,7 @@ export function sellLivestockProduct(
           blockReason: block.blockReason,
           ...(block.blockReason === 'SCC'
             ? {
-                scc: average((herd) => herd.scc ?? 100),
+                scc: gateScc,
                 reason: 'SCC above 400: milk dumped, treat mastitis',
               }
             : {}),
@@ -607,9 +793,22 @@ export function sellLivestockProduct(
       };
     }
   }
+  // A processed meat lot has no live herd left at sale time; its carried
+  // processing-time welfare score is the authority so a low-welfare batch
+  // cannot regain the premium simply by being processed before sale.
+  const processedWelfareScores =
+    productId === 'meat-chicken'
+      ? lots.flatMap((lot) =>
+          lot.processingQuality === undefined
+            ? []
+            : [lot.processingQuality.welfareScore],
+        )
+      : [];
   const welfareScore =
     welfareHerds.length === 0
-      ? null
+      ? processedWelfareScores.length === 0
+        ? null
+        : Math.min(...processedWelfareScores)
       : Math.round(
           welfareHerds.reduce(
             (total, herd) =>
@@ -680,7 +879,7 @@ export function sellLivestockProduct(
     });
     if (!honeyGate.allowed) {
       return {
-        state,
+        state: preAuditState,
         code: honeyGate.code,
         data: {
           productId,
@@ -692,7 +891,7 @@ export function sellLivestockProduct(
     }
     if (honeyGate.saleableLb < quantity) {
       return {
-        state,
+        state: preAuditState,
         code: honeyGate.code,
         data: {
           productId,
@@ -715,39 +914,68 @@ export function sellLivestockProduct(
       }
     | undefined;
   if (productId === 'milk' && welfareHerds.length > 0) {
-    const totalHead = welfareHerds.reduce(
-      (total, herd) => total + Math.max(1, herd.head),
-      0,
-    );
-    const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
-      welfareHerds.reduce(
-        (total, herd) => total + pick(herd) * Math.max(1, herd.head),
+    const settled = settledMilkPricingFromLots(lots);
+    if (settled !== undefined) {
+      // Lot truth wins: quality was frozen at collection, so later herd SCC
+      // movement or a caller-supplied grade cannot reprice this shipment.
+      milkPricing = {
+        fatPct: settled.fatPct,
+        proteinPct: settled.proteinPct,
+        componentMultiplier: 1,
+        sccDiscount: 1,
+        netMultiplier: settled.netMultiplier,
+        grade: settled.grade,
+      };
+    } else {
+      const totalHead = welfareHerds.reduce(
+        (total, herd) => total + Math.max(1, herd.head),
         0,
-      ) / totalHead;
-    const components = deriveMilkComponents({
-      daysInMilk: average((herd) => herd.lactationDay ?? 0),
-      scc: average((herd) => herd.scc ?? 100),
-      mastitisCases: average((herd) => herd.mastitis ?? 0),
-    });
-    const componentsPriced = milkComponentPricing({
-      ...components,
-      scc: average((herd) => herd.scc ?? 100),
-    });
-    milkPricing = {
-      ...componentsPriced,
-      grade: milkGrade({
-        fatPct: componentsPriced.fatPct,
-        proteinPct: componentsPriced.proteinPct,
+      );
+      const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
+        welfareHerds.reduce(
+          (total, herd) => total + pick(herd) * Math.max(1, herd.head),
+          0,
+        ) / totalHead;
+      const components = deriveMilkComponents({
+        daysInMilk: average((herd) => herd.lactationDay ?? 0),
         scc: average((herd) => herd.scc ?? 100),
-      }).grade,
-    };
+        mastitisCases: average((herd) => herd.mastitis ?? 0),
+      });
+      const componentsPriced = milkComponentPricing({
+        ...components,
+        scc: average((herd) => herd.scc ?? 100),
+        antibioticScreenPositive: welfareHerds.some(
+          (herd) => herd.antibioticScreenPositive === true,
+        ),
+      });
+      if (componentsPriced.rejected) {
+        return {
+          state: preAuditState,
+          code: 'ANTIBIOTIC_SCREEN_POSITIVE',
+          data: {
+            productId,
+            reason: 'positive antibiotic screen: milk rejected, no receivable',
+            enablingTool: 'manage_livestock action:milk_screen',
+          },
+        };
+      }
+      milkPricing = {
+        ...componentsPriced,
+        grade: milkGrade({
+          fatPct: componentsPriced.fatPct,
+          proteinPct: componentsPriced.proteinPct,
+          scc: average((herd) => herd.scc ?? 100),
+        }).grade,
+      };
+    }
   }
   const baseRevenueCents = Math.round(
     ((product.base_price.amount_cents * quantity) / unitsPerPriceUnit) *
       (1 + certificationPremiumPct / 100) *
       welfareMultiplier *
       (honeyGate?.priceMultiplier ?? 1) *
-      productQualityMultiplier,
+      productQualityMultiplier *
+      eggHousingPremium,
   );
   let revenueCents = baseRevenueCents;
   let milkSpoilageShareApplied = 0;
@@ -764,7 +992,7 @@ export function sellLivestockProduct(
     const dumpShare = tankDumpShare(tankTempC);
     if (dumpShare >= 1) {
       return {
-        state,
+        state: preAuditState,
         code: 'COOLER_FAILURE',
         data: { productId, tankTempC, tankDumpShare: dumpShare },
       };
@@ -795,7 +1023,7 @@ export function sellLivestockProduct(
   }
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {
-      state,
+      state: preAuditState,
       code: 'INVALID_SALE',
       data: { productId, quantity, revenueCents },
     };
@@ -804,17 +1032,34 @@ export function sellLivestockProduct(
   let remaining = quantity;
   // Weaned-head premium is recognised once, from the herd that produced the
   // weaned product; the same authority feeds the sale value and the NAV helper.
-  const weanedPremiumCents = welfareHerds.reduce(
+  // An unweaned herd cannot retrofit the premium onto a sale lot: the required
+  // head count is taken from persisted `weanedHead`, never from caller args.
+  const weanedPremiumProduct =
+    productId === 'beef-calf' ||
+    WEANED_LIVESTOCK_PRODUCTS.has(productId) ||
+    welfareHerds.some(
+      (herd) => weanedCalfProductId(herd.speciesId) === productId,
+    );
+  const availableWeanedHead = welfareHerds.reduce(
     (total, herd) =>
-      total +
-      (weanedCalfProductId(herd.speciesId) === productId
-        ? weanedHeadPremiumCents(
-            herd.speciesId,
-            Math.min(herd.weanedHead ?? 0, herd.head),
-          )
-        : 0),
+      total + Math.min(Math.max(0, herd.weanedHead ?? 0), herd.head),
     0,
   );
+  const weanedPremiumCents =
+    weanedPremiumProduct && availableWeanedHead >= quantity
+      ? welfareHerds.reduce(
+          (total, herd) =>
+            total +
+            (weanedCalfProductId(herd.speciesId) === productId ||
+            productId === 'beef-calf'
+              ? weanedHeadPremiumCents(
+                  herd.speciesId,
+                  Math.min(herd.weanedHead ?? 0, herd.head),
+                )
+              : 0),
+          0,
+        )
+      : 0;
   let bookValueCents = weanedPremiumCents;
   const inventory = state.inventory.map((lot) => {
     if (
@@ -839,7 +1084,7 @@ export function sellLivestockProduct(
   });
   if (remaining !== 0 || !Number.isSafeInteger(bookValueCents)) {
     return {
-      state,
+      state: preAuditState,
       code: 'INSUFFICIENT_INVENTORY',
       data: { productId, quantity, availableQuantity },
     };
@@ -997,9 +1242,15 @@ export function sellLivestockProduct(
         ? {}
         : { honeyGradeMultiplier: apiaryHoneyMultiplier }),
       ...(productId === 'eggs'
-        ? { eggShellQualityMultiplier: shellQualityMultiplier }
+        ? {
+            eggShellQualityMultiplier: shellQualityMultiplier,
+            eggHousingPremium: eggHousingPremium,
+            ...(eggSourceHerd === undefined
+              ? {}
+              : { sourceHerdId: eggSourceHerd.id }),
+          }
         : {}),
-      ...(residueTest.tested
+      ...(residueOutcome.tested
         ? {
             residueTested: true,
             lotId:
@@ -1010,6 +1261,16 @@ export function sellLivestockProduct(
       ...(certificationOutcome.fraudCaught
         ? { certificationFraudCaught: true }
         : {}),
+      ...(certificationOutcome.premiumWithheldReason === null
+        ? {}
+        : {
+            premiumWithheldReason: certificationOutcome.premiumWithheldReason,
+            recordsIncompleteApplicationIds:
+              certificationOutcome.recordsIncompleteApplicationIds,
+            suspendedApplicationIds:
+              certificationOutcome.suspendedApplicationIds,
+            enablingTool: 'log_certification_record',
+          }),
       ...(welfareScore === null ? {} : { welfareScore, welfareMultiplier }),
       ...(milkPricing === undefined
         ? {}
@@ -1040,7 +1301,14 @@ export function sellLivestockProduct(
   };
 }
 
-/** Herd capacity caps per species (head; bees handled separately). Provisional. */
+/**
+ * Herd capacity caps per species (head; bees handled separately). Provisional.
+ * Purpose: the buy-side authority for batch size; the working-dog cap is
+ * single-sourced from `WORKING_DOG_CAP` so the buy, tick, welfare and guardian
+ * assignment paths cannot drift apart. Owner: livestock acquisition.
+ * Sync: keep the values aligned with `HERD_HOUSING_CAPS` (asserted by
+ * `divergentHerdCapacitySpecies`) and the catalog `units` ranges.
+ */
 export const HERD_CAPACITY_CAPS: Readonly<Record<string, number>> = {
   layer: 1500,
   broiler: 2500,
@@ -1049,6 +1317,20 @@ export const HERD_CAPACITY_CAPS: Readonly<Record<string, number>> = {
   sheep: 80,
   swine: 100,
   dairy_cow: 40,
+  guardian_dog: WORKING_DOG_CAP,
+};
+
+/**
+ * Minimum purchase flock size per species, from the catalog `units` range
+ * (sheep advertise 8-80, broilers 300-2500, dairy cows 6-40). A sub-minimum flock is rejected
+ * before any state or ledger mutation so the advertised minimum is enforced
+ * on the buy path; this is the buy-side authority for batch-size contracts.
+ */
+export const HERD_MIN_CAPACITY_CAPS: Readonly<Record<string, number>> = {
+  sheep: 8,
+  broiler: 300,
+  beef_cow_calf: 6,
+  dairy_cow: 6,
 };
 
 const PURCHASE_STARTER_RESERVE_DAYS = 3;
@@ -1085,6 +1367,10 @@ export function canonicalSpeciesId(value: string): string {
     case 'beef_cow':
     case 'beef_cow_calf':
       return 'beef_cow_calf';
+    case 'beef_feedlot':
+    case 'feeder_cattle':
+    case 'feedlot_cattle':
+      return 'feedlot';
     case 'dairy':
     case 'dairy_cow':
       return 'dairy_cow';
@@ -1137,6 +1423,19 @@ export function buyLivestock(
   if (!Number.isSafeInteger(head) || head <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { head } };
   }
+  const minHead = HERD_MIN_CAPACITY_CAPS[speciesId] ?? 1;
+  if (head < minHead) {
+    return {
+      state,
+      code: 'BATCH_BELOW_MINIMUM',
+      data: {
+        speciesId,
+        head,
+        min: minHead,
+        reason: 'below minimum flock size',
+      },
+    };
+  }
   // Housing choice: confined (default) or free-range. Range flocks gain a
   // small health bonus but face fox raids; confinement concentrates disease.
   const housingValue = stringArg(input, 'housing');
@@ -1164,6 +1463,23 @@ export function buyLivestock(
   const housingStruct = state.housings?.find(
     (item) => item.id === requestedHousingId,
   );
+  // The species stocking cap is authoritative regardless of housing: a large
+  // structure must never let a caller buy an unbounded flock. Check it first
+  // and unconditionally, then layer the structure's own headroom on top.
+  if (currentHead + head > cap) {
+    // A working dog is a bounded, individually advertised resource, not a
+    // flock: overrun gets its own code so an agent can distinguish the species
+    // limit from a structure's headroom. No ledger or state has been touched.
+    const code =
+      speciesId === 'guardian_dog'
+        ? 'WORKING_DOG_LIMIT_EXCEEDED'
+        : 'HOUSING_CAP_EXCEEDED';
+    return {
+      state,
+      code,
+      data: { speciesId, cap, currentHead, requested: head },
+    };
+  }
   if (housingStruct !== undefined) {
     const assigned =
       housingOccupancy(state.housings ?? [], state.livestock).get(
@@ -1182,12 +1498,6 @@ export function buyLivestock(
         },
       };
     }
-  } else if (currentHead + head > cap) {
-    return {
-      state,
-      code: 'HOUSING_CAP_EXCEEDED',
-      data: { speciesId, cap, currentHead, requested: head },
-    };
   }
   const breedingSpecies = breedingSpeciesForHerd(speciesId);
   const matureCattleAgeDays = BREEDING_WINDOWS['cow']?.minAgeDays ?? 450;
@@ -1203,12 +1513,29 @@ export function buyLivestock(
     'bred',
     ...(daysBred === undefined ? ['daysBred'] : []),
   ].filter((key) => input[key] !== undefined);
-  // Age comes from the purchase contract (or a bounded catalog flag), never
-  // from the caller. A purchased animal starts open; a caller `daysBred` only
-  // schedules an observable parturition, it never sets a bred status.
+  // Age comes from the purchase contract or a documented engine growth curve,
+  // never from the caller. Purpose: a bought pullet starts at the published
+  // maturity age so the age-driven lay decline and 400-day spent-hen cull are
+  // reachable by real elapsed time. Owner: livestock acquisition; Sync: keep
+  // the fallback tied to SPECIES_GROWTH_CURVES, not to a caller age flag.
   const catalogPurchaseAge = (animal as { purchase_age_days?: unknown })
     .purchase_age_days;
   const catalogAdult = (animal as { adult?: unknown }).adult === true;
+  const curveMaturityDays =
+    speciesId === 'layer' || speciesId === 'broiler'
+      ? SPECIES_GROWTH_CURVES[speciesId]?.daysToMarket
+      : undefined;
+  // Feeder cattle are placed only after weaning; the purchase weight and the
+  // published wean-age floor derive the starting age, never a caller flag.
+  const feedlotPurchaseAgeDays =
+    speciesId === 'feedlot'
+      ? Math.max(
+          WEAN_MIN_AGE_DAYS['feedlot'] ?? 0,
+          ageFromWeightDays(speciesId, FEEDLOT_PURCHASE_WEIGHT_KG) ?? 0,
+        )
+      : undefined;
+  const purchaseWeightKg =
+    speciesId === 'feedlot' ? FEEDLOT_PURCHASE_WEIGHT_KG : undefined;
   const ageDays =
     Number.isSafeInteger(catalogPurchaseAge) &&
     (catalogPurchaseAge as number) >= 0 &&
@@ -1216,7 +1543,11 @@ export function buyLivestock(
       ? Math.floor(catalogPurchaseAge as number)
       : catalogAdult
         ? matureCattleAgeDays
-        : undefined;
+        : Number.isSafeInteger(curveMaturityDays)
+          ? curveMaturityDays
+          : Number.isSafeInteger(feedlotPurchaseAgeDays)
+            ? feedlotPurchaseAgeDays
+            : undefined;
   const bred = false;
   const breedingDays = 0;
   const lactationDay = purchaseLactationDay({
@@ -1237,6 +1568,40 @@ export function buyLivestock(
       state,
       code: 'INSUFFICIENT_FUNDS',
       data: { requiredCents: costCents, cashCents: state.finance.cashCents },
+    };
+  }
+  // An optional catalog facility binds the pen to its published design
+  // capacity and MMP classification before any cash or ledger mutation.
+  const requestedFacilityId = stringArg(input, 'facilityId');
+  const facility =
+    requestedFacilityId.length > 0
+      ? context?.catalog?.animals.manure_facilities.find(
+          (candidate) =>
+            candidate.id === requestedFacilityId &&
+            candidate.species_id === speciesId,
+        )
+      : undefined;
+  if (requestedFacilityId.length > 0 && facility === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_ID',
+      data: { facilityId: requestedFacilityId },
+    };
+  }
+  if (
+    facility !== undefined &&
+    currentHead + head > facility.design_head_capacity
+  ) {
+    return {
+      state,
+      code: 'HOUSING_CAP_EXCEEDED',
+      data: {
+        speciesId,
+        facilityId: facility.id,
+        cap: facility.design_head_capacity,
+        currentHead,
+        requested: head,
+      },
     };
   }
   const existingIndex = state.livestock.findIndex(
@@ -1266,6 +1631,10 @@ export function buyLivestock(
               ...herd,
               head: herd.head + head,
               valueCents: (herd.valueCents ?? 0) + costCents,
+              ...(purchaseWeightKg === undefined ||
+              herd.avgWeightKg !== undefined
+                ? {}
+                : { avgWeightKg: purchaseWeightKg }),
               premisesId: defaultPremisesId(herd),
             },
             {
@@ -1310,7 +1679,27 @@ export function buyLivestock(
       productUnits: 0,
       manureKg: 0,
       housing,
+      // Working-animal identity and yard siting are persisted from the
+      // purchase contract, never from the catalog's descriptive `cycle` or
+      // from an arbitrary caller flag. A confined yard is the secured,
+      // sheltered siting the guardian walk helper requires; water is seeded
+      // with the starter reserve. Owner: livestock acquisition; Sync: the
+      // three siting flags are all required for full deterrence.
+      ...(speciesId === 'guardian_dog'
+        ? {
+            workingAnimal: true,
+            yardSiting: {
+              secured: housing === 'confined',
+              sheltered: housing === 'confined' || housingStruct !== undefined,
+              water: starterWaterL > 0,
+            },
+          }
+        : {}),
+      ...(purchaseWeightKg === undefined
+        ? {}
+        : { avgWeightKg: purchaseWeightKg }),
       ...(housingStruct === undefined ? {} : { housingId: housingStruct.id }),
+      ...(facility === undefined ? {} : { facilityId: facility.id }),
       ...(ageDays === undefined ? {} : { daysSinceBirth: ageDays }),
       ...(speciesId === 'dairy_cow' && lactationDay > 0
         ? { lactationDay }
@@ -1344,15 +1733,34 @@ export function buyLivestock(
     state.clock,
     ageDays ?? 0,
   );
+  // A purchase-sequence segment keeps ids unique when the same herd is bought
+  // again on the same day; the invariant hub now actually rejects duplicates.
+  const purchasePrefix = `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-`;
+  const purchaseSeq =
+    (genetics?.records ?? []).filter((record) =>
+      record.id.startsWith(purchasePrefix),
+    ).length + 1;
+  // Catalog reference EPDs travel with a purchased animal: production must be
+  // able to read genetic merit from the ledger instead of a fixed peak. A dam
+  // reference is preferred (purchased females), with any same-species animal as
+  // the fallback; the catalog is the sole authority, never a caller argument.
+  const speciesReferenceAnimals = (
+    context?.catalog?.genetics?.reference_animals ?? []
+  ).filter((animal) => animal.species_id === speciesId);
+  const purchaseReference =
+    speciesReferenceAnimals.find((animal) => animal.role === 'dam') ??
+    speciesReferenceAnimals[0];
+  const purchaseEpds = purchaseReference?.epds;
   for (let headIndex = 0; headIndex < head; headIndex += 1) {
     genetics = appendGeneticsRecord(genetics, {
-      id: `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-${headIndex + 1}`,
+      id: `${purchasePrefix}${purchaseSeq}-${headIndex + 1}`,
       herdId,
       speciesId,
       role: 'replacement',
       bornYearIndex,
       bornDay,
       status: 'active',
+      ...(purchaseEpds === undefined ? {} : { epds: purchaseEpds }),
     });
   }
   const parturitionItem =

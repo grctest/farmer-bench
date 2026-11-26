@@ -20,12 +20,22 @@ export type SalePath =
  * handling so a graded lot always prices differently from a feed lot.
  */
 export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
+  // Beef carcass ladder. Provisional rates mirror already-published haircuts
+  // (A / US No. 2 / B / C) so the graded-carcass outlet prices by grade
+  // without inventing a new calibrated economics table.
+  prime: 0,
+  choice: 0.02,
+  select: 0.1,
+  standard: 0.28,
   'US No. 1': 0,
   'US No. 2': 0.02,
   'US No. 3': 0.05,
   grade_1: 0,
   malting: 0,
   A: 0,
+  // Published housing grade label: a verified free-range egg pays the
+  // housing premium, not a generic unknown-grade haircut.
+  'free-range A': 0,
   'high moisture': 0.12,
   'light test weight': 0.08,
   feed: 0.12,
@@ -34,6 +44,18 @@ export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
   smoke_damaged: 0.35,
   processing: 0.6,
   sample: 0.15,
+  // Wet-harvest wheat germination loss: below sample but above US No. 3 so
+  // a sprouted lot prices differently from an ordinary low-grade lot.
+  sprout_damaged: 0.25,
+  // Overheated dryer lots: heat-split grain prices below US No. 3 and sample,
+  // matching the `heat_damaged` label stamped by the storage dry_batch path.
+  heat_damaged: 0.3,
+  // Fresh-market fruit grades emitted by the produce harvest and cool-holding
+  // seams. Provisional haircuts keep immature, chilled and rotted lots below a
+  // sound fresh-market lot without inventing a calibrated price series.
+  immature: 0.2,
+  chilled: 0.25,
+  rotted: 0.4,
 };
 
 /** Safe haircut for an unrecognised grade: treat it as slightly suspect. */
@@ -119,6 +141,17 @@ export function settledLotPriceCents(
     marketPrice,
     grade,
   );
+  // An unsellable/unquoted crop has no payable price. A booked lot value or
+  // counterparty floor must never turn a zero market quote into cash.
+  if (gradeAdjustedMarketPriceCents <= 0) {
+    return {
+      priceCentsPerUnit: 0,
+      settledValueCentsPerUnit: null,
+      gradeAdjustedMarketPriceCents,
+      grade,
+      source: 'market-grade',
+    };
+  }
   const applyCounterpartyTerms = (price: number): number => {
     const repriced =
       input.counterpartyScore === undefined

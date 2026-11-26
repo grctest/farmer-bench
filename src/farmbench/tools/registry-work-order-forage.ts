@@ -7,6 +7,7 @@ import {
   FORAGE_TEST_TURNAROUND_DAYS,
   forageAlerts,
   forageCoverDays,
+  forageCutWindow,
   forageFor,
   isForageCropId,
   isForageStorageId,
@@ -14,6 +15,7 @@ import {
   testForageLot,
 } from '../engine/forage.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { dailyWeather } from '../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -36,7 +38,11 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, record a winter feed budget, or read inventory and cover days.',
-      invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
+      invoke: (
+        state: FarmState,
+        args: unknown,
+        context,
+      ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         switch (action) {
@@ -102,13 +108,28 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'status': {
             const current = forageFor(state);
+            const activeFields = (current?.fields ?? []).filter(
+              (field) => field.status !== 'baled',
+            );
+            const seed = context?.seed ?? 'farmbench';
+            const forecast = [0, 1, 2].map((offset) =>
+              dailyWeather(seed, state.clock.day + offset),
+            );
+            const cutWindow =
+              activeFields.length > 0 ? forageCutWindow(forecast) : undefined;
             return {
               state,
               code: 'OK' as const,
               data: {
                 windrows: (current?.fields ?? []).map((field) => {
-                  const targetMoisturePct =
-                    FORAGE_CROPS[field.cropId].targetMoisturePct;
+                  const profile = FORAGE_CROPS[field.cropId];
+                  const [bandMin, bandMax] = profile.safeMoistureBandPct;
+                  const moistureBandReason =
+                    field.moisturePct > bandMax
+                      ? `above the ${bandMin}-${bandMax}% safe band; keep curing`
+                      : field.moisturePct < bandMin
+                        ? `below the ${bandMin}-${bandMax}% safe band; over-dry`
+                        : `inside the ${bandMin}-${bandMax}% safe band`;
                   return {
                     fieldId: field.fieldId,
                     cropId: field.cropId,
@@ -116,11 +137,14 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                     qualityPct: field.qualityPct,
                     rainHits: field.rainHits,
                     status: field.status,
-                    targetMoisturePct,
+                    targetMoisturePct: profile.targetMoisturePct,
+                    safeMoistureBandPct: [...profile.safeMoistureBandPct],
+                    cutMoistureBandPct: [...profile.cutMoistureBandPct],
+                    moistureBandReason,
                     cureAdvice:
                       field.status === 'ready'
-                        ? `ready to bale at or below ${targetMoisturePct}% moisture`
-                        : `cure to ${targetMoisturePct}% moisture; rain raises moisture and lowers quality`,
+                        ? `ready to bale at ${field.moisturePct}% (safe band ${bandMin}-${bandMax}%)`
+                        : `cure to ${bandMin}-${bandMax}% (${moistureBandReason}); rain raises moisture and lowers quality`,
                   };
                 }),
                 lots: (current?.lots ?? []).map((lot) => ({
@@ -130,8 +154,26 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                   quantityKg: lot.quantityKg,
                   moisturePct: lot.moisturePct,
                   qualityPct: lot.qualityPct,
+                  combustionRiskPct: lot.combustionRiskPct ?? 0,
                   testedRfv: lot.testedRfv ?? null,
                 })),
+                ...(cutWindow === undefined
+                  ? {}
+                  : {
+                      cutWindow: {
+                        ...cutWindow,
+                        ...(cutWindow.canCut
+                          ? {
+                              enablingTool: 'manage_forage',
+                              operation: 'mow_forage',
+                            }
+                          : {
+                              enablingTool: 'manage_forage',
+                              operation: 'mow_forage',
+                              deferred: true,
+                            }),
+                      },
+                    }),
                 pendingTests: (current?.tests ?? []).filter(
                   (test) => test.rfv === undefined,
                 ).length,
@@ -145,6 +187,8 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                       cropId,
                       label: profile.label,
                       targetMoisturePct: profile.targetMoisturePct,
+                      safeMoistureBandPct: [...profile.safeMoistureBandPct],
+                      cutMoistureBandPct: [...profile.cutMoistureBandPct],
                       baseQuality: profile.baseQuality,
                       yieldKgHa: profile.yieldKgHa,
                     }),

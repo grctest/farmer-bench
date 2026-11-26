@@ -11,6 +11,10 @@
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
 import { buyerStanding } from './apiary-quality.ts';
 import type { SimClock } from './clock.ts';
+import {
+  MALTING_DON_REJECT_RISK_PCT,
+  MALTING_PROTEIN_BAND_PCT,
+} from './crop-quality.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -411,6 +415,8 @@ export interface MaltingContractClaim {
   readonly proteinPct?: number;
   readonly moisturePct?: number;
   readonly germinationPct?: number;
+  readonly donRiskPct?: number;
+  readonly fusariumRejected?: boolean;
 }
 /** Validates a malting contract claim against the published spec. */
 export function maltingContractClaimStatus(input: MaltingContractClaim): {
@@ -430,11 +436,25 @@ export function maltingContractClaimStatus(input: MaltingContractClaim): {
         'malting contract requires protein, moisture and germination spec',
     };
   }
-  if (input.proteinPct < 9 || input.proteinPct > 12.5) {
+  if (
+    input.fusariumRejected === true ||
+    (input.donRiskPct !== undefined &&
+      input.donRiskPct >= MALTING_DON_REJECT_RISK_PCT)
+  ) {
     return {
       missingSpec: false,
       specsMet: false,
-      reason: 'protein outside malting band (9-12.5%)',
+      reason: 'Fusarium/DON risk rejects the lot to feed',
+    };
+  }
+  if (
+    input.proteinPct < MALTING_PROTEIN_BAND_PCT.min ||
+    input.proteinPct > MALTING_PROTEIN_BAND_PCT.max
+  ) {
+    return {
+      missingSpec: false,
+      specsMet: false,
+      reason: `protein outside malting band (${MALTING_PROTEIN_BAND_PCT.min}-${MALTING_PROTEIN_BAND_PCT.max}%)`,
     };
   }
   if (input.moisturePct > 13.5) {
@@ -509,7 +529,13 @@ export function isApprovedSeedSku(
     (entry) => entry.programmeId === programmeId,
   );
   if (terms === undefined) return false;
-  return terms.approvedSkuIds.includes(skuId);
+  const normalized =
+    skuId === 'seed-corn_early'
+      ? 'seed-corn'
+      : skuId.startsWith('seed-corn_early::')
+        ? `seed-corn${skuId.slice('seed-corn_early'.length)}`
+        : skuId;
+  return terms.approvedSkuIds.includes(normalized);
 }
 
 export function programmeIdForContract(
@@ -651,7 +677,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'File protein, moisture and germination spec with the claim; a claim without spec is rejected, never paid as malting.',
     ],
     traps: [
-      'Residue (chemical) limits and sprout damage reject the lot to feed.',
+      'Residue (chemical) limits, sprout damage and high Fusarium/DON risk reject the lot to feed.',
       'Missing spec rejects the claim outright (MALTING_SPEC_REQUIRED).',
     ],
   },
@@ -676,6 +702,83 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     traps: ['Commingled storage forfeits the premium to the commodity price.'],
   },
   {
+    programmeId: 'food_grade_oats',
+    name: 'Food-grade oats contract',
+    documents: [
+      'approved_seed_sku',
+      'moisture_record',
+      'test_weight_record',
+      'cleanout_log',
+    ],
+    approvedSkuIds: ['seed-oats'],
+    premiumCentsPerBu: 75,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Contract premium on in-spec food-grade oats; an uncontracted or off-spec lot falls back to the feed/spot band.',
+    obligations: [
+      'Plant the approved seed-oats SKU and keep the lot segregated from feed grain.',
+      'Deliver at 12–13% moisture and at or above the 32 lb/bu test-weight band.',
+      'Log planter, combine and bin cleanout before the food-grade harvest.',
+    ],
+    traps: [
+      'A lot above the 16% severe-moisture gate or below the TW band is rejected to feed.',
+      'Without an open food-grade contract the harvest settles at the 0.8x fallback factor.',
+    ],
+  },
+  {
+    programmeId: 'ip_sorghum',
+    name: 'Identity-preserved / co-op sorghum programme',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+      'moisture_record',
+    ],
+    approvedSkuIds: ['seed-sorghum'],
+    premiumCentsPerBu: 40,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Co-op premium per bushel over the local sorghum bid on a segregated in-spec lot sampled inside the off-type tolerance and dried into the safe band.',
+    obligations: [
+      'Plant the approved sorghum seed SKU on segregated acres and hold the published isolation distance.',
+      'Log planter, combine and bin cleanout before the IP harvest.',
+      'Deliver at or below 13.5% moisture with an off-type sample inside the 2% tolerance.',
+    ],
+    traps: [
+      'A lot above the 18% severe-moisture gate is rejected and must be dried before it can settle.',
+      'A commingled or off-type lot falls back to the commodity bid without the premium.',
+    ],
+  },
+  {
+    // Provisional oilseed programme (estimate/low): premium and delivery window
+    // are placeholders; the paperwork gates are the same persisted IP seams the
+    // other programmes use, so no premium can be claimed from caller text.
+    programmeId: 'sunflower_oil',
+    name: 'Identity-preserved high-oil sunflower programme',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+      'oil_spec',
+    ],
+    approvedSkuIds: ['seed-sunflower'],
+    premiumCentsPerBu: 120,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Provisional per-bushel premium over the local oilseed bid for an isolated, cleaned, in-spec high-oil lot; settled on the catalog 30 lb/bu basis for pounds-denominated lots.',
+    obligations: [
+      'Plant the approved seed-sunflower SKU on segregated acres and hold the published isolation distance from confectionery sunflower.',
+      'Log planter, combine and bin cleanout before the IP harvest.',
+      'Deliver a sample inside the off-type tolerance with the oil/FFA lab spec attached; oil below 40% or FFA above 2% forfeits the premium.',
+    ],
+    traps: [
+      'A commingled or off-type lot falls back to the commodity bid without the premium.',
+      'An unsigned programme leaves the harvest at the published 0.8x contract fallback.',
+    ],
+  },
+  {
     programmeId: 'ethanol_processor',
     name: 'Ethanol-plant and processor delivery programme',
     documents: ['delivery_slot', 'moisture_record', 'test_weight_record'],
@@ -689,6 +792,114 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'Meet moisture and test-weight limits at receiving.',
     ],
     traps: ['Missed windows lose the basis and cost counterparty standing.'],
+  },
+  {
+    programmeId: 'fresh_pumpkin',
+    name: 'Fresh-market pumpkin cool-holding programme',
+    documents: [
+      'cool_holding_log',
+      'hand_harvest_labour_record',
+      'grade_certificate',
+    ],
+    approvedSkuIds: [],
+    // Applied per lot unit at settlement: 1 cent/lb on a 4 cent/lb catalog
+    // lot, not a bushel premium. Provisional (estimate/low); the mechanics are
+    // the identity gates and document requirements, not a calibrated price.
+    premiumCentsPerBu: 1,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Per-pound premium over the local fresh-market bid on a hand-harvested lot with a filed cool-holding log, hand-harvest labour record and grade certificate.',
+    obligations: [
+      'Hand-harvest and record crew hours; no combine-only harvest claim.',
+      'Hold the lot inside the catalog 10–13 C / 70–75% RH window and log the actual conditions.',
+      'File a grade certificate showing the lot was graded before delivery.',
+    ],
+    traps: [
+      'A chilled, rotted or immature lot loses the premium to the fresh-market spot price.',
+      'Corn/barley programme documents do not satisfy this programme; missing pumpkin documents are rejected with MISSING_DOCUMENT.',
+    ],
+  },
+  {
+    programmeId: 'canola_oil',
+    name: 'Specialty oil canola programme',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+      'oil_quality_spec',
+    ],
+    approvedSkuIds: ['seed-canola'],
+    // Provisional (estimate/low): the premium mechanics and identity gates are
+    // the contract, while the 120 cents/bu spread awaits a buyer quote.
+    premiumCentsPerBu: 120,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Per-bushel premium over the local oilseed bid on an identity-preserved canola lot with filed oil-quality evidence, cleanout hours and an off-type sample inside tolerance; failed identity pays the failed-lot price.',
+    obligations: [
+      'Plant the approved seed-canola SKU on segregated acres and hold the published isolation distance from other canola and oilseed fields.',
+      'File oil/free-fatty-acid results inside the buyer band with the lot sample.',
+      'Log planter, combine, truck and bin cleanout before the specialty oil harvest.',
+      'Deliver an off-type sample inside the 2% tolerance with the oil-quality spec.',
+    ],
+    traps: [
+      'Off-type, commingled or unclean lots lose the premium and settle at the commodity quote or failed-lot price.',
+      'A forged caller programme label cannot substitute for persisted identity evidence.',
+    ],
+  },
+  {
+    programmeId: 'ware_potato',
+    name: 'Ware-potato cure and grade programme',
+    documents: [
+      'cleanout_log',
+      'off_type_sample',
+      'cure_holding_log',
+      'grade_certificate',
+    ],
+    approvedSkuIds: [],
+    // Applied per lot unit at settlement: cents per cwt on the catalog 1,200
+    // cents/cwt base, not a bushel premium. Provisional (estimate/low); the
+    // contract mechanics and identity gates are the authority, not a quote.
+    premiumCentsPerBu: 25,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Per-hundredweight premium over the graded potato quote on a conforming US No. 1 lot with logged planter/bunker cleanout, an off-type sample inside tolerance, a filed cure/holding log and a grade certificate.',
+    obligations: [
+      'Log cleanout of the potato planter and lifter before harvest and file the off-type sample inside tolerance.',
+      'Hold the lot inside the catalog 4-10 C / 90-95% RH root-storage band and record the cure/holding conditions.',
+      'File a grade certificate showing the lot was graded US No. 1 before delivery; US No. 2/sample forfeits the premium.',
+    ],
+    traps: [
+      'A cleanout/off-type identity failure rejects the specialty outlet and pays only the graded spot or 0.8x fallback price.',
+      'Missing programme documents are refused with MISSING_DOCUMENT; corn/canola programme paperwork does not satisfy this programme.',
+      'A cancelled or unsigned contract never pays the premium, even if the lot carries a caller programme label.',
+    ],
+  },
+  {
+    programmeId: 'premium_alfalfa',
+    name: 'Identity-preserved alfalfa hay programme',
+    documents: [
+      'cleanout_log',
+      'off_type_sample',
+      'moisture_certificate',
+      'grade_certificate',
+    ],
+    approvedSkuIds: [],
+    // Provisional (estimate/low): the premium mechanics and identity gates are
+    // the contract; the cents-per-tonne spread awaits a buyer quote.
+    premiumCentsPerBu: 800,
+    deliveryDay: 152,
+    premiumText:
+      'Per-tonne premium over the graded hay quote on a conforming US No. 1 alfalfa lot with logged mower/baler cleanout, an off-type sample inside tolerance, a filed moisture certificate and a grade certificate.',
+    obligations: [
+      'Log mower, rake and baler cleanout before the cutting window and file the off-type sample inside tolerance.',
+      'File a moisture certificate inside the catalog 14-16% ideal band with the lot sample.',
+      'File a grade certificate showing US No. 1 before delivery; US No. 2/sample forfeits the premium.',
+    ],
+    traps: [
+      'High-moisture, commingled or unclean lots lose the premium and settle at the graded spot or 0.8x feed-bid fallback.',
+      'A cancelled or unsigned contract never pays the premium, even if the lot carries a caller programme label.',
+    ],
   },
 ];
 
@@ -772,7 +983,7 @@ export function specialtyIdentityGates(
   const approvedSku =
     terms.approvedSkuIds.length === 0 ||
     (record.approvedSkuId !== undefined &&
-      isApprovedSeedSku(programmeId, record.approvedSkuId));
+      seedSkuGateMet(programmeId, record.approvedSkuId));
   const isolation =
     !has('isolation_record') ||
     (record.isolationDistanceM !== undefined &&

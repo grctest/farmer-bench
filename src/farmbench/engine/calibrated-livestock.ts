@@ -21,14 +21,15 @@ function assertNonNegative(value: number, label: string): void {
   }
 }
 
-/** Approved species lifecycle baselines (Plan 29 §E). */
+/** Approved species lifecycle baselines (Plan 29 §E), plus the working dog. */
 export type CalibratedSpeciesId =
   | 'swine_finish'
   | 'beef_feedlot'
   | 'beef_cow_calf'
   | 'broiler'
   | 'layer'
-  | 'sheep';
+  | 'sheep'
+  | 'guardian_dog';
 
 /** Calibrated species lifecycle baseline. */
 export interface SpeciesLifecycleBaseline {
@@ -76,6 +77,17 @@ export const SPECIES_LIFECYCLE_BASELINES: Readonly<
     feedConversionRatio: 5,
     dailyMortalityRate: 0.0002,
     manureKgPerHeadPerDay: 1,
+  },
+  // Provisional (estimate/low): a working adult is not finished for market;
+  // the 0.5 kg/day manure rate is the catalog value written by the daily tick.
+  // Purpose: stops the storage seam from mapping dogs to the 25 kg/day beef
+  // baseline. Owner: calibrated livestock; Sync: manure must stay equal to
+  // catalog/data/animals/animals.json `daily_manure_kg_per_head` for dogs.
+  guardian_dog: {
+    daysToMarket: 0,
+    feedConversionRatio: 3,
+    dailyMortalityRate: 0.0002,
+    manureKgPerHeadPerDay: 0.5,
   },
 };
 

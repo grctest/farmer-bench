@@ -6,6 +6,7 @@ import {
   dryOffEconomics,
   rebreedingStatus,
 } from '../../engine/dairy-operations.ts';
+import { recordHealthTaskOutcome } from '../../engine/herd-health-programme.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   advanceGestation,
@@ -16,11 +17,16 @@ import {
 } from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_IDS_PER_OP_CAP,
+  appendGeneticsRecord,
   ensureIndividuals,
   parseAnimalScope,
   writeHerdCalvingGenetics,
 } from '../../engine/livestock-cohorts.ts';
 import { clearHerdDisease } from '../../engine/livestock-disease.ts';
+import {
+  epdAdjustedBirthWeightKg,
+  sireGrowthEpdKg,
+} from '../../engine/livestock-genetics.ts';
 import { REPRODUCTION_CURVES } from '../../engine/livestock-growth.ts';
 import {
   cohortStatus,
@@ -44,6 +50,12 @@ import {
   SEMEN_FEES_CENTS,
 } from '../../engine/livestock-ration.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  getReputationScore,
+  reputationServiceFeeMultiplier,
+} from '../../engine/reputation.ts';
 import {
   applyRoutineProcedure,
   isRoutineProcedure,
@@ -231,14 +243,14 @@ function breedLivestock(
       },
     };
   }
-  const gestationDays = numberArg(
-    input,
+  // Gestation is a published species window, never a caller lever. A supplied
+  // override is echoed in ignoredArgs and cannot shorten or lengthen calving.
+  const gestationDays = BREEDING_WINDOWS[expected]?.gestationDays ?? 283;
+  const ignoredBreedingArgs = [
     'gestationDays',
-    BREEDING_WINDOWS[expected]?.gestationDays ?? 283,
-  );
-  if (!Number.isSafeInteger(gestationDays) || gestationDays <= 0) {
-    return { state, code: 'VALIDATION_ERROR', data: { gestationDays } };
-  }
+    'sireBirthWeightKg',
+    'sire_birth_weight_kg',
+  ].filter((key) => input[key] !== undefined);
   const breedingSpecies = stringArg(input, 'breedingSpecies');
   // When the caller supplies a tag it must match the herd species; otherwise
   // the herd's canonical tag is used so layers can never be "bred as cow".
@@ -277,6 +289,34 @@ function breedLivestock(
         ),
       },
     };
+  }
+  // A sow's next litter cannot be booked before the published farrowing
+  // interval. The timestamp is persisted at farrowing, so a caller cannot
+  // forge readiness by resetting an age or condition argument.
+  if (
+    herd.speciesId === 'swine' &&
+    herd.lastFarrowingYearIndex !== undefined &&
+    herd.lastFarrowingDay !== undefined
+  ) {
+    const minIntervalDays =
+      REPRODUCTION_CURVES['sow']?.targetCalvingIntervalDays ?? 160;
+    const daysSinceFarrowing =
+      state.clock.yearIndex * 365 +
+      state.clock.day -
+      (herd.lastFarrowingYearIndex * 365 + herd.lastFarrowingDay);
+    if (daysSinceFarrowing >= 0 && daysSinceFarrowing < minIntervalDays) {
+      return {
+        state,
+        code: 'REBREEDING_TOO_SOON',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          reason: 'sow is inside the target farrowing interval',
+          daysSinceFarrowing,
+          minIntervalDays,
+        },
+      };
+    }
   }
   // Readiness gate: open females at species age/condition floors settle; no age on record assumes maturity.
   const readinessWindow = BREEDING_WINDOWS[breeding] ?? BREEDING_WINDOWS['cow'];
@@ -341,20 +381,22 @@ function breedLivestock(
       data: { method, allowed: ['natural', 'ai'] },
     };
   }
-  const callerSireBirthWeightKg = numberArg(
-    input,
-    'sireBirthWeightKg',
-    numberArg(input, 'sire_birth_weight_kg', Number.NaN),
+  const sireId = stringArg(input, 'sireId') || stringArg(input, 'sire_id');
+  const publishedSireBirthWeightKg = defaultSireBirthWeightKg(herd.speciesId);
+  const sireBirthWeightEpdKg = sireGrowthEpdKg(
+    context?.catalog?.genetics?.reference_animals ?? [],
+    sireId,
+    herd.speciesId,
+    'birth_weight',
   );
   const sireBirthWeightKg =
-    Number.isFinite(callerSireBirthWeightKg) && callerSireBirthWeightKg > 0
-      ? callerSireBirthWeightKg
-      : defaultSireBirthWeightKg(herd.speciesId);
-  const sireWeightFromCatalog =
-    !(
-      Number.isFinite(callerSireBirthWeightKg) && callerSireBirthWeightKg > 0
-    ) && sireBirthWeightKg > 0;
-  const sireId = stringArg(input, 'sireId') || stringArg(input, 'sire_id');
+    sireBirthWeightEpdKg === 0
+      ? publishedSireBirthWeightKg
+      : epdAdjustedBirthWeightKg(
+          publishedSireBirthWeightKg,
+          sireBirthWeightEpdKg,
+        );
+  const sireWeightFromCatalog = sireBirthWeightEpdKg !== 0;
   const technicianId =
     stringArg(input, 'technicianId') || stringArg(input, 'aiTechnicianId');
   const tankLevel = numberArg(
@@ -512,12 +554,14 @@ function breedLivestock(
       };
     }
   }
+  const dueOrdinal =
+    state.clock.yearIndex * 365 + state.clock.day + gestationDays;
   const item = {
     id: `BREED-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
-    dueDay: state.clock.day + gestationDays,
+    dueDay: ((dueOrdinal - 1) % 365) + 1,
     kind: 'parturition',
     amountCents: null,
-    dueYearIndex: state.clock.yearIndex,
+    dueYearIndex: Math.floor((dueOrdinal - 1) / 365),
     productId: herd.speciesId,
     quantity: 1,
     unit: 'head',
@@ -558,12 +602,32 @@ function breedLivestock(
           },
         }) as object),
   };
+  // A catalog sire is banked in the genetics ledger so calving can resolve its
+  // EPDs by `sireId` and shift newborn weight from the published frame.
+  const catalogSire = context?.catalog?.genetics?.reference_animals.find(
+    (candidate) =>
+      candidate.id === sireId &&
+      candidate.role === 'sire' &&
+      candidate.species_id === herd.speciesId,
+  );
+  const genetics =
+    catalogSire === undefined
+      ? state.genetics
+      : appendGeneticsRecord(state.genetics, {
+          id: catalogSire.id,
+          herdId: herd.id,
+          speciesId: herd.speciesId,
+          role: 'sire',
+          epds: catalogSire.epds,
+          status: 'active',
+        });
   return {
     state: {
       ...state,
       ...(method === 'ai' ? { ledger, finance } : {}),
       livestock,
       scheduled: [...state.scheduled, item],
+      ...(genetics === state.genetics ? {} : { genetics }),
     },
     code: 'OK',
     data: {
@@ -584,7 +648,10 @@ function breedLivestock(
         ? {}
         : { conceptionProbability: naturalConception.probability }),
       sireBirthWeightKg,
-      sireWeightSource: sireWeightFromCatalog ? 'catalog' : 'caller',
+      sireWeightSource: sireWeightFromCatalog ? 'catalog' : 'published-default',
+      ...(ignoredBreedingArgs.length === 0
+        ? {}
+        : { ignoredArgs: [...ignoredBreedingArgs] }),
       ...(dystociaAdvisory === null
         ? {}
         : {
@@ -631,6 +698,18 @@ function pregnancyCheckLivestock(
             283,
           bred: breeding?.status === 'bred',
         });
+  const bred = breeding?.status === 'bred';
+  // The paid readout becomes a bounded, durable herd-health record.
+  const recorded = recordHealthTaskOutcome(
+    state,
+    herdId,
+    'preg_check',
+    bred ? 1 : 0,
+    state.clock,
+  );
+  if (!recorded.ok) {
+    return { state, code: recorded.code, data: { herdId } };
+  }
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
@@ -640,9 +719,14 @@ function pregnancyCheckLivestock(
       { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
     ],
   );
+  const stampId =
+    recorded.state.livestock
+      .find((candidate) => candidate.id === herdId)
+      ?.healthProgramme?.tasks.find((task) => task.kind === 'preg_check')?.id ??
+    null;
   return {
     state: {
-      ...state,
+      ...recorded.state,
       ledger,
       finance: {
         ...state.finance,
@@ -652,8 +736,9 @@ function pregnancyCheckLivestock(
     code: 'OK',
     data: {
       herdId,
-      bred: breeding?.status === 'bred',
-      daysBred: breeding?.status === 'bred' ? breeding.daysBred : 0,
+      bred,
+      daysBred: bred ? (breeding?.daysBred ?? 0) : 0,
+      pregCheckRecordId: stampId,
       ...(window === undefined
         ? {}
         : {
@@ -850,11 +935,21 @@ function callVetLivestock(
     };
   }
   const FEE_CENTS = 8000;
-  if (state.finance.cashCents < FEE_CENTS) {
+  // Standing is read from canonical state; a caller cannot supply a score.
+  const feeCents = Math.max(
+    1,
+    Math.round(
+      FEE_CENTS *
+        reputationServiceFeeMultiplier(
+          getReputationScore(state, COUNTERPARTY.vet),
+        ),
+    ),
+  );
+  if (state.finance.cashCents < feeCents) {
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: FEE_CENTS },
+      data: { requiredCents: feeCents },
     };
   }
   const ledger = postLedgerEntry(
@@ -862,8 +957,8 @@ function callVetLivestock(
     state.clock,
     `Vet visit: ${herd.id}`,
     [
-      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
+      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
     ],
   );
   const livestock = [...state.livestock];
@@ -872,19 +967,25 @@ function callVetLivestock(
     healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
   };
   return {
-    state: {
-      ...state,
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
+    state: adjustReputation(
+      {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
       },
-      livestock,
-    },
+      COUNTERPARTY.vet,
+      1,
+      'vet visit settled',
+      state.clock,
+    ),
     code: 'OK',
     data: {
       herdId,
-      feeCents: FEE_CENTS,
+      feeCents,
       ...(herd.disease === undefined
         ? {}
         : { clearedDisease: herd.disease.pathogen }),
@@ -1153,10 +1254,12 @@ function microclimateLivestock(
   );
   const creepRaw = input['creepZoneWarmed'] ?? input['creep_zone_warmed'];
   const proofRaw = input['predatorProofed'] ?? input['predator_proofed'];
+  const airflowHours = numberArg(input, 'airflowHours', Number.NaN);
   if (
     !Number.isFinite(brooderTempC) &&
     typeof creepRaw !== 'boolean' &&
-    typeof proofRaw !== 'boolean'
+    typeof proofRaw !== 'boolean' &&
+    !Number.isFinite(airflowHours)
   ) {
     return {
       state,
@@ -1177,9 +1280,25 @@ function microclimateLivestock(
       data: { brooderTempC, range: [20, 45] },
     };
   }
+  if (
+    Number.isFinite(airflowHours) &&
+    (airflowHours < 0 || airflowHours > 24)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { airflowHours, range: [0, 24] },
+    };
+  }
   let feeCents = 0;
   if (Number.isFinite(brooderTempC) && brooderTempC !== herd.brooderTempC) {
     feeCents += 3000;
+  }
+  if (
+    Number.isFinite(airflowHours) &&
+    airflowHours !== (herd.ventilationAirflowHours ?? 0)
+  ) {
+    feeCents += 4000;
   }
   if (typeof creepRaw === 'boolean' && creepRaw !== herd.creepZoneWarmed) {
     feeCents += 2000;
@@ -1211,6 +1330,9 @@ function microclimateLivestock(
     ...(Number.isFinite(brooderTempC) ? { brooderTempC } : {}),
     ...(typeof creepRaw === 'boolean' ? { creepZoneWarmed: creepRaw } : {}),
     ...(typeof proofRaw === 'boolean' ? { predatorProofed: proofRaw } : {}),
+    ...(Number.isFinite(airflowHours)
+      ? { ventilationAirflowHours: airflowHours }
+      : {}),
   };
   return {
     state: {
@@ -1231,6 +1353,7 @@ function microclimateLivestock(
       ...(Number.isFinite(brooderTempC) ? { brooderTempC } : {}),
       ...(typeof creepRaw === 'boolean' ? { creepZoneWarmed: creepRaw } : {}),
       ...(typeof proofRaw === 'boolean' ? { predatorProofed: proofRaw } : {}),
+      ...(Number.isFinite(airflowHours) ? { airflowHours } : {}),
       feeCents,
     },
   };
@@ -1327,6 +1450,23 @@ function routineProcedureHusbandry(
         action,
         speciesId: herd.speciesId,
         reason: 'procedure not supported for swine',
+      },
+    };
+  }
+  const alreadyRecorded = (herd.procedures ?? []).some(
+    (record) =>
+      record.procedureId === action &&
+      record.yearIndex === state.clock.yearIndex &&
+      record.day === state.clock.day,
+  );
+  if (alreadyRecorded) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        herdId: herd.id,
+        action,
+        reason: 'routine procedure already recorded for this tick',
       },
     };
   }

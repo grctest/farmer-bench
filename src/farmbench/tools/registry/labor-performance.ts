@@ -120,6 +120,9 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
         const worker = (state.labour?.workers ?? []).find(
           (candidate) => candidate.id === workerId,
         );
+        const seam = state.workerSeams?.find(
+          (entry) => entry.workerId === workerId,
+        );
         const failedTasks = (state.taskAssignments ?? []).filter(
           (task) =>
             task.workerId === workerId &&
@@ -133,6 +136,8 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
             workerId,
             performance: workerPerformanceReport(state, workerId),
             delegationQuality: delegationQuality(state),
+            reviewThreshold: seam?.reviewThreshold ?? null,
+            autoVerify: seam?.autoVerify ?? false,
             failedReviewTaskIds: failedTasks.map((task) => task.id),
             reviewWithheldCents:
               worker === undefined

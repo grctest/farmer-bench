@@ -2,8 +2,14 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
+import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  applyStructureConditionWrite,
+  assetFullConditionValueCents,
+  withRecomputedResale,
+} from './machinery.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -19,8 +25,25 @@ declare module './state/types.ts' {
 declare module './state/land-state.ts' {
   interface MachineState {
     readonly floodSafe?: boolean;
+    readonly floodProtectedThroughDay?: number;
+    readonly floodProtectedYearIndex?: number;
+    readonly lastFloodDamageYearIndex?: number;
+    readonly lastFloodDamageEventId?: string;
   }
 }
+
+declare module './state/storage-state.ts' {
+  interface StructureState {
+    readonly lastConstructMachineId?: string;
+    readonly lastConstructWorkOrderId?: string;
+    readonly constructYearIndex?: number;
+    readonly constructDay?: number;
+    readonly constructReady?: boolean;
+  }
+}
+
+/** Default condition restored by a completed loader construct work order. */
+export const CONSTRUCT_CONDITION_GAIN_PCT = 10;
 
 /** Event ids whose severity is applied to exposed structures. */
 export const STRUCTURE_DAMAGE_EVENT_IDS = [
@@ -36,6 +59,41 @@ const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
 
 /** Maximum condition lost by an unprotected asset on an overdue flood night. */
 const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
+
+/**
+ * Structure condition at or below which its advertised service is unavailable.
+ * Purpose: the opening barn/shed are `state.structures`, not infrastructure
+ * assets, so a storm must be able to remove their service directly. Owner:
+ * infrastructure/fixed-asset domain. Sync: housing and lay-up gates read the
+ * same threshold; a value of 20 leaves a badly damaged but non-zero asset.
+ */
+export const STRUCTURE_FAILED_CONDITION_PCT = 20;
+
+/**
+ * Provisional stocking density (sq_ft per head) used to bound caller-created
+ * housing by the barn's published floor area (estimate/low).
+ * Purpose: a caller must not stock more head than the barn can physically hold.
+ * Owner: infrastructure/housing seam. Sync: `create_housing` is the only
+ * writer; the sq_ft figure always comes from `state.structures`.
+ */
+export const HOUSING_SQ_FT_PER_HEAD = 20;
+
+/**
+ * Provisional lay-up footprint (sq_ft per implement) for a covered shed
+ * (estimate/low). Purpose: lay-up must consume real shed capacity. Owner:
+ * infrastructure/fixed-asset domain. Sync: read by `lay_up_machine`; the shed
+ * floor area always comes from `state.structures`, never from the caller.
+ */
+export const SHED_SQ_FT_PER_IMPLEMENT = 200;
+
+/**
+ * Provisional sandbag cost charged when protection is requested without an
+ * active or forecast flood (estimate/low). Purpose: protection must have a
+ * published price rather than being a free permanent flag. Owner:
+ * infrastructure/fixed-asset domain. Sync: the flood tool posts this exact
+ * amount once per call; the ledger remains the only cash authority.
+ */
+export const SANDBAGGING_COST_CENTS = 25_000;
 
 /** Asset kinds tracked by the infrastructure inventory. */
 export const INFRASTRUCTURE_ASSET_KINDS = [
@@ -91,6 +149,47 @@ export interface SuccessionTransferState {
   readonly estateCostCents: number;
 }
 
+/**
+ * Published build specification for a fixed farm structure. Purpose: building
+ * a replacement barn or shed must price from a state-owned table, never from
+ * a caller's economics. Owner: infrastructure/fixed-asset domain. Sync: ids and
+ * floor area match `engine/scenario.ts#STRUCTURES`; provisional estimates are
+ * marked `estimate/low` pending calibration (M2-14/M2-20).
+ */
+export interface StructureBuildSpec {
+  readonly id: 'barn' | 'machine_shed';
+  readonly sqFt: number;
+  readonly costCents: number;
+  readonly ownerHours: number;
+  readonly fullResaleValueCents: number;
+  readonly provenance: {
+    readonly source: 'estimate';
+    readonly confidence: 'low';
+  };
+}
+
+/** Closed catalog of buildable fixed structures. */
+export const STRUCTURE_BUILD_SPECS: Readonly<
+  Record<string, StructureBuildSpec>
+> = {
+  barn: {
+    id: 'barn',
+    sqFt: 2_000,
+    costCents: 2_000_000,
+    ownerHours: 40,
+    fullResaleValueCents: 2_500_000,
+    provenance: { source: 'estimate', confidence: 'low' },
+  },
+  machine_shed: {
+    id: 'machine_shed',
+    sqFt: 3_000,
+    costCents: 1_600_000,
+    ownerHours: 32,
+    fullResaleValueCents: 2_000_000,
+    provenance: { source: 'estimate', confidence: 'low' },
+  },
+};
+
 /** Validates a condition percentage. */
 function condition(value: number): number {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
@@ -127,6 +226,23 @@ export function infrastructureDueDay(kind: InfrastructureAssetKind): number {
     case 'generator':
       return 100;
   }
+}
+
+/**
+ * Engine-quoted purchase price for an infrastructure asset. Purpose: asset
+ * registration is a paid capital acquisition, so the price never comes from the
+ * caller; owner: infrastructure; sync: bins/silos use the calibrated bin-capital
+ * band midpoint for a 1,000 bu unit, other kinds use a published provisional
+ * estimate (estimate/low) until a catalog row is calibrated.
+ */
+export function infrastructureRegistrationCostCents(
+  kind: InfrastructureAssetKind,
+): number {
+  if (kind === 'grain_bin' || kind === 'silo') {
+    const band = CALIBRATED_MACHINERY.binCapitalCostCentsPerBu;
+    return Math.round(((band.min + band.max) / 2) * 1_000);
+  }
+  return 100_000;
 }
 
 /** Adds one infrastructure asset to state. */
@@ -168,6 +284,131 @@ export function addInfrastructureAsset(
       ...state.extendedSystems,
       infrastructure: { assets: [...assets, asset] },
     },
+  };
+}
+
+/** Appends one built fixed structure and posts its single capital entry. */
+export function buildFixedStructure(
+  state: FarmState,
+  input: {
+    readonly id: string;
+    readonly name: string;
+    readonly sqFt: number;
+    readonly costCents: number;
+    readonly fullResaleValueCents: number;
+    readonly clock: SimClock;
+  },
+): FarmState {
+  if (state.structures.some((structure) => structure.id === input.id)) {
+    throw new RangeError(`duplicate structure ${input.id}`);
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    input.clock,
+    `Build structure ${input.id}`,
+    [
+      {
+        accountId: 'structures',
+        direction: 'debit',
+        amountCents: input.costCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: input.costCents,
+      },
+    ],
+  );
+  return {
+    ...state,
+    structures: [
+      ...state.structures,
+      {
+        id: input.id,
+        name: input.name,
+        capacity: input.sqFt,
+        capacityUnit: 'sq_ft',
+        condition: 100,
+        resaleValueCents: input.fullResaleValueCents,
+        fullResaleValueCents: input.fullResaleValueCents,
+      },
+    ],
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/**
+ * Appends a bushel-capacity hopper bin and its linked `grain_bin` asset with a
+ * single capital posting. Purpose: bin acquisition must create both the stored
+ * structure and the failure-tracked asset in one paid, idempotence-safe write;
+ * owner: infrastructure; sync: the structure's `infrastructureAssetId` is the
+ * same link used by `failedStorageSpoilageFactor` and repairs.
+ */
+export function buildGrainBinStructure(
+  state: FarmState,
+  input: {
+    readonly id: string;
+    readonly name: string;
+    readonly capacityBu: number;
+    readonly costCents: number;
+    readonly fullResaleValueCents: number;
+    readonly assetId: string;
+    readonly clock: SimClock;
+  },
+): FarmState {
+  if (state.structures.some((structure) => structure.id === input.id)) {
+    throw new RangeError(`duplicate structure ${input.id}`);
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    input.clock,
+    `Build grain bin ${input.id}`,
+    [
+      {
+        accountId: 'structures',
+        direction: 'debit' as const,
+        amountCents: input.costCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit' as const,
+        amountCents: input.costCents,
+      },
+    ],
+  );
+  const funded: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  const withAsset = addInfrastructureAsset(funded, {
+    id: input.assetId,
+    kind: 'grain_bin',
+    conditionPct: 100,
+    repairCostCents: Math.max(1, Math.round(input.costCents * 0.15)),
+  });
+  return {
+    ...withAsset,
+    structures: [
+      ...withAsset.structures,
+      {
+        id: input.id,
+        name: input.name,
+        capacity: input.capacityBu,
+        capacityUnit: 'bu',
+        condition: 100,
+        resaleValueCents: input.fullResaleValueCents,
+        fullResaleValueCents: input.fullResaleValueCents,
+        infrastructureAssetId: input.assetId,
+      },
+    ],
   };
 }
 
@@ -229,6 +470,40 @@ export function inspectInfrastructureAsset(
     },
     asset,
     failed,
+  };
+}
+
+/**
+ * Clears the failed stamp of the asset linked to a restored storage structure.
+ * Purpose: a full `repair_structure` must also restore the bin's failure state;
+ * owner: infrastructure; sync: uses the same structure-to-asset link as
+ * `failedStorageSpoilageFactor` and posts no second repair charge because the
+ * structure repair already settled cash.
+ */
+export function clearLinkedStorageFailure(
+  state: FarmState,
+  structure: FarmState['structures'][number],
+  clock: SimClock,
+): FarmState {
+  const assetId = structure.infrastructureAssetId ?? structure.id;
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const index = assets.findIndex((asset) => asset.id === assetId);
+  const existing = assets[index];
+  if (existing === undefined || existing.failed !== true) return state;
+  const updated = [...assets];
+  updated[index] = {
+    ...existing,
+    failed: false,
+    conditionPct: 100,
+    lastInspectedYearIndex: clock.yearIndex,
+    lastInspectedDay: clock.day,
+  };
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      infrastructure: { assets: updated },
+    },
   };
 }
 
@@ -299,11 +574,54 @@ export function failedInfrastructureCount(
 /** Capacity lost per failed barn, in head. */
 export const FAILED_BARN_CAPACITY_LOSS_HEAD = 20;
 
+/**
+ * Counts barn/shed structures whose condition has fallen to the failure
+ * threshold. Purpose: the opening barn is a `state.structures` entry, never an
+ * infrastructure asset, so storm damage must remove its housing service too.
+ * Owner: infrastructure/fixed-asset domain. Sync: `invokeMoveHerd` adds this to
+ * the infrastructure-asset count with `Math.max` so one physical barn is never
+ * charged twice across the two seams.
+ */
+export function barnCapacityLossHead(state: FarmState): number {
+  return state.structures.filter(
+    (structure) =>
+      (structure.id === 'barn' || structure.id === 'machine_shed') &&
+      structure.condition <= STRUCTURE_FAILED_CONDITION_PCT,
+  ).length;
+}
+
+/** True when a fixed structure still provides its advertised service. */
+export function structureProvidesService(structure: {
+  readonly condition: number;
+}): boolean {
+  return structure.condition > STRUCTURE_FAILED_CONDITION_PCT;
+}
+
 /** Spoilage multiplier added per failed grain bin or silo. */
 export const FAILED_BIN_SPOILAGE_STEP = 0.25;
 
-/** Extra spoilage from failed storage assets, capped at 2x. */
-export function failedStorageSpoilageFactor(state: FarmState): number {
+/**
+ * Extra spoilage from failed storage assets, capped at 2x. Purpose: Night
+ * shrink prices the bin a lot actually occupies; pass a structure id to scope
+ * the penalty to that structure's linked `grain_bin`/`silo` asset. Owner:
+ * infrastructure; Sync: the no-argument form keeps the legacy global count for
+ * callers that price whole-farm exposure, and an unlinked structure prices 1.
+ */
+export function failedStorageSpoilageFactor(
+  state: FarmState,
+  structureId?: string,
+): number {
+  if (structureId !== undefined) {
+    const structure = state.structures.find((item) => item.id === structureId);
+    const assetId = structure?.infrastructureAssetId ?? structureId;
+    const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
+      (candidate) => candidate.id === assetId,
+    );
+    const failed =
+      asset?.failed === true &&
+      (asset.kind === 'grain_bin' || asset.kind === 'silo');
+    return failed ? Math.min(2, 1 + FAILED_BIN_SPOILAGE_STEP) : 1;
+  }
   const failed =
     failedInfrastructureCount(state, 'grain_bin') +
     failedInfrastructureCount(state, 'silo');
@@ -379,22 +697,14 @@ export function applyStructureWeatherDamage(
       return structure;
     }
     const condition = Math.max(0, structure.condition - damagePct);
-    const basis =
-      structure.fullResaleValueCents ??
-      (structure.condition > 0
-        ? (structure.resaleValueCents * 100) / structure.condition
-        : structure.resaleValueCents);
-    const resaleValueCents = Math.round((basis * condition) / 100);
+    const written = applyStructureConditionWrite(structure, condition);
     writeDownCents += Math.max(
       0,
-      structure.resaleValueCents - resaleValueCents,
+      structure.resaleValueCents - written.resaleValueCents,
     );
     damagedIds.push(structure.id);
     return {
-      ...structure,
-      condition,
-      resaleValueCents,
-      fullResaleValueCents: basis,
+      ...written,
       stormDamagePct: damagePct,
       lastStormDamageDay: input.clock.day,
       cause: input.eventId,
@@ -428,10 +738,212 @@ export function applyStructureWeatherDamage(
   };
 }
 
-/** Marks machines and structures protected against an approaching flood. */
+/**
+ * Storm damage for uncovered fleet machines (headers included). Structures
+ * have `applyStructureWeatherDamage`; an implement left outside a shed must
+ * lose condition and NAV too, while a laid-up/protected one is spared. Resale
+ * is recomputed through the machinery seam so NAV has one pricing path.
+ */
+export function applyMachineStormDamage(
+  state: FarmState,
+  input: {
+    readonly eventId: string;
+    readonly severity: number;
+    readonly clock: SimClock;
+    readonly seed?: string;
+  },
+): FarmState {
+  const severity = Math.max(0, Math.min(1, input.severity));
+  const damagePct = Math.round(
+    Math.min(
+      MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
+    ),
+  );
+  if (severity <= 0 || damagePct <= 0) return state;
+  const damagedIds: string[] = [];
+  let writeDownCents = 0;
+  const machines = state.machinery.machines.map((machine) => {
+    if (machine.laidUp === true) return machine;
+    const condition = Math.max(0, machine.condition - damagePct);
+    if (condition === machine.condition) return machine;
+    const updated = withRecomputedResale(machine, condition);
+    writeDownCents += Math.max(
+      0,
+      machine.resaleValueCents - updated.resaleValueCents,
+    );
+    damagedIds.push(machine.machineId);
+    return {
+      ...updated,
+      stormDamagePct: damagePct,
+      lastStormDamageDay: input.clock.day,
+      cause: input.eventId,
+    };
+  });
+  if (damagedIds.length === 0) return state;
+  return {
+    ...state,
+    machinery: { machines },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-MACHINE-DAMAGE-${input.clock.yearIndex}-${input.clock.day}-${input.eventId}`,
+          state.notices,
+        ),
+        day: input.clock.day,
+        yearIndex: input.clock.yearIndex,
+        phase: input.clock.phase,
+        code: 'MACHINE_STORM_DAMAGE',
+        message: `${input.eventId} damaged ${damagedIds.length} machine(s): ${writeDownCents}c write-down; use repair_machine`,
+      },
+    ],
+  };
+}
+
+/**
+ * Single canonical write for a completed loader construction job. Purpose: a
+ * construct work order must leave a durable fixed-asset effect, so this helper
+ * restores condition and recomputes resale from the same stable basis weather
+ * damage uses. Owner: the infrastructure domain; the machine/order stamp makes
+ * the later `repair_structure` call machine-derived. Sync: gains are bounded
+ * 0..100, resale never moves below its prior value, and one completion stamps
+ * exactly one eligibility record for one structure.
+ */
+export function applyStructureConstruction(
+  state: FarmState,
+  input: {
+    readonly structureId: string;
+    readonly conditionGain: number;
+    readonly machineId: string | null;
+    readonly workOrderId: string;
+    readonly clock: SimClock;
+  },
+): {
+  readonly state: FarmState;
+  readonly applied: boolean;
+  readonly conditionGainApplied: number;
+  readonly resaleUpliftCents: number;
+} {
+  const index = state.structures.findIndex(
+    (structure) => structure.id === input.structureId,
+  );
+  const structure = state.structures[index];
+  if (structure === undefined) {
+    return {
+      state,
+      applied: false,
+      conditionGainApplied: 0,
+      resaleUpliftCents: 0,
+    };
+  }
+  const gain = Math.max(0, Math.min(100, input.conditionGain));
+  if (
+    gain <= 0 ||
+    structure.condition >= 100 ||
+    structure.lastConstructWorkOrderId === input.workOrderId
+  ) {
+    return {
+      state,
+      applied: false,
+      conditionGainApplied: 0,
+      resaleUpliftCents: 0,
+    };
+  }
+  const condition = Math.min(100, structure.condition + gain);
+  const basis =
+    structure.fullResaleValueCents ??
+    (structure.condition > 0
+      ? (structure.resaleValueCents * 100) / structure.condition
+      : structure.resaleValueCents);
+  const resaleValueCents = Math.max(
+    structure.resaleValueCents,
+    Math.round((basis * condition) / 100),
+  );
+  const structures = [...state.structures];
+  structures[index] = {
+    ...structure,
+    condition,
+    resaleValueCents,
+    fullResaleValueCents: basis,
+    ...(condition >= 100
+      ? { stormDamagePct: 0 }
+      : structure.stormDamagePct === undefined
+        ? {}
+        : { stormDamagePct: structure.stormDamagePct }),
+    ...(input.machineId === null
+      ? {}
+      : { lastConstructMachineId: input.machineId }),
+    lastConstructWorkOrderId: input.workOrderId,
+    constructYearIndex: input.clock.yearIndex,
+    constructDay: input.clock.day,
+    constructReady: input.machineId !== null,
+  };
+  const uplift = resaleValueCents - structure.resaleValueCents;
+  const assets = state.extendedSystems?.infrastructure?.assets;
+  const clearedAssets = assets?.map((asset) => {
+    if (
+      asset.failed !== true ||
+      (asset.id !== input.structureId && !asset.id.includes(input.structureId))
+    ) {
+      return asset;
+    }
+    const {
+      failed: _failed,
+      failedYearIndex: _year,
+      failedDay: _day,
+      ...rest
+    } = asset;
+    return {
+      ...rest,
+      conditionPct: Math.max(asset.conditionPct, condition),
+      failed: false,
+    };
+  });
+  return {
+    state: {
+      ...state,
+      structures,
+      ...(clearedAssets === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              infrastructure: { assets: clearedAssets },
+            },
+          }),
+      notices: [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-STRUCTURE-CONSTRUCTED-${input.clock.yearIndex}-${input.clock.day}-${input.workOrderId}`,
+            state.notices,
+          ),
+          day: input.clock.day,
+          yearIndex: input.clock.yearIndex,
+          phase: input.clock.phase,
+          code: 'STRUCTURE_CONSTRUCTED',
+          message: `${input.workOrderId} restored ${input.structureId} to ${condition}% (${uplift}c resale uplift)`,
+        },
+      ],
+    },
+    applied: true,
+    conditionGainApplied: condition - structure.condition,
+    resaleUpliftCents: uplift,
+  };
+}
+
+/**
+ * Marks known machines and structures protected against one flood window.
+ * Purpose: protection is a bounded mitigation with a price and a horizon, not
+ * a free permanent immunity. Owner: infrastructure/fixed-asset domain. Sync:
+ * `applyFloodAssetExposure` clears the stamp after one exposure night; the
+ * handler validates ids before calling so unknown assets are never stamped.
+ */
 export function protectAssetsFromFlood(
   state: FarmState,
   assetIds: readonly string[],
+  throughDay = state.clock.day,
 ): {
   readonly state: FarmState;
   readonly protectedMachineIds: readonly string[];
@@ -444,13 +956,23 @@ export function protectAssetsFromFlood(
     if (!targets.has(machine.machineId) || machine.floodSafe === true)
       return machine;
     protectedMachineIds.push(machine.machineId);
-    return { ...machine, floodSafe: true };
+    return {
+      ...machine,
+      floodSafe: true,
+      floodProtectedThroughDay: throughDay,
+      floodProtectedYearIndex: state.clock.yearIndex,
+    };
   });
   const structures = state.structures.map((structure) => {
     if (!targets.has(structure.id) || structure.floodProtected === true)
       return structure;
     protectedStructureIds.push(structure.id);
-    return { ...structure, floodProtected: true };
+    return {
+      ...structure,
+      floodProtected: true,
+      floodProtectedThroughDay: throughDay,
+      floodProtectedYearIndex: state.clock.yearIndex,
+    };
   });
   return {
     state: { ...state, machinery: { machines }, structures },
@@ -460,13 +982,15 @@ export function protectAssetsFromFlood(
 }
 
 /**
- * Charges an overdue flood night to still-exposed assets. Protected assets are
- * untouched; the damage is a real condition/resale debit priced in NAV.
+ * Charges one flood event to still-exposed assets. Protection is consumed by
+ * that night, and each event id can charge an asset at most once, so the
+ * published 15% is a per-event budget rather than a per-night stack.
  */
 export function applyFloodAssetExposure(
   state: FarmState,
   clock: SimClock,
   severity = 1,
+  eventId = `flood:${clock.yearIndex}`,
 ): { readonly state: FarmState; readonly damagedIds: readonly string[] } {
   const damagePct = Math.round(
     Math.min(
@@ -477,60 +1001,96 @@ export function applyFloodAssetExposure(
   if (damagePct <= 0) return { state, damagedIds: [] };
   const damagedIds: string[] = [];
   const machines = state.machinery.machines.map((machine) => {
-    if (machine.floodSafe === true) return machine;
+    const wasProtected = machine.floodSafe === true;
+    let cleared = machine;
+    if (wasProtected) {
+      const {
+        floodSafe: _safe,
+        floodProtectedThroughDay: _through,
+        floodProtectedYearIndex: _year,
+        ...rest
+      } = machine;
+      void _safe;
+      void _through;
+      void _year;
+      cleared = rest;
+    }
+    if (wasProtected || machine.lastFloodDamageEventId === eventId) {
+      return cleared;
+    }
     damagedIds.push(machine.machineId);
     const condition = Math.max(0, machine.condition - damagePct);
-    const basis =
-      machine.fullConditionValueCents ??
-      (machine.condition > 0
-        ? (machine.resaleValueCents * 100) / machine.condition
-        : machine.resaleValueCents);
+    const basis = assetFullConditionValueCents(machine);
     return {
-      ...machine,
+      ...cleared,
       condition,
       resaleValueCents: Math.round((basis * condition) / 100),
       fullConditionValueCents: basis,
+      lastFloodDamageYearIndex: clock.yearIndex,
+      lastFloodDamageEventId: eventId,
     };
   });
   const structures = state.structures.map((structure) => {
-    if (structure.floodProtected === true) return structure;
+    const wasProtected = structure.floodProtected === true;
+    let cleared = structure;
+    if (wasProtected) {
+      const {
+        floodProtected: _protected,
+        floodProtectedThroughDay: _through,
+        floodProtectedYearIndex: _year,
+        ...rest
+      } = structure;
+      void _protected;
+      void _through;
+      void _year;
+      cleared = rest;
+    }
+    if (wasProtected || structure.lastFloodDamageEventId === eventId) {
+      return cleared;
+    }
     damagedIds.push(structure.id);
     const condition = Math.max(0, structure.condition - damagePct);
-    const basis =
-      structure.fullResaleValueCents ??
-      (structure.condition > 0
-        ? (structure.resaleValueCents * 100) / structure.condition
-        : structure.resaleValueCents);
     return {
-      ...structure,
-      condition,
-      resaleValueCents: Math.round((basis * condition) / 100),
-      fullResaleValueCents: basis,
+      ...applyStructureConditionWrite(cleared, condition),
       stormDamagePct: damagePct,
       lastStormDamageDay: clock.day,
       cause: 'flood',
+      lastFloodDamageYearIndex: clock.yearIndex,
+      lastFloodDamageEventId: eventId,
     };
   });
-  if (damagedIds.length === 0) return { state, damagedIds };
+  const changed =
+    damagedIds.length > 0 ||
+    machines.some(
+      (machine, index) => machine !== state.machinery.machines[index],
+    ) ||
+    structures.some(
+      (structure, index) => structure !== state.structures[index],
+    );
+  if (!changed) return { state, damagedIds };
   return {
     state: {
       ...state,
       machinery: { machines },
       structures,
-      notices: [
-        ...state.notices,
-        {
-          id: uniqueNoticeId(
-            `NOTICE-FLOOD-ASSET-EXPOSURE-${clock.yearIndex}-${clock.day}`,
-            state.notices,
-          ),
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'FLOOD_ASSET_DAMAGE',
-          message: `Flood exposed ${damagedIds.length} unprotected asset(s); use protect_flood_assets before the next night`,
-        },
-      ],
+      ...(damagedIds.length === 0
+        ? {}
+        : {
+            notices: [
+              ...state.notices,
+              {
+                id: uniqueNoticeId(
+                  `NOTICE-FLOOD-ASSET-EXPOSURE-${clock.yearIndex}-${clock.day}`,
+                  state.notices,
+                ),
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: 'FLOOD_ASSET_DAMAGE',
+                message: `Flood exposed ${damagedIds.length} unprotected asset(s); use protect_flood_assets before the next night`,
+              },
+            ],
+          }),
     },
     damagedIds,
   };

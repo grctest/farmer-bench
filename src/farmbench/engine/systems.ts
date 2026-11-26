@@ -53,6 +53,8 @@ export interface StandardSystemOptions {
   readonly climateCatalog?: ClimateCatalog;
   /** Catalog-backed ecosystem programmes settled by finance. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
+  /** Catalog certification definitions used by the nightly certification audit. */
+  readonly certificationDefinitions?: readonly import('./certifications.ts').CertificationDefinition[];
   /** Optional supply-shock tick hook; supplied by the markets chunk. */
   readonly supplyShocks?: TickSystem;
   /** Optional NPC-competitor arena tick hook; supplied by the competition chunk. */
@@ -71,7 +73,11 @@ export function catalogSystemOptions(
   rulesetId: string,
 ): Pick<
   StandardSystemOptions,
-  'equipment' | 'supplyShocks' | 'ecosystemPrograms' | 'climateCatalog'
+  | 'equipment'
+  | 'supplyShocks'
+  | 'ecosystemPrograms'
+  | 'certificationDefinitions'
+  | 'climateCatalog'
 > {
   // Standard runs keep their comparability-frozen domain systems, but the
   // climate catalog and equipment fuel rates are scored physics for every
@@ -90,6 +96,7 @@ export function catalogSystemOptions(
       ...(catalog.ecosystemMarkets === undefined
         ? {}
         : { ecosystemPrograms: catalog.ecosystemMarkets.programs }),
+      certificationDefinitions: catalog.certifications.certifications,
     };
   }
   return {
@@ -108,6 +115,7 @@ export function catalogSystemOptions(
     ...(catalog.ecosystemMarkets === undefined
       ? {}
       : { ecosystemPrograms: catalog.ecosystemMarkets.programs }),
+    certificationDefinitions: catalog.certifications.certifications,
   };
 }
 
@@ -211,6 +219,11 @@ export function createStandardSystems(
       ...(options.ecosystemPrograms === undefined
         ? {}
         : { ecosystemPrograms: options.ecosystemPrograms }),
+      ...(options.certificationDefinitions === undefined
+        ? {}
+        : {
+            certificationDefinitions: options.certificationDefinitions,
+          }),
     }),
   );
   return systems;

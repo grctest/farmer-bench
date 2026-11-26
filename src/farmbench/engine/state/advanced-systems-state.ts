@@ -174,6 +174,13 @@ export interface SharedElevatorSlotState {
   readonly day: number;
   readonly capacityUnits: number;
   readonly bookedUnits: number;
+  /**
+   * Farm reservations mirrored onto the shared slot. Purpose: NPC occupancy and
+   * the farm's own bookings contest one visible window instead of two stores.
+   * Owner: competitor arena. Sync: mirrors `state.scheduled` deliveries and is
+   * preserved across the daily slot refresh and the 365-day boundary.
+   */
+  readonly farmBookedUnits?: number;
   /** Stable owner id for the booking (`farm` or an NPC competitor id). */
   readonly ownerId?: string;
 }

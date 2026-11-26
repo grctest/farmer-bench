@@ -1,6 +1,8 @@
 /** Models seeded multi-round negotiation with suppliers, buyers, landlords and labour. */
 import type { NegotiationProfile } from '../catalog/schemas.ts';
 import { uniform } from '../core/rng.ts';
+import { COOP_DELIVERY_BUYER_ID, COOP_NEIGHBOUR_ID } from './coop.ts';
+import { COUNTERPARTY } from './reputation.ts';
 import type {
   NegotiationOfferState,
   NegotiationSessionState,
@@ -8,6 +10,54 @@ import type {
 
 /** Named negotiation direction variant used across negotiation. */
 export type NegotiationDirection = 'farmer_buys' | 'farmer_sells';
+
+/** Relationship class used to keep the co-op distinct from NPC farms. */
+export type CounterpartyKind =
+  | 'coop_buyer'
+  | 'npc_farm'
+  | 'buyer'
+  | 'supplier'
+  | 'landlord'
+  | 'labour'
+  | 'unknown';
+
+/**
+ * Classifies a counterparty id without trusting a caller-supplied kind.
+ * Purpose: sale gates must not treat the co-op buyer as a generic NPC farm.
+ * Owner: negotiation domain. Sync: derived from canonical ids in reputation
+ * and coop modules; unknown ids stay `unknown` rather than gaining buyer terms.
+ */
+export function counterpartyKind(counterpartyId: string): CounterpartyKind {
+  if (
+    counterpartyId === COOP_DELIVERY_BUYER_ID ||
+    counterpartyId === COUNTERPARTY.coop ||
+    counterpartyId === COOP_NEIGHBOUR_ID
+  ) {
+    return 'coop_buyer';
+  }
+  if (counterpartyId.startsWith('npc-')) return 'npc_farm';
+  if (
+    counterpartyId === COUNTERPARTY.elevator ||
+    counterpartyId === COUNTERPARTY.elevatorStaff ||
+    counterpartyId === COUNTERPARTY.processor ||
+    counterpartyId === 'feed_mill' ||
+    counterpartyId === 'food_hub' ||
+    counterpartyId === 'direct_csa'
+  ) {
+    return 'buyer';
+  }
+  if (counterpartyId === COUNTERPARTY.inputSupplier) return 'supplier';
+  if (counterpartyId === COUNTERPARTY.landlord) return 'landlord';
+  if (
+    counterpartyId === COUNTERPARTY.workers ||
+    counterpartyId === COUNTERPARTY.contractor ||
+    counterpartyId === COUNTERPARTY.vet ||
+    counterpartyId === COUNTERPARTY.beekeeper
+  ) {
+    return 'labour';
+  }
+  return 'unknown';
+}
 
 /** Structured negotiation open input exchanged between negotiation callers. */
 export interface NegotiationOpenInput {
@@ -47,6 +97,8 @@ export interface NegotiationRoundResult {
 export interface PersistedNegotiationSession extends NegotiationSessionState {
   readonly fairPriceCents?: number;
   readonly runSeed?: string;
+  /** Catalog-derived relationship factor resolved at open; never caller-set. */
+  readonly relationshipFactor?: number;
 }
 
 /** Max multiple of the engine mark allowed when a negotiated sale settles. */
@@ -88,6 +140,37 @@ function addDays(
   };
 }
 
+/** Lower bound of the published relationship-factor band. */
+export const RELATIONSHIP_FACTOR_MIN = 0.5;
+/** Upper bound of the published relationship-factor band. */
+export const RELATIONSHIP_FACTOR_MAX = 1.5;
+
+/**
+ * Relationship factor derived from the catalog profile's published weight.
+ * Purpose: replaces an undocumented hardcoded score slope so the negotiated
+ * spread and concessions are reproducible from the catalog alone.
+ * Owner: engine/negotiation.ts. Sync: the weight is `0..100` in
+ * catalog/data/negotiation/profiles.json and catalog/schemas.ts; the result is
+ * clamped to the published band above.
+ */
+export function negotiationRelationshipFactor(
+  profile: NegotiationProfile,
+  relationshipScore: number,
+): number {
+  const score = Math.max(0, Math.min(100, relationshipScore));
+  const weight =
+    Math.max(0, Math.min(100, profile.relationship_weight_pct)) / 100;
+  const factor = 1 - weight * ((score - 50) / 50) * 0.5;
+  return (
+    Math.round(
+      Math.max(
+        RELATIONSHIP_FACTOR_MIN,
+        Math.min(RELATIONSHIP_FACTOR_MAX, factor),
+      ) * 1000,
+    ) / 1000
+  );
+}
+
 /** Returns the hidden seeded walk-away price for the counterparty. */
 export function seededReservationPriceCents(input: {
   readonly seed: string;
@@ -102,10 +185,12 @@ export function seededReservationPriceCents(input: {
     throw new RangeError('fair price must be finite and positive');
   }
   const score = Math.max(0, Math.min(100, input.relationshipScore ?? 50));
-  const relationshipFactor = 1 - (score - 50) / 200;
+  const relationshipFactor = negotiationRelationshipFactor(
+    input.profile,
+    score,
+  );
   const spread =
-    (input.profile.reservation_spread_pct / 100) *
-    Math.max(0.25, relationshipFactor);
+    (input.profile.reservation_spread_pct / 100) * relationshipFactor;
   const noise =
     (uniform(
       input.seed,
@@ -136,10 +221,12 @@ export function openingCounterQuoteCents(input: {
   readonly openedDay: number;
 }): number {
   const score = Math.max(0, Math.min(100, input.relationshipScore ?? 50));
-  const relationshipFactor = 1 - (score - 50) / 200;
+  const relationshipFactor = negotiationRelationshipFactor(
+    input.profile,
+    score,
+  );
   const concession =
-    (input.profile.initial_concession_pct / 100) *
-    Math.max(0.25, relationshipFactor);
+    (input.profile.initial_concession_pct / 100) * relationshipFactor;
   const noise =
     (uniform(
       input.seed,
@@ -234,6 +321,10 @@ export function createNegotiationSession(
     maxRounds: input.profile.max_rounds,
     reservationPriceCents,
     relationshipScore,
+    relationshipFactor: negotiationRelationshipFactor(
+      input.profile,
+      relationshipScore,
+    ),
     offers: [],
   };
 }

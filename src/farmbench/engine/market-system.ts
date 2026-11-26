@@ -1,5 +1,6 @@
 /** Advances market conditions and applies recurring market-side settlement effects. */
 
+import { isStorageSensitiveCrop } from '../catalog/crops.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { ProductCatalog } from '../catalog/products.ts';
 import type { SupplyShockCatalog } from '../catalog/schemas.ts';
@@ -12,16 +13,21 @@ import {
 import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
+import { isOilseedWeightLot } from './crop-quality.ts';
 import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from './direct-channels.ts';
-import { grainNightShrinkLoss } from './drying.ts';
+import {
+  commercialDryingFeeCents,
+  commercialScheduleFromFeeBand,
+  grainNightShrinkLoss,
+} from './drying.ts';
 import {
   deliveryDaysLate,
   deliveryWindowMissed,
-  elevatorDryingFeeCents,
   elevatorScaleShrink,
+  PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU,
   settlementGradeAfterStorage,
 } from './elevator.ts';
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
@@ -62,6 +68,8 @@ import {
   binMixingSpreadPct,
   binPrepSpoilageMultiplier,
   isRootWeightUnit,
+  SILO_HEATING_LOSS_RATE_PER_DAY,
+  siloHeatingLossBu,
   siloHeatingRisk,
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
@@ -293,7 +301,17 @@ export function createMarketSystem(
         const inventory = next.inventory.map((lot) => {
           const grainLot = lot.unit === 'bu';
           const rootLot = isRootWeightUnit(lot.unit);
-          if (!grainLot && !rootLot) {
+          const oilseedLot = isOilseedWeightLot(lot);
+          // Single writer for root-lot decay: the agronomy Night pass owns
+          // storability-based shrink and regrading through
+          // `advanceStoredCropQuality`. Skipping root weight units here avoids
+          // a second market shrink and a duplicate `storage` ledger debit in
+          // the same tick. Root lots without a storage record stay unchanged;
+          // grain and oilseed lots keep this canonical shrink path.
+          if (rootLot) {
+            return lot;
+          }
+          if (!grainLot && !oilseedLot) {
             return lot;
           }
           const stored = lot.storageStructureId !== undefined;
@@ -305,7 +323,9 @@ export function createMarketSystem(
             : undefined;
           const prepMultiplier =
             binPrepSpoilageMultiplier(structure, clock) *
-            (stored ? failedStorageSpoilageFactor(state) : 1);
+            (stored && structure !== undefined
+              ? failedStorageSpoilageFactor(next, structure.id)
+              : 1);
           const spreadPct = binMixingSpreadPct(
             lot,
             lot.storageStructureId === undefined
@@ -319,8 +339,20 @@ export function createMarketSystem(
           const stagedOutdoor =
             !stored ||
             structure === undefined ||
-            structure.capacityUnit !== lot.unit;
-          const wetBin = stored && lot.wetHoldingLimitHours !== undefined;
+            (structure.capacityUnit !== lot.unit &&
+              !(oilseedLot && structure.capacityUnit === 'bu'));
+          // A harvest-stamped clock also emits the heating notice before the
+          // lot is binned; shrink still follows the correct staged/bin path.
+          const wetBin = lot.wetHoldingLimitHours !== undefined;
+          const heating =
+            wetBin &&
+            typeof lot.moisturePct === 'number' &&
+            siloHeatingRisk(
+              lot.moisturePct,
+              PROVISIONAL_WARM_GRAIN_TEMP_C,
+              lot.wetHoldingHours ?? 0,
+              lot.storageQuality?.handlingClass === 'oilseed',
+            );
           // One canonical shrink formula: the drying module owns wet/open-air/
           // bin decay plus the bin-mixing share and root weight conversions.
           const { loss } = grainNightShrinkLoss({
@@ -328,38 +360,43 @@ export function createMarketSystem(
             prepMultiplier,
             moistureSpreadPct: spreadPct,
             stagedOutdoor,
+            storageSensitive: isStorageSensitiveCrop(lot.productId),
           });
-          const quantity = Math.max(0, lot.quantity - loss);
-          if (
-            wetBin &&
-            typeof lot.moisturePct === 'number' &&
-            siloHeatingRisk(
-              lot.moisturePct,
-              PROVISIONAL_WARM_GRAIN_TEMP_C,
-              lot.wetHoldingHours ?? 0,
-            )
-          ) {
+          // Heating is a real one-night bushel loss, not just a notice: it is
+          // priced through the shared helper and flows into value and grade
+          // aging below, so the shrink ledger stays balanced.
+          const heatingLossBu = heating
+            ? siloHeatingLossBu(
+                lot.quantity,
+                1,
+                SILO_HEATING_LOSS_RATE_PER_DAY,
+                prepMultiplier,
+              )
+            : 0;
+          const quantity = Math.max(0, lot.quantity - loss - heatingLossBu);
+          if (heating) {
             siloHeatingNotices.push({
               id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'SILO_HEATING',
-              message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices it via the silo path.`,
+              message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices ${heatingLossBu} bu via the silo path.`,
             });
           }
           const valueCents = Math.round(
             quantity * (lot.valueCents / Math.max(1, lot.quantity)),
           );
           shrinkageCents += lot.valueCents - valueCents;
-          const agedGrade = grainLot
-            ? grainGradeAfterAging(
-                lot.grade,
-                lot.storageQuality?.storageLossPct ?? 0,
-                (lot.quantity - quantity) / Math.max(1, lot.quantity),
-                lot.storageQuality,
-              )
-            : lot.grade;
+          const agedGrade =
+            grainLot || oilseedLot
+              ? grainGradeAfterAging(
+                  lot.grade,
+                  lot.storageQuality?.storageLossPct ?? 0,
+                  (lot.quantity - quantity) / Math.max(1, lot.quantity),
+                  lot.storageQuality,
+                )
+              : lot.grade;
           const settlementGrade = settlementGradeAfterStorage(
             agedGrade ?? lot.grade,
             spreadPct,
@@ -665,7 +702,7 @@ export function applyDeliveryWindowMisses(
   };
   const notices = [...state.notices];
   for (const item of missed) {
-    const buyer = item.productId ?? 'elevator';
+    const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
     const daysLate = deliveryDaysLate(
       item.dueDay,
       item.dueYearIndex ?? clock.yearIndex,
@@ -689,7 +726,7 @@ export function applyDeliveryWindowMisses(
   const missFunds = { ...(state.programsState?.funds ?? {}) };
   let penaltyCents = 0;
   for (const item of missed) {
-    const buyer = item.productId ?? 'elevator';
+    const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
     const key = deliveryMissKey(buyer);
     const bushels = item.quantity ?? 0;
     penaltyCents += Math.round(bushels * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
@@ -708,7 +745,7 @@ export function applyDeliveryWindowMisses(
       : state.ledger;
   const settledFunds = { ...missFunds };
   for (const item of missed) {
-    const buyer = item.productId ?? 'elevator';
+    const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
     const key = deliveryMissKey(buyer);
     const amount = Math.round(
       (item.quantity ?? 0) * DELIVERY_MISS_PENALTY_CENTS_PER_BU,
@@ -1074,11 +1111,13 @@ function limitOrderFillHandling(
   if (dryingGate === null || lot.moisturePct <= dryingGate) return empty;
   const feeRange = profile.elevator_drying_fee_cents_per_bu_per_point;
   const shrinkRange = profile.elevator_shrink_pct_per_moisture_point;
-  const dryingFeeCents = elevatorDryingFeeCents(
+  const dryingFeeCents = commercialDryingFeeCents(
     quantity,
-    lot.moisturePct,
-    dryingGate,
-    feeRange === null ? null : (feeRange.min + feeRange.max) / 2,
+    lot.moisturePct - dryingGate,
+    commercialScheduleFromFeeBand(
+      feeRange === null ? null : (feeRange.min + feeRange.max) / 2,
+      feeRange === null ? PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU : 0,
+    ),
   );
   const shrink = elevatorScaleShrink(
     quantity,

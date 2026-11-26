@@ -34,7 +34,13 @@ export interface WellCapacityState {
   readonly lastTestDay?: number;
 }
 
-/** One completed irrigation application retained for water/energy accounting. */
+/**
+ * One completed irrigation application retained for water/energy accounting.
+ * Purpose: records the pumped volume and the depth the soil could not retain,
+ * so over-application is inspectable instead of a silent cost.
+ * Owner: engine/water-rights.ts. Sync: `wastedWaterMm` is bounded by the passed
+ * depth and never changes the permit volume already charged for the pumped water.
+ */
 export interface IrrigationEventState {
   readonly id: string;
   readonly fieldId: string;
@@ -43,6 +49,7 @@ export interface IrrigationEventState {
   readonly volumeMl: number;
   readonly energyKwh: number;
   readonly costCents: number;
+  readonly wastedWaterMm?: number;
 }
 
 /** Water rights, well capacity and irrigation energy state. */

@@ -408,7 +408,9 @@ export const CALIBRATED_DRYDOWN = {
   },
   soybean: {
     targetMoisturePct: 13.0,
-    typicalHarvestMoisturePct: { min: 11, max: 16 },
+    // Mirrors catalog/data/grain-handling.json so the agent-visible typical
+    // band and the settlement EMC input agree; 11% stays the shatter gate.
+    typicalHarvestMoisturePct: { min: 13, max: 18 },
     emcDropPctPerSixLowRhHours: { min: 2, max: 4 },
     shatterBuPerAcrePerPctBelow: 0.5,
     shatterThresholdMoisturePct: 11.0,

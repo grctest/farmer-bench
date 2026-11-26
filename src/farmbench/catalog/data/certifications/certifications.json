@@ -63,7 +63,7 @@
       "fee_cents_per_acre": 800,
       "annual_record_requirement": 1,
       "crop_ids": ["*"],
-      "description": "Direct-market provenance with low transition cost; premium depends on direct channels.",
+      "description": "Direct-market provenance with low transition cost; the premium pays only on channels that declare requires_certification. Audits are seeded, not booked.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -76,7 +76,7 @@
       "fee_cents_per_acre": 1000,
       "annual_record_requirement": 1,
       "crop_ids": ["*"],
-      "description": "Forage and low-drift practice records; earns a small premium and apiary standing.",
+      "description": "Forage and low-drift practice records; earns a small premium on eligible channels. No apiary-standing effect is simulated.",
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

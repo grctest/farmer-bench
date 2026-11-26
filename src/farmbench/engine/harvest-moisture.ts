@@ -173,6 +173,37 @@ export function estimateFieldHarvestMoistureWithHumidityPct(
   return Math.round(moisturePct * 10) / 10;
 }
 
+/** Hay moisture bands and pre-cut weather used for a standing forage cut. */
+export interface HayHarvestMoistureInput {
+  readonly idealMoisturePct: number;
+  readonly safeMoisturePct: number;
+  readonly typicalMoisturePct: number;
+  readonly weatherDays: readonly DailyWeather[];
+  readonly relativeHumidityPct: readonly number[];
+}
+
+/**
+ * Field moisture of a hay cut: dry windows cure to the ideal band while rain
+ * in the days before cutting rews the standing forage toward the typical band.
+ * Owner: harvest moisture; Sync: bands come from the hay handling profile.
+ */
+export function estimateHayHarvestMoisturePct(
+  input: HayHarvestMoistureInput,
+): number {
+  const estimate = estimateFieldHarvestMoistureWithHumidityPct({
+    maturityMoisturePct: input.idealMoisturePct,
+    drydownRatePctPerDay: 0.4,
+    rewetPctPerMm: 0.6,
+    baseTemperatureC: 5,
+    weatherDays: input.weatherDays,
+    relativeHumidityPct: input.relativeHumidityPct,
+  });
+  return Math.min(
+    input.typicalMoisturePct,
+    Math.max(input.idealMoisturePct - 1, estimate),
+  );
+}
+
 /** Mean temperature and VPD over humid, rain-free field drydown days. */
 export function harvestDrydownRegime(
   weatherDays: readonly DailyWeather[],

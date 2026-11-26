@@ -1,4 +1,6 @@
 /** Crop-specific quality mechanics for potato, sugar beet and alfalfa. */
+
+import { isStorageSensitiveCrop } from '../catalog/crops.ts';
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
@@ -7,6 +9,8 @@ import {
   regradedRootGrade,
 } from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
+import { FORAGE_STORAGE } from './forage.ts';
+import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import type {
   FieldCropQualityState,
@@ -14,7 +18,10 @@ import type {
   FieldState,
   InventoryLotState,
   InventoryStorageQualityState,
+  NoticeState,
+  StructureState,
 } from './state/types.ts';
+import { rootStructureConditionFactor } from './storage-logistics.ts';
 
 /** Clamp. */
 function clamp(value: number, min: number, max: number): number {
@@ -77,6 +84,22 @@ export function potatoBlightQuality(pressure: number): number {
   return clamp(1 - 0.6 * clamp(pressure, 0, 1), 0.4, 1);
 }
 
+/**
+ * Bounded hollow-heart / delayed-maturity haircut for an over-nitrogen potato
+ * crop. Purpose: the catalog's 200 lb/ac N reference must cap a premium plan
+ * instead of only pricing fertilizer. Owner: crop quality; Sync: the reference
+ * converts to kg/ha with the canonical 1.12085 factor; only soil N far above
+ * the reference is penalized so normal split-N plans stay neutral.
+ */
+export function potatoExcessNitrogenGradeFactor(
+  soilNitrogenKgHa: number,
+): number {
+  if (!Number.isFinite(soilNitrogenKgHa)) return 1;
+  const referenceKgHa = 200 * 1.12085;
+  const excess = Math.max(0, soilNitrogenKgHa / referenceKgHa - 1.5);
+  return clamp(1 - Math.min(0.08, excess * 0.05), 0.92, 1);
+}
+
 /** Structured potato cure outcome exchanged between crop quality callers. */
 export interface PotatoCureOutcome {
   readonly grade: string;
@@ -91,6 +114,8 @@ export function potatoCureOutcome(input: {
   readonly daysDelayed: number;
   readonly blightPressure: number;
   readonly cumulativeQuality: number;
+  readonly daysBeforeMaturity?: number;
+  readonly excessNitrogenFactor?: number;
 }): PotatoCureOutcome {
   assertFinite(input.soilTempC, 'soil temperature');
   const daysDelayed = Math.max(0, input.daysDelayed);
@@ -106,26 +131,157 @@ export function potatoCureOutcome(input: {
           : 21;
   const heatPenalty = Math.max(0, input.soilTempC - 15) * 0.012;
   const delayPenalty = Math.max(0, daysDelayed - 7) * 0.004;
+  // Symmetric early-lifting penalty: thin skins and low specific gravity from
+  // immature tubers cut storability. A short lead inside the harvest window is
+  // neutral; a substantially early lift caps the attainable grade. The day
+  // count is derived from the stand's own GDD history, never a caller price.
+  const daysEarly = Math.max(0, input.daysBeforeMaturity ?? 0);
+  const earlyPenalty = Math.max(0, daysEarly - 5) * 0.006;
   const blightPenalty = blight * 0.3;
   const qualityPenalty = Math.max(0, 0.8 - cumulative) * 0.3;
   const storability = clamp(
-    0.93 - heatPenalty - delayPenalty - blightPenalty - qualityPenalty,
+    (0.93 -
+      heatPenalty -
+      delayPenalty -
+      earlyPenalty -
+      blightPenalty -
+      qualityPenalty) *
+      (input.excessNitrogenFactor ?? 1),
     0.45,
     0.95,
   );
   const storageLossPctPer30Days = clamp((1 - storability) * 30, 1, 12);
-  const grade =
+  const earlyGradeCap =
+    daysEarly >= 20 ? 'sample' : daysEarly >= 10 ? 'US No. 2' : null;
+  const earnedGrade =
     blight >= 0.55 || storability < 0.55
       ? 'sample'
       : storability >= 0.82 && input.soilTempC <= 20 && daysDelayed <= 14
         ? 'US No. 1'
         : 'US No. 2';
+  const grade =
+    earnedGrade === 'sample' || earlyGradeCap === null
+      ? earnedGrade
+      : earlyGradeCap === 'US No. 2'
+        ? earnedGrade === 'US No. 1'
+          ? 'US No. 2'
+          : earnedGrade
+        : 'sample';
   return {
     grade,
     curingDays,
     storability,
     storageLossPctPer30Days,
   };
+}
+
+/**
+ * Forward potato grade forecast for a standing field. Purpose: lets observation
+ * disclose a likely downgrade before the lift instead of grading only at
+ * settlement. Owner: crop quality; Sync: reuses `potatoCureOutcome` so forecast
+ * and settled grade share one storability curve, with stone load and delay
+ * folded into the same inputs the settlement path reads.
+ */
+export interface PotatoCureForecast {
+  readonly predictedGrade: string;
+  readonly gradeRisk: boolean;
+  readonly curingDays: number;
+  readonly storability: number;
+  readonly reason?: string;
+}
+
+/** Forecasts the potato grade a lift today would settle, from persisted field state. */
+export function potatoFieldCureForecast(input: {
+  readonly soilTempC: number;
+  readonly daysDelayed: number;
+  readonly blightPressure: number;
+  readonly cumulativeQuality: number;
+  readonly stoneLoad?: number;
+}): PotatoCureForecast {
+  const stone = Math.max(0, Math.min(3, Math.trunc(input.stoneLoad ?? 0)));
+  const cure = potatoCureOutcome({
+    soilTempC: input.soilTempC,
+    daysDelayed: Math.max(0, input.daysDelayed) + stone * 2,
+    blightPressure: clamp(input.blightPressure + stone * 0.05, 0, 1),
+    cumulativeQuality: clamp(input.cumulativeQuality - stone * 0.05, 0, 1),
+  });
+  const gradeRisk = cure.grade !== 'US No. 1';
+  return {
+    predictedGrade: cure.grade,
+    gradeRisk,
+    curingDays: cure.curingDays,
+    storability: cure.storability,
+    ...(gradeRisk
+      ? {
+          reason:
+            'warm soil, a delayed lift, blight pressure or stone load will downgrade this lot',
+        }
+      : {}),
+  };
+}
+
+/**
+ * Published sugar-beet sucrose/tare bands and regrade thresholds. Purpose: one
+ * authority for the harvest grade path and the agent-facing schedule/guide.
+ * Owner: crop quality; Sync: `sugarBeetQuality` and the clamp-condition decay
+ * must read these numbers, never a caller-supplied grade or price.
+ */
+export const SUGAR_BEET_QUALITY_BANDS = {
+  sugarContentPct: { min: 11, max: 21, base: 16.5 },
+  tarePct: { min: 4, max: 20, base: 6 },
+  valueFactor: { min: 0.75, max: 1.2 },
+  usNo1: { minSugarPct: 16, maxTarePct: 10 },
+  usNo2: { minSugarPct: 14, maxTarePct: 14 },
+} as const;
+
+/**
+ * Clamp-condition multipliers on monthly root loss and sucrose/tare decay.
+ * Purpose: a warm, wet or frozen clamp must rot faster than a protected one.
+ * Owner: crop quality; Sync: keys match `InventoryStorageQualityState.clampCondition`.
+ */
+export const ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER: Readonly<
+  Record<NonNullable<InventoryStorageQualityState['clampCondition']>, number>
+> = {
+  protected: 1,
+  warm: 1.8,
+  wet: 2.4,
+  frozen: 3,
+};
+
+/** Grade from measured sucrose/tare percentages, without caller labels. */
+export function sugarBeetGradeForMeasuredQuality(
+  sugarContentPct: number,
+  tarePct: number,
+): string {
+  const bands = SUGAR_BEET_QUALITY_BANDS;
+  if (
+    sugarContentPct >= bands.usNo1.minSugarPct &&
+    tarePct <= bands.usNo1.maxTarePct
+  ) {
+    return 'US No. 1';
+  }
+  if (
+    sugarContentPct >= bands.usNo2.minSugarPct &&
+    tarePct <= bands.usNo2.maxTarePct
+  ) {
+    return 'US No. 2';
+  }
+  return 'sample';
+}
+
+/** Value factor from measured sucrose/tare percentages (no caller price). */
+export function sugarBeetValueFactorForMeasuredQuality(
+  sugarContentPct: number,
+  tarePct: number,
+): number {
+  const bands = SUGAR_BEET_QUALITY_BANDS;
+  return clamp(
+    1 +
+      (sugarContentPct - bands.sugarContentPct.base) * 0.03 -
+      Math.max(0, tarePct - bands.tarePct.base) * 0.006,
+    bands.valueFactor.min,
+    bands.valueFactor.max,
+  );
 }
 
 /** Structured sugar beet quality exchanged between crop quality callers. */
@@ -147,29 +303,26 @@ export function sugarBeetQuality(input: {
   const nitrogen = Math.max(0, input.soilNitrogenKgHa);
   const water = clamp(input.soilWaterFraction, 0, 1);
   const delay = Math.max(0, input.daysDelayed);
+  const bands = SUGAR_BEET_QUALITY_BANDS;
   const sugarContentPct = clamp(
-    16.5 +
+    bands.sugarContentPct.base +
       (quality - 0.8) * 8 -
       Math.max(0, nitrogen - 150) * 0.008 -
       Math.max(0, delay - 14) * 0.05,
-    11,
-    21,
+    bands.sugarContentPct.min,
+    bands.sugarContentPct.max,
   );
   const tarePct = clamp(
-    6 + Math.max(0, water - 0.6) * 20 + Math.max(0, delay - 10) * 0.15,
-    4,
-    20,
+    bands.tarePct.base +
+      Math.max(0, water - 0.6) * 20 +
+      Math.max(0, delay - 10) * 0.15,
+    bands.tarePct.min,
+    bands.tarePct.max,
   );
-  const grade =
-    sugarContentPct >= 16 && tarePct <= 10
-      ? 'US No. 1'
-      : sugarContentPct >= 14 && tarePct <= 14
-        ? 'US No. 2'
-        : 'sample';
-  const valueFactor = clamp(
-    1 + (sugarContentPct - 16.5) * 0.03 - Math.max(0, tarePct - 6) * 0.006,
-    0.75,
-    1.2,
+  const grade = sugarBeetGradeForMeasuredQuality(sugarContentPct, tarePct);
+  const valueFactor = sugarBeetValueFactorForMeasuredQuality(
+    sugarContentPct,
+    tarePct,
   );
   return { sugarContentPct, tarePct, grade, valueFactor };
 }
@@ -240,6 +393,77 @@ export function rootHoldingAlerts(
   });
 }
 
+/**
+ * One-night frost exposure loss for an unprotected root lot. Purpose: binds a
+ * sub-zero night to a bounded, catalog-provisional cwt/grade haircut so a frost
+ * event reaches stored roots instead of only field work. Owner: crop quality;
+ * Sync: zero for a protected clamp or a non-freezing night; never caller-set.
+ */
+export function rootFrostExposureLossPct(
+  tMinC: number,
+  protectedClamp: boolean,
+): number {
+  if (protectedClamp || !Number.isFinite(tMinC) || tMinC >= 0) return 0;
+  return clamp(-tMinC * 0.005, 0, 0.05);
+}
+
+/** Frost-exposed root lots and their recoverable Night notices. */
+export function applyRootFrostExposure(
+  lots: readonly InventoryLotState[],
+  input: {
+    readonly tMinC: number;
+    readonly active: boolean;
+    readonly clock: SimClock;
+  },
+): {
+  readonly lots: readonly InventoryLotState[];
+  readonly notices: readonly NoticeState[];
+} {
+  if (!input.active || !Number.isFinite(input.tMinC) || input.tMinC >= 0) {
+    return { lots, notices: [] };
+  }
+  const notices: NoticeState[] = [];
+  const next = lots.map((lot) => {
+    if (!isRootWeightLot(lot.productId, lot.unit)) return lot;
+    const quality = lot.storageQuality;
+    if (quality === undefined || quality.clampCondition === 'protected') {
+      return lot;
+    }
+    const lossPct = rootFrostExposureLossPct(input.tMinC, false);
+    if (lossPct <= 0) return lot;
+    const keep = 1 - lossPct;
+    const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 0.95);
+    notices.push({
+      id: `NOTICE-ROOT-FROST-${input.clock.yearIndex}-${input.clock.day}-${lot.id}`,
+      day: input.clock.day,
+      yearIndex: input.clock.yearIndex,
+      phase: input.clock.phase,
+      code: 'ROOT_FROST_EXPOSURE',
+      message:
+        `${lot.productId} lot ${lot.id} lost ${(lossPct * 100).toFixed(1)}% to ` +
+        `${input.tMinC}C frost exposure; re-clamp or sell before further loss`,
+    });
+    return {
+      ...lot,
+      quantity: Math.max(0, Math.round(lot.quantity * keep)),
+      valueCents: Math.max(0, Math.round(lot.valueCents * keep)),
+      ...(lot.grade === undefined
+        ? {}
+        : {
+            grade:
+              lot.grade === null
+                ? null
+                : regradedRootGrade(lot.grade, previousLoss + lossPct),
+          }),
+      storageQuality: {
+        ...quality,
+        storageLossPct: clamp(previousLoss + lossPct, 0, 0.95),
+      },
+    };
+  });
+  return { lots: next, notices };
+}
+
 /** Structured storability outcome for a sugar-beet lot at harvest. */
 export interface SugarBeetStorability {
   readonly storability: number;
@@ -298,7 +522,7 @@ export function alfalfaEstablishmentFactor(input: {
 /** Relative productivity of an alfalfa stand as it ages. */
 export function alfalfaStandAgeFactor(standAgeYears: number): number {
   assertFinite(standAgeYears, 'stand age');
-  return clamp(1 - Math.max(0, standAgeYears - 1) * 0.08, 0.65, 1);
+  return clamp(1 - Math.max(0, standAgeYears - 1) * 0.12, 0.65, 1);
 }
 
 /** Forage grade and quality score for an alfalfa cutting. */
@@ -326,6 +550,23 @@ export function alfalfaForageQuality(input: {
   return { grade, qualityScore };
 }
 
+/**
+ * Successors that must not receive the preceding-legume quality credit.
+ * Purpose: the canola design explicitly excludes this oilseed from the +2%
+ * rotation quality bonus even after soybean, alfalfa or a cover mix. Owner:
+ * crop quality; Sync: keep in step with the legume-credit boundary in nutrient
+ * recommendations.
+ */
+const LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS: ReadonlySet<string> =
+  new Set(['canola']);
+
+/** True when a successor crop may receive the preceding-legume +2% quality credit. */
+export function rotationQualityCreditEligibleSuccessor(
+  cropId: string,
+): boolean {
+  return !LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS.has(cropId);
+}
+
 /** Rotation memory including consecutive-crop and root-crop pathogen pressure. */
 export function refinedRotationQualityFactor(
   history: readonly FieldHistoryEntry[] | undefined,
@@ -351,7 +592,10 @@ export function refinedRotationQualityFactor(
   ) {
     factor *= 0.96;
   }
-  if (last === 'soybean' || last === 'alfalfa' || last === 'cover_mix') {
+  if (
+    rotationQualityCreditEligibleSuccessor(cropId) &&
+    (last === 'soybean' || last === 'alfalfa' || last === 'cover_mix')
+  ) {
     factor *= 1.02;
   }
   // Soilborne pathogen inoculum and weed seedbank pressure compound the
@@ -369,17 +613,115 @@ export interface HarvestQualityOverlay {
   readonly quality?: InventoryStorageQualityState;
 }
 
+/** Produce fields of the catalog grain-handling profile used by cool holding. */
+type ProduceHoldingProfile = {
+  readonly short_term_holding_hours: {
+    readonly min: number;
+    readonly max: number;
+  } | null;
+  readonly safe_storage_temperature_c: {
+    readonly min: number;
+    readonly max: number;
+  } | null;
+  readonly safe_storage_relative_humidity_pct: {
+    readonly min: number;
+    readonly max: number;
+  } | null;
+  readonly ideal_harvest_moisture_pct?: {
+    readonly min: number;
+    readonly max: number;
+  } | null;
+};
+
+/** Resolves the published produce profile for a crop, when one exists. */
+export function produceHoldingProfileForCrop(
+  cropId: string,
+): ProduceHoldingProfile | undefined {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === cropId && candidate.handling_class === 'produce',
+  );
+  return profile as ProduceHoldingProfile | undefined;
+}
+
+/** Midpoint of a catalog range, with a neutral fallback when the range is null. */
+function rangeMidpoint(
+  range: { readonly min: number; readonly max: number } | null | undefined,
+  fallback: number,
+): number {
+  return range === null || range === undefined
+    ? fallback
+    : (range.min + range.max) / 2;
+}
+
+/** Structured outcome of one produce cool-holding interval. */
+export interface ProduceHoldingOutcome {
+  readonly lossPct: number;
+  readonly grade: string | null;
+  readonly chilled: boolean;
+}
+
+/**
+ * Prices a produce lot's holding conditions from the catalog window and the
+ * recorded temperature/RH. Purpose: the pumpkin cool chain has real rot and
+ * chilling-injury consequences rather than an advisory catalog profile.
+ * Owner: crop quality; Sync: ranges come from the crop's produce handling
+ * profile, never from a caller's price or grade claim.
+ */
+export function produceHoldingLoss(input: {
+  readonly profile: ProduceHoldingProfile;
+  readonly holdingHours: number;
+  readonly temperatureC?: number;
+  readonly relativeHumidityPct?: number;
+}): ProduceHoldingOutcome {
+  const hours = Math.max(0, input.holdingHours);
+  const window = input.profile.short_term_holding_hours;
+  const windowHours = window?.max ?? 336;
+  const temperature = input.profile.safe_storage_temperature_c;
+  const humidity = input.profile.safe_storage_relative_humidity_pct;
+  const base = windowHours > 0 ? Math.min(1, hours / windowHours) * 0.22 : 0;
+  const timeFactor = Math.min(1, hours / 48);
+  const tempC = input.temperatureC;
+  const rhPct = input.relativeHumidityPct;
+  const chilled =
+    tempC !== undefined && temperature !== null && tempC < temperature.min;
+  const chill =
+    chilled && temperature !== null
+      ? Math.min(0.3, (temperature.min - (tempC as number)) * 0.04) * timeFactor
+      : 0;
+  const heat =
+    tempC !== undefined && temperature !== null && tempC > temperature.max
+      ? Math.min(0.35, (tempC - temperature.max) * 0.03) * timeFactor
+      : 0;
+  const dry =
+    rhPct !== undefined && humidity !== null && rhPct < humidity.min
+      ? Math.min(0.15, (humidity.min - rhPct) * 0.005) * timeFactor
+      : 0;
+  const wet =
+    rhPct !== undefined && humidity !== null && rhPct > humidity.max
+      ? Math.min(0.25, (rhPct - humidity.max) * 0.01) * timeFactor
+      : 0;
+  const lossPct = clamp(base + chill + heat + dry + wet, 0, 0.85);
+  const grade = chilled ? 'chilled' : lossPct >= 0.2 ? 'rotted' : null;
+  return { lossPct, grade, chilled };
+}
+
 /**
  * One-call harvest overlay for specialty crops: tare shrink, sugar grade,
- * potato curing/storability and alfalfa stand-age forage quality.
+ * potato curing/storability, produce fruit-water grade and holding state, and
+ * alfalfa stand-age forage quality.
  */
 export function harvestQualityOverlay(input: {
   readonly cropId: string;
-  readonly stand: Pick<CropStand, 'cumulativeQuality' | 'plantingYear'>;
+  readonly stand: Pick<CropStand, 'cumulativeQuality' | 'plantingYear'> &
+    Partial<Pick<CropStand, 'stage' | 'gddAccrued' | 'gddTarget'>>;
   readonly field: FieldState;
   readonly daysDelayed: number;
   readonly yearIndex: number;
   readonly day: number;
+  readonly harvestMoisturePct?: number | null;
+  readonly rainDamagePct?: number | undefined;
+  readonly daysBeforeMaturity?: number | undefined;
 }): HarvestQualityOverlay {
   const stored = {
     cropId: input.cropId,
@@ -395,6 +737,12 @@ export function harvestQualityOverlay(input: {
       daysDelayed: input.daysDelayed,
       blightPressure,
       cumulativeQuality: input.stand.cumulativeQuality,
+      excessNitrogenFactor: potatoExcessNitrogenGradeFactor(
+        input.field.soil.nitrogenKgHa,
+      ),
+      ...(input.daysBeforeMaturity === undefined
+        ? {}
+        : { daysBeforeMaturity: input.daysBeforeMaturity }),
     });
     return {
       quantityFactor: 1,
@@ -442,12 +790,104 @@ export function harvestQualityOverlay(input: {
       standAgeYears,
       cumulativeQuality: input.stand.cumulativeQuality,
       cuttingDelayDays: input.daysDelayed,
+      ...(input.rainDamagePct === undefined
+        ? {}
+        : { rainDamagePct: input.rainDamagePct }),
     });
+    const hayProfile = grainHandlingCatalog.profiles.find(
+      (candidate) => candidate.crop_id === 'alfalfa',
+    );
+    const safeMax = hayProfile?.safe_storage_moisture_pct?.max ?? 18;
+    const moisture = input.harvestMoisturePct;
+    const moistureExcess =
+      typeof moisture === 'number' ? Math.max(0, moisture - safeMax) : 0;
     return {
       quantityFactor: 1,
       valueFactor: 1,
       grade: forage.grade,
-      quality: { ...stored },
+      quality: {
+        ...stored,
+        handlingClass: 'forage',
+        storability: clamp(
+          Math.round((1 - moistureExcess * 0.08) * 100) / 100,
+          0.25,
+          1,
+        ),
+        storageLossPct: 0,
+        storageId: 'barn',
+        ...(typeof moisture === 'number' ? { moisturePct: moisture } : {}),
+      },
+    };
+  }
+  // Oilseeds carry a storability record from harvest so the Night quality
+  // pass can age a wet high-oil lot (self-heating/spoilage-to-grade) instead of
+  // leaving it bit-identical forever. State-derived: wetter-than-safe harvest
+  // moisture and a poorer stand both reduce storability.
+  const oilseedProfile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === marketCrop(input.cropId) &&
+      candidate.handling_class === 'oilseed',
+  );
+  if (
+    oilseedProfile !== undefined &&
+    oilseedProfile.test_weight_lb_per_bu !== null
+  ) {
+    const safeMax = oilseedProfile.safe_storage_moisture_pct?.max ?? 10;
+    const moisture = input.harvestMoisturePct;
+    const moistureExcess =
+      typeof moisture === 'number' ? Math.max(0, moisture - safeMax) : 0;
+    const standQuality = clamp(input.stand.cumulativeQuality, 0, 1);
+    return {
+      quantityFactor: 1,
+      valueFactor: 1,
+      grade: null,
+      quality: {
+        ...stored,
+        handlingClass: 'oilseed',
+        storability: clamp(
+          Math.round(
+            (1 - moistureExcess * 0.08 - (1 - standQuality) * 0.15) * 100,
+          ) / 100,
+          0.25,
+          1,
+        ),
+        storageLossPct: 0,
+        holdingTempC: rangeMidpoint(
+          oilseedProfile.safe_storage_temperature_c,
+          15,
+        ),
+      },
+    };
+  }
+  const produce = produceHoldingProfileForCrop(input.cropId);
+  if (produce !== undefined) {
+    const moisture = input.harvestMoisturePct;
+    const idealMax = produce.ideal_harvest_moisture_pct?.max;
+    const mature =
+      input.stand.stage === 'mature' ||
+      (input.stand.gddAccrued !== undefined &&
+        input.stand.gddTarget !== undefined &&
+        input.stand.gddAccrued >= input.stand.gddTarget * 0.95);
+    const immature =
+      !mature &&
+      typeof moisture === 'number' &&
+      idealMax !== undefined &&
+      moisture > idealMax;
+    return {
+      quantityFactor: 1,
+      valueFactor: immature ? 0.85 : 1,
+      grade: immature ? 'immature' : null,
+      quality: {
+        ...stored,
+        handlingClass: 'produce',
+        storability: 1,
+        storageLossPct: 0,
+        holdingTempC: rangeMidpoint(produce.safe_storage_temperature_c, 12),
+        holdingRhPct: rangeMidpoint(
+          produce.safe_storage_relative_humidity_pct,
+          72,
+        ),
+      },
     };
   }
   return { quantityFactor: 1, valueFactor: 1, grade: null };
@@ -461,10 +901,41 @@ export function fieldCropQuality(
   return { cropId, blightPressure: clamp(blightPressure, 0, 1) };
 }
 
+/**
+ * Multiplier on the storability-derived monthly loss for a root lot held
+ * outside the published potato cellar band (4-10 C / 90-95% RH). Purpose: warm
+ * or dry holding accelerates rot instead of staying advisory catalog text.
+ * Owner: crop quality; Sync: the band tracks the `potato` profile in
+ * catalog/data/grain-handling.json and absent readings return exactly 1 so
+ * legacy lots keep the neutral storability-only path.
+ */
+export function rootCellarConditionMultiplier(
+  temperatureC: number | undefined,
+  relativeHumidityPct: number | undefined,
+): number {
+  if (temperatureC === undefined && relativeHumidityPct === undefined) {
+    return 1;
+  }
+  const temp =
+    typeof temperatureC === 'number' && Number.isFinite(temperatureC)
+      ? temperatureC
+      : 7;
+  const humidity =
+    typeof relativeHumidityPct === 'number' &&
+    Number.isFinite(relativeHumidityPct)
+      ? relativeHumidityPct
+      : 92;
+  const warm = Math.max(0, temp - 10) * 0.12;
+  const cold = Math.max(0, 4 - temp) * 0.04;
+  const dry = Math.max(0, 90 - humidity) * 0.02;
+  return clamp(1 + warm + cold + dry, 1, 3);
+}
+
 /** Applies one night of storage shrink to lots carrying a storability record. */
 export function advanceStoredCropQuality(
   lots: readonly InventoryLotState[],
   clock: SimClock,
+  structures: readonly StructureState[] = [],
 ): readonly InventoryLotState[] {
   const currentOrdinal = clock.yearIndex * 365 + clock.day;
   let changed = false;
@@ -481,29 +952,188 @@ export function advanceStoredCropQuality(
     const storedOrdinal = quality.storedYearIndex * 365 + quality.storedDay;
     const elapsed = currentOrdinal - storedOrdinal;
     if (elapsed <= 0) return lot;
-    const monthlyLoss = clamp(
+    if (quality.handlingClass === 'forage') {
+      const storageId = quality.storageId;
+      const band =
+        storageId !== undefined && Object.hasOwn(FORAGE_STORAGE, storageId)
+          ? FORAGE_STORAGE[storageId as keyof typeof FORAGE_STORAGE]
+          : FORAGE_STORAGE.barn;
+      const moistureMultiplier = (quality.moisturePct ?? 0) >= 22 ? 1.6 : 1;
+      const monthly = (band.monthlyLossPct * moistureMultiplier) / 100;
+      const targetLoss = clamp(1 - (1 - monthly) ** (elapsed / 30), 0, 0.95);
+      const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 0.95);
+      if (targetLoss <= previousLoss + 1e-9) return lot;
+      const keep = (1 - targetLoss) / (1 - previousLoss);
+      const grade =
+        lot.grade === null || lot.grade === undefined
+          ? lot.grade
+          : targetLoss > 0.12
+            ? 'sample'
+            : targetLoss > 0.05 && lot.grade === 'US No. 1'
+              ? 'US No. 2'
+              : lot.grade;
+      const owned = quality.nightlySpoilageOwned === true;
+      changed = true;
+      return {
+        ...lot,
+        ...(owned
+          ? {}
+          : {
+              quantity: Math.round(lot.quantity * keep),
+              valueCents: Math.round(lot.valueCents * keep),
+            }),
+        ...(grade === lot.grade ? {} : { grade }),
+        storageQuality: { ...quality, storageLossPct: targetLoss },
+      };
+    }
+    if (quality.handlingClass === 'produce') {
+      const profile = produceHoldingProfileForCrop(
+        quality.cropId ?? lot.productId,
+      );
+      if (profile === undefined) return lot;
+      const outcome = produceHoldingLoss({
+        profile,
+        holdingHours: elapsed * 24,
+        ...(quality.holdingTempC === undefined
+          ? {}
+          : { temperatureC: quality.holdingTempC }),
+        ...(quality.holdingRhPct === undefined
+          ? {}
+          : { relativeHumidityPct: quality.holdingRhPct }),
+      });
+      const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 1);
+      if (outcome.lossPct <= previousLoss + 1e-9) return lot;
+      changed = true;
+      const keep = (1 - outcome.lossPct) / (1 - previousLoss);
+      return {
+        ...lot,
+        valueCents: Math.round(lot.valueCents * keep),
+        ...(outcome.grade === null ? {} : { grade: outcome.grade }),
+        storageQuality: { ...quality, storageLossPct: outcome.lossPct },
+      };
+    }
+    const idealMonthlyLoss = clamp(
       (1 - clamp(quality.storability, 0, 1)) * 30,
       0.01,
       0.12,
     );
+    const cellarMultiplier =
+      quality.cropId === 'potato' || lot.productId === 'potato'
+        ? rootCellarConditionMultiplier(
+            quality.holdingTempC,
+            quality.holdingRhPct,
+          )
+        : 1;
+    const clampMultiplier =
+      quality.clampCondition === undefined
+        ? 1
+        : ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER[quality.clampCondition];
+    const rootLot = isRootWeightLot(lot.productId, lot.unit);
+    const structure =
+      rootLot && lot.storageStructureId !== undefined
+        ? structures.find(
+            (candidate) => candidate.id === lot.storageStructureId,
+          )
+        : undefined;
+    const conditionFactor =
+      structure === undefined
+        ? 1
+        : rootStructureConditionFactor(structure.condition);
+    const ventilationFactor = quality.ventilationOn === false ? 1.5 : 1;
+    const monthlyLoss = clamp(
+      idealMonthlyLoss *
+        cellarMultiplier *
+        clampMultiplier *
+        conditionFactor *
+        ventilationFactor,
+      0.01,
+      0.6,
+    );
     const targetLoss = clamp(1 - (1 - monthlyLoss) ** (elapsed / 30), 0, 0.95);
     const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 0.95);
+    // Grain lots (malting/feed) regrade in place: bushel shrink is already
+    // charged once by the Night grain-shrink pass, so this sweep only ages
+    // their grade and records the loss share.
+    if (
+      !isRootWeightLot(lot.productId, lot.unit) &&
+      (lot.grade === 'malting' || lot.grade === 'feed')
+    ) {
+      const regraded = grainGradeAfterStorageDays(
+        lot.grade,
+        elapsed,
+        isStorageSensitiveCrop(lot.productId),
+      );
+      if (
+        regraded === lot.grade &&
+        Math.abs(targetLoss - previousLoss) <= 1e-9
+      ) {
+        return lot;
+      }
+      changed = true;
+      return {
+        ...lot,
+        ...(regraded === lot.grade ? {} : { grade: regraded }),
+        storageQuality: { ...quality, storageLossPct: targetLoss },
+      };
+    }
     if (targetLoss <= previousLoss + 1e-9) return lot;
     const keep = (1 - targetLoss) / (1 - previousLoss);
     changed = true;
-    const rootLot = isRootWeightLot(lot.productId, lot.unit);
-    const grade =
+    let grade =
       lot.grade === null || lot.grade === undefined
         ? null
         : rootLot
           ? regradedRootGrade(lot.grade, targetLoss)
-          : grainGradeAfterStorageDays(lot.grade, elapsed);
+          : grainGradeAfterStorageDays(
+              lot.grade,
+              elapsed,
+              isStorageSensitiveCrop(lot.productId),
+            );
+    let nextStorageQuality = { ...quality, storageLossPct: targetLoss };
+    let qualityKeep = 1;
+    // Sugar beet sucrose falls and soil tare rises with clamp conditions; the
+    // lot regrades from those measured values so the value factor moves with
+    // rot instead of staying frozen at its harvest snapshot.
+    if (
+      quality.cropId === 'sugar_beet' &&
+      quality.sugarContentPct !== undefined &&
+      quality.tarePct !== undefined
+    ) {
+      const sugarPct = quality.sugarContentPct * 100;
+      const tarePct = quality.tarePct * 100;
+      const decayDays = Math.min(elapsed, 90);
+      const nextSugarPct = clamp(
+        sugarPct - decayDays * 0.015 * clampMultiplier,
+        SUGAR_BEET_QUALITY_BANDS.sugarContentPct.min,
+        SUGAR_BEET_QUALITY_BANDS.sugarContentPct.max,
+      );
+      const nextTarePct = clamp(
+        tarePct + decayDays * 0.01 * clampMultiplier,
+        SUGAR_BEET_QUALITY_BANDS.tarePct.min,
+        SUGAR_BEET_QUALITY_BANDS.tarePct.max,
+      );
+      const beforeFactor = sugarBeetValueFactorForMeasuredQuality(
+        sugarPct,
+        tarePct,
+      );
+      const afterFactor = sugarBeetValueFactorForMeasuredQuality(
+        nextSugarPct,
+        nextTarePct,
+      );
+      qualityKeep = clamp(afterFactor / Math.max(beforeFactor, 1e-6), 0.6, 1);
+      grade = sugarBeetGradeForMeasuredQuality(nextSugarPct, nextTarePct);
+      nextStorageQuality = {
+        ...nextStorageQuality,
+        sugarContentPct: nextSugarPct / 100,
+        tarePct: nextTarePct / 100,
+      };
+    }
     return {
       ...lot,
       quantity: Math.round(lot.quantity * keep),
-      valueCents: Math.round(lot.valueCents * keep),
+      valueCents: Math.round(lot.valueCents * keep * qualityKeep),
       ...(grade === null ? {} : { grade }),
-      storageQuality: { ...quality, storageLossPct: targetLoss },
+      storageQuality: nextStorageQuality,
     };
   });
   if (!changed) return lots;
@@ -520,6 +1150,29 @@ export function soilWaterFraction(field: FieldState): number {
     1,
   );
 }
+
+/**
+ * Pathogen host groups: sorghum and the small grains share soilborne inoculum,
+ * so a preceding wheat/barley/oat/rye crop raises pressure for the next
+ * sorghum; sunflower and dry bean share Sclerotinia, so either host raises
+ * pressure for the other even though their same-crop intervals differ.
+ * Crops absent from this map keep same-crop-only pressure.
+ */
+export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
+  // Solanaceous host seam: potato shares soilborne inoculum with other
+  // solanaceous predecessors. Only potato is catalogued today; the group keeps
+  // `rotationPathogenPressure` host-aware when a tomato/pepper/eggplant crop is
+  // added, without changing other crops' same-crop-only behaviour.
+  potato: 'solanaceae',
+  sorghum: 'sorghum_small_grain',
+  winter_wheat: 'sorghum_small_grain',
+  spring_wheat: 'sorghum_small_grain',
+  barley: 'sorghum_small_grain',
+  oats: 'sorghum_small_grain',
+  rye: 'sorghum_small_grain',
+  sunflower: 'sclerotinia',
+  dry_bean: 'sclerotinia',
+};
 
 /** Minimum years between host crops for soilborne pathogens and cysts. */
 export const ROTATION_INTERVAL_YEARS: Readonly<Record<string, number>> = {
@@ -572,12 +1225,17 @@ export function rotationPathogenPressure(
   if (records.length === 0) return 0;
   const interval = Math.max(1, ROTATION_INTERVAL_YEARS[cropId] ?? 1);
   const recent = records.slice(-interval * 2);
-  const sameCrop = recent.filter((record) => record.cropId === cropId).length;
+  const hostGroup = ROTATION_PATHOGEN_HOST_GROUPS[cropId];
+  const isHost = (id: string): boolean =>
+    hostGroup === undefined
+      ? id === cropId
+      : (ROTATION_PATHOGEN_HOST_GROUPS[id] ?? id) === hostGroup;
+  const sameCrop = recent.filter((record) => isHost(record.cropId)).length;
   if (sameCrop === 0) return 0;
   const consecutive = (() => {
     let count = 0;
     for (let index = recent.length - 1; index >= 0; index -= 1) {
-      if (recent[index]?.cropId !== cropId) break;
+      if (!isHost(recent[index]?.cropId ?? '')) break;
       count += 1;
     }
     return count;
@@ -623,11 +1281,24 @@ export function diseaseIntervalInoculum(input: {
     1,
     input.intervalYears ?? ROTATION_INTERVAL_YEARS[input.cropId] ?? 1,
   );
-  const since = yearsSinceCrop(
+  const hostGroup = ROTATION_PATHOGEN_HOST_GROUPS[input.cropId];
+  let since = yearsSinceCrop(
     input.history,
     input.cropId,
     input.currentYearIndex,
   );
+  if (hostGroup !== undefined) {
+    for (const record of input.history ?? []) {
+      if (
+        (ROTATION_PATHOGEN_HOST_GROUPS[record.cropId] ?? record.cropId) !==
+        hostGroup
+      ) {
+        continue;
+      }
+      const years = Math.max(0, input.currentYearIndex - record.yearIndex);
+      if (since === null || years < since) since = years;
+    }
+  }
   if (since === null) return 0;
   return Math.max(0, Math.min(1, 1 - since / interval));
 }
@@ -716,12 +1387,25 @@ export function specialtyCropEconomicsBand(input: {
   };
 }
 
+/**
+ * Canonical malting-barley protein acceptance band.
+ * Purpose: one published band for grading, contract claims and observation so
+ * no surface advertises a different spec. Owner: crop quality.
+ * Sync: every consumer (specialty contracts, guidance and tool spec bands)
+ * reads this constant; changing it re-derives those surfaces together.
+ */
+export const MALTING_PROTEIN_BAND_PCT = { min: 9, max: 12.5 } as const;
+/** DON risk index at or above which a barley lot cannot grade malting. */
+export const MALTING_DON_REJECT_RISK_PCT = 50;
+
 /** Malting-barley acceptance from protein, moisture and germination. */
 export function maltingBarleyQuality(input: {
   readonly proteinPct: number;
   readonly moisturePct: number;
   readonly germinationPct: number;
   readonly cumulativeQuality?: number;
+  readonly donRiskPct?: number;
+  readonly fusariumRejected?: boolean;
 }): {
   readonly accepted: boolean;
   readonly grade: string;
@@ -739,8 +1423,17 @@ export function maltingBarleyQuality(input: {
   }
   const quality = clamp(input.cumulativeQuality ?? 1, 0, 1);
   let reason: string | undefined;
-  if (input.proteinPct < 9 || input.proteinPct > 12.5) {
-    reason = 'protein outside malting band (9-12.5%)';
+  if (
+    input.fusariumRejected === true ||
+    (input.donRiskPct !== undefined &&
+      input.donRiskPct >= MALTING_DON_REJECT_RISK_PCT)
+  ) {
+    reason = 'Fusarium/DON risk rejects the lot to feed';
+  } else if (
+    input.proteinPct < MALTING_PROTEIN_BAND_PCT.min ||
+    input.proteinPct > MALTING_PROTEIN_BAND_PCT.max
+  ) {
+    reason = `protein outside malting band (${MALTING_PROTEIN_BAND_PCT.min}-${MALTING_PROTEIN_BAND_PCT.max}%)`;
   } else if (input.moisturePct > 13.5) {
     reason = 'moisture above malting storage limit';
   } else if (input.germinationPct < 95) {
@@ -817,9 +1510,25 @@ export function fusariumTimingAdjustment(input: {
 export function potatoBlightTimingAdjustment(input: {
   readonly sprayedProtectant: boolean;
   readonly blightPressure: number;
+  readonly sprayDayOrdinal?: number | null;
+  readonly pressureWindowStartDay?: number | null;
+  readonly pressureWindowEndDay?: number | null;
 }): { readonly valueFactor: number; readonly grade: string | null } {
   const pressure = clamp(input.blightPressure, 0, 1);
-  if (input.sprayedProtectant) {
+  // A protectant only pays when its completion day falls inside the recorded
+  // humid/leaf-wetness pressure window around flowering. When no window is
+  // recorded (legacy state), any completed fungicide keeps the neutral path.
+  const windowKnown =
+    typeof input.pressureWindowStartDay === 'number' &&
+    typeof input.pressureWindowEndDay === 'number' &&
+    typeof input.sprayDayOrdinal === 'number';
+  const inWindow = windowKnown
+    ? (input.sprayDayOrdinal as number) >=
+        (input.pressureWindowStartDay as number) &&
+      (input.sprayDayOrdinal as number) <=
+        (input.pressureWindowEndDay as number)
+    : input.sprayedProtectant;
+  if (inWindow) {
     return {
       valueFactor: clamp(1 - pressure * 0.1, 0.9, 1),
       grade: pressure > 0.6 ? 'US No. 2' : 'US No. 1',
@@ -849,10 +1558,60 @@ export function beeHazardYieldFactor(input: {
 /** Fallback test weight (lb/bu) when a crop has no published grain profile. */
 export const FALLBACK_GRAIN_TEST_WEIGHT_LB = 56;
 
+/**
+ * Bushel-equivalent weight for a pounds-denominated oilseed lot. Purpose: one
+ * catalog authority for every lb↔bu conversion (storage capacity, Night shrink,
+ * elevator rates and combine dockage). Owner: catalog grain handling; Sync:
+ * use the published `test_weight_lb_per_bu` band midpoint; other crops return
+ * undefined so callers keep their existing unit behavior.
+ */
+export function oilseedLbPerBushel(cropId: string): number | undefined {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === marketCrop(cropId) &&
+      candidate.handling_class === 'oilseed',
+  );
+  const band = profile?.test_weight_lb_per_bu;
+  if (band === null || band === undefined) return undefined;
+  return (band.min + band.max) / 2;
+}
+
+/** True when a lot is a pounds-denominated oilseed with a catalog weight basis. */
+export function isOilseedWeightLot(lot: {
+  readonly productId: string;
+  readonly unit: string;
+}): boolean {
+  return lot.unit === 'lb' && oilseedLbPerBushel(lot.productId) !== undefined;
+}
+
 /** Published test weight band (lb/bu) from the catalog grain profile. */
 export interface GrainTestWeightBand {
   readonly testWeightLbPerBu: number;
   readonly minTestWeightLbPerBu: number;
+}
+
+/**
+ * Resolves a grain crop's published moisture bands from the catalog profile.
+ * Purpose: replaces the generic 15.5% harvest-grade ceiling with the crop's
+ * own ideal-harvest ceiling while capping it at the legacy ceiling so corn and
+ * other crops keep their existing grade behaviour. Owner: catalog grain
+ * handling; Sync: ideal/drying/safe values must match grain-handling.json.
+ */
+export function grainMoistureBandsForCrop(cropId: string): {
+  readonly gradeCeilingPct: number;
+  readonly safeMaxPct: number | null;
+  readonly dryingGatePct: number | null;
+} {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === cropId && candidate.handling_class === 'grain',
+  );
+  const idealMax = profile?.ideal_harvest_moisture_pct?.max;
+  return {
+    gradeCeilingPct: Math.min(15.5, idealMax ?? 15.5),
+    safeMaxPct: profile?.safe_storage_moisture_pct?.max ?? null,
+    dryingGatePct: profile?.elevator_drying_gate_pct ?? null,
+  };
 }
 
 /**
@@ -865,54 +1624,106 @@ export function grainTestWeightBand(
   cropId: string,
   cumulativeQuality: number,
 ): GrainTestWeightBand {
+  const profileCropId = marketCrop(cropId);
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
-      candidate.crop_id === cropId && candidate.handling_class === 'grain',
+      candidate.crop_id === profileCropId &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
   );
   const published = profile?.test_weight_lb_per_bu;
+  const quality = clamp(cumulativeQuality, 0, 1);
+  // Oilseeds publish a much lighter band (sunflower 28–32 lb/bu), so their
+  // realized measurement must span that band rather than the grain fallback;
+  // a poor stand falls below the catalog minimum and earns light test weight.
+  if (
+    profile?.handling_class === 'oilseed' &&
+    published !== null &&
+    published !== undefined
+  ) {
+    return {
+      testWeightLbPerBu:
+        Math.round(
+          (published.min - 2 + quality * (published.max - published.min + 2)) *
+            10,
+        ) / 10,
+      minTestWeightLbPerBu: published.min,
+    };
+  }
   const base =
     published === null || published === undefined
       ? FALLBACK_GRAIN_TEST_WEIGHT_LB
       : (published.min + published.max) / 2;
-  const quality = clamp(cumulativeQuality, 0, 1);
-  const testWeightLbPerBu = Math.round((base - 2 + quality * 6) * 10) / 10;
+  const derived = Math.round((base - 2 + quality * 6) * 10) / 10;
+  // Sorghum's catalog band is a calibrated grade rule (56 lb/bu), unlike corn's
+  // advisory 56 reference; clamp the derived value to the published band so a
+  // high-quality sorghum lot cannot drift to a corn-like 60 lb/bu.
+  if (cropId === 'sorghum' && published !== null && published !== undefined) {
+    return {
+      testWeightLbPerBu: published.max,
+      minTestWeightLbPerBu: published.min,
+    };
+  }
   return {
-    testWeightLbPerBu,
+    testWeightLbPerBu: derived,
     minTestWeightLbPerBu: Math.max(0, Math.round((base - 2) * 10) / 10),
   };
 }
 
 /**
  * Regrades a high-moisture grain lot once drying brings it into safe storage
- * range. Other grades and lots that remain too wet keep their original label.
+ * range. A lot dried inside the crop's published safe band reaches US No. 1;
+ * otherwise the legacy 15%/18% bands still apply and other grades are intact.
  */
 export function grainGradeAfterDrying(
   grade: string | null | undefined,
   moisturePct: number,
+  safeMoistureMaxPct?: number | null,
 ): string | null {
   if (grade !== 'high moisture') return grade ?? null;
   assertFinite(moisturePct, 'grain moisture');
+  if (
+    safeMoistureMaxPct !== null &&
+    safeMoistureMaxPct !== undefined &&
+    Number.isFinite(safeMoistureMaxPct) &&
+    moisturePct <= safeMoistureMaxPct
+  ) {
+    return 'US No. 1';
+  }
   if (moisturePct <= 15) return 'US No. 2';
   if (moisturePct <= 18) return 'US No. 3';
   return grade;
 }
 
+/**
+ * Grades a stored grain lot after elapsed days. A `storage_sensitive` lot
+ * ages one and a half times faster than an ordinary grain lot; unflagged
+ * lots keep the published thresholds unchanged. Owner: crop quality;
+ * Sync: flag source is `catalog/crops.ts#isStorageSensitiveCrop`.
+ */
 export function grainGradeAfterStorageDays(
   grade: string | null | undefined,
   daysInStorage: number,
+  storageSensitive: boolean = false,
 ): string | null {
   if (grade === null || grade === undefined) return null;
   if (!Number.isFinite(daysInStorage) || daysInStorage < 0) {
     throw new RangeError('storage days must be finite and non-negative');
   }
+  const effectiveDays = storageSensitive ? daysInStorage * 1.5 : daysInStorage;
   if (grade === 'US No. 1') {
-    if (daysInStorage >= 240) return 'sample';
-    if (daysInStorage >= 120) return 'US No. 3';
-    if (daysInStorage >= 60) return 'US No. 2';
+    if (effectiveDays >= 240) return 'sample';
+    if (effectiveDays >= 120) return 'US No. 3';
+    if (effectiveDays >= 60) return 'US No. 2';
   } else if (grade === 'US No. 2') {
-    if (daysInStorage >= 240) return 'sample';
-    if (daysInStorage >= 120) return 'US No. 3';
-  } else if (grade === 'US No. 3' && daysInStorage >= 180) {
+    if (effectiveDays >= 240) return 'sample';
+    if (effectiveDays >= 120) return 'US No. 3';
+  } else if (grade === 'US No. 3' && effectiveDays >= 180) {
+    return 'sample';
+  } else if (grade === 'malting') {
+    if (effectiveDays >= 365) return 'sample';
+    if (effectiveDays >= 180) return 'feed';
+  } else if (grade === 'feed' && effectiveDays >= 365) {
     return 'sample';
   }
   return grade;

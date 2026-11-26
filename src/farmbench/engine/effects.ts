@@ -79,6 +79,8 @@ export interface EmitEffect {
   readonly type: 'emit';
   readonly code: string;
   readonly message: string;
+  /** Optional resolving tool carried onto the persisted notice. */
+  readonly enablingTool?: string;
 }
 
 /** Structured schedule effect exchanged between effects callers. */
@@ -172,6 +174,9 @@ export function applyEffect(
             phase: state.clock.phase,
             code: effect.code,
             message: effect.message,
+            ...(effect.enablingTool === undefined
+              ? {}
+              : { enablingTool: effect.enablingTool }),
           },
         ],
       };

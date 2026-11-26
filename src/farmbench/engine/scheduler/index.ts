@@ -10,20 +10,30 @@ import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
 import { applyFieldOperationCompletion } from '../crop-operations.ts';
 import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
+import { foremanCanAssignOrder } from '../delegation.ts';
 import { applyEffects, type Effect } from '../effects.ts';
+import { DEFAULT_BUSHEL_WEIGHT_LB, POUNDS_PER_SHORT_TON } from '../elevator.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
-import { workerAvailable } from '../labor.ts';
 import {
-  applyMachineWear,
+  HOURS_PER_ORDER_PHASE_TICK,
+  ownerWorkOutcome,
+  workerAvailable,
+} from '../labor.ts';
+import { FIELD_WORK_MIN_SKILL } from '../labour-ramp.ts';
+import {
+  axleLimitLb,
+  CALIBRATED_MACHINERY,
   DIESEL_PRICE_CENTS_PER_L,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
   fuelBulkDiscountRate,
+  fuelConsumptionPosting,
   type MachineWeatherContext,
   machineGrounded,
   machineWorkRateFactor,
   weatherWearMultiplier,
 } from '../machinery.ts';
 import { workOrderFuelBurnL } from '../machinery-system.ts';
+import { calendarMonthForCropYearDay } from '../manure-management.ts';
 import { recordCompletedWorkOrder } from '../operations-log.ts';
 import {
   absoluteDueDay,
@@ -47,6 +57,7 @@ import {
 } from '../scheduler/work-orders.ts';
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
+import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
 import { systemSeed } from '../system-seed.ts';
@@ -54,6 +65,8 @@ import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,
   haulDistanceKmForDest,
+  noShowProbFor,
+  rollTaskAttendance,
 } from '../task-assignments.ts';
 import type { TickSystem } from '../tick.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
@@ -66,14 +79,17 @@ import {
 } from '../wellbeing-system.ts';
 import {
   delegatedJobCostCents,
+  WORKER_SPECIALTIES,
   type WorkerSpecialtyId,
   withinSpendAuthority,
+  workerCommittedToSprayDuty,
 } from '../workforce.ts';
 import {
   type CapacityResources,
   capacityResourcesForState,
   crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
+  isTruckMachine,
   phaseCapacity,
   reservePhaseShareHours,
   resolveOverheadReserveHours,
@@ -202,11 +218,16 @@ export function slipForOperator(
 }
 
 // @lat: [[scheduler#Work scheduling#Scheduling loop]]
-/** Minimum hired-hand skill for ordinary field work (below the 0.3 floor). */
-export const FIELD_WORK_MIN_SKILL = 0.5;
+/**
+ * Minimum hired-hand skill for ordinary field work.
+ * Purpose: shared floor for work-order qualification and field chore gating.
+ * Owner: engine/labour-ramp.ts; re-exported here for the scheduler and API.
+ * Sync: change the published constant, never a duplicate literal.
+ */
+export { FIELD_WORK_MIN_SKILL } from '../labour-ramp.ts';
 
 /** Specialty an earned production specialty must match for an operation. */
-const SPECIALTY_FOR_OPERATION: Partial<
+export const SPECIALTY_FOR_OPERATION: Partial<
   Record<WorkOrderState['operation'], WorkerSpecialtyId>
 > = {
   spray: 'spray_hand',
@@ -225,17 +246,23 @@ const SPECIALTY_FOR_OPERATION: Partial<
   bale_forage: 'machine_operator',
   irrigate_run: 'machine_operator',
   construct: 'machine_operator',
+  milking: 'milker',
 };
 
 /**
  * True when the operator may run the operation (mirrors booking gates).
  *
- * Every hired hand must be rested, skilled for the work, carry the assigned
- * production specialty when one is set, and stay within spend authority.
- * Spray additionally needs both applicator certs; haul/transport needs the
- * skill floor and a CDL past the farm exemption radius. The owner remains
- * exempt from hired-hand certifications but not from fatigue or injury.
- */
+ * Every hired hand must be rested, skilled for the work, carry the published
+ * production specialty for a mapped operation, and stay within spend
+ * authority. Spray additionally needs both applicator certs; haul/transport
+ * needs the skill floor and a CDL past the farm exemption radius. The owner
+ * remains exempt from hired-hand certifications and specialties but not from
+ * fatigue, injury or the road-distance rule: a long haul is blocked for the
+ * owner too. A hired foreman is additionally barred from the delegate-work
+ * blocklist (spray/harvest), matching `foremanCanAssignOrder` in the delegation
+ * handler.
+
+  */
 export function operatorQualifiedForOperation(
   state: FarmState,
   operatorId: string,
@@ -244,31 +271,78 @@ export function operatorQualifiedForOperation(
 ): boolean {
   // An injured or exhausted owner cannot be booked, dispatched or resumed.
   if (operatorId === 'W-owner') {
-    if (
-      isOwnerUnavailable(
-        state.extendedSystems?.ownerInjury,
-        state.extendedSystems?.ownerLifecycle,
-      )
-    ) {
+    const lifecycle = state.extendedSystems?.ownerLifecycle;
+    if (isOwnerUnavailable(state.extendedSystems?.ownerInjury, lifecycle)) {
       return false;
     }
-    return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
+    if (lifecycle !== undefined) {
+      const outcome = ownerWorkOutcome(HOURS_PER_ORDER_PHASE_TICK, lifecycle);
+      if (outcome.hoursWorked <= 0 || outcome.retired || outcome.deceased) {
+        return false;
+      }
+    }
+    if ((state.extendedSystems?.wellbeing?.fatigue ?? 0) >= 90) return false;
+    if (operation === 'haul' || operation === 'transport_machine') {
+      const dest =
+        order?.effectData?.kind === 'haul_grain'
+          ? order.effectData.dest
+          : 'elevator';
+      return (
+        cdlGateForHaul({
+          distanceKm: haulDistanceKmForDest(dest),
+          exemptMiles: FARM_CDL_EXEMPT_MILES,
+          certifications: [],
+        }).code === 'OK'
+      );
+    }
+    return true;
   }
   const worker = state.labour?.workers.find(
     (candidate) => candidate.id === operatorId,
   );
   if (worker === undefined || !worker.employed) return false;
-  // Fatigue and injury revoke an existing binding as well as a new one.
-  if (!workerAvailable(worker, worker.shiftHours)) return false;
+  if (worker.role === 'foreman' && !foremanCanAssignOrder(operation)) {
+    return false;
+  }
+  // Fatigue and injury revoke an existing binding as well as a new one. Check
+  // the hours the order actually booked rather than the worker's own shift;
+  // using shiftHours made the shift x 1.5 cap tautological here.
+  if (!workerAvailable(worker, order?.lastProgressHours ?? 0)) return false;
+  // A hand rostered to a spray duty is already committed for that duty window;
+  // dispatch must not reassign them to a second spray order in the same slot.
+  if (operation === 'spray' && workerCommittedToSprayDuty(state, operatorId)) {
+    return false;
+  }
   if (worker.skill < FIELD_WORK_MIN_SKILL) return false;
   const seam = state.workerSeams?.find(
     (entry) => entry.workerId === operatorId,
   );
   const requiredSpecialty = SPECIALTY_FOR_OPERATION[operation];
+  // Earned spray credentials are the published qualification for a spray pass,
+  // so they satisfy the spray_hand mapping without a second specialty booking.
+  const certifications = worker.certifications ?? [];
+  const effectiveSpecialty =
+    operation === 'spray' &&
+    certifications.includes(SPRAY_REQUIRED_CERTIFICATION) &&
+    certifications.includes(WPS_REQUIRED_CERTIFICATION)
+      ? 'spray_hand'
+      : seam?.specialty;
+  // A mapped production operation requires the published specialty, not merely
+  // a compatible one when a specialty happens to be set. Without this an
+  // unspecialized hand could bind and run every machine in the fleet. Unmapped
+  // operations keep only the ordinary field-work floor.
   if (
-    seam?.specialty !== undefined &&
     requiredSpecialty !== undefined &&
-    seam.specialty !== requiredSpecialty
+    effectiveSpecialty !== requiredSpecialty
+  ) {
+    return false;
+  }
+  // Every production operation has a published specialty skill floor. It
+  // applies even when no specialty was assigned, keeping the floor authoritative
+  // over caller-declared skill at booking and at every tick.
+  if (
+    requiredSpecialty !== undefined &&
+    worker.skill < WORKER_SPECIALTIES[requiredSpecialty].minSkill
   ) {
     return false;
   }
@@ -283,7 +357,6 @@ export function operatorQualifiedForOperation(
   ) {
     return false;
   }
-  const certifications = worker.certifications ?? [];
   if (operation === 'spray') {
     return (
       certifications.includes(SPRAY_REQUIRED_CERTIFICATION) &&
@@ -294,6 +367,8 @@ export function operatorQualifiedForOperation(
     if (worker.skill < HAUL_MIN_SKILL) return false;
     const dest =
       order?.effectData?.kind === 'haul_grain' ? order.effectData.dest : null;
+    // Catalog authority unless an engine/test seam supplies a tighter,
+    // sub-150 radius; hire-time declarations cannot write that seam.
     const exemptMiles = seam?.cdlExemptMiles ?? FARM_CDL_EXEMPT_MILES;
     return (
       cdlGateForHaul({
@@ -306,6 +381,116 @@ export function operatorQualifiedForOperation(
   return true;
 }
 
+/** Number of axles assumed for the published grain truck + trailer. */
+export const GRAIN_TRUCK_AXLES = 3;
+
+/** Named haul compliance codes shared by activation and auto-dispatch. */
+export type HaulComplianceCode =
+  | 'OK'
+  | 'GVW_BREACH'
+  | 'AXLE_FROST_LIMIT'
+  | 'PAYLOAD_EXCEEDED';
+
+/** Structured verdict for a road haul's published weight limits. */
+export interface HaulComplianceVerdict {
+  readonly ok: boolean;
+  readonly code: HaulComplianceCode;
+  readonly data: {
+    readonly operation: string;
+    readonly machineId: string;
+    readonly bushels: number;
+    readonly grossLb: number;
+    readonly month: number;
+    readonly enablingTool: 'reduce_bushels' | 'reschedule';
+    readonly reason: string;
+    readonly limitLb?: number;
+    readonly perAxleLb?: number;
+    readonly payloadTons?: number;
+  };
+}
+
+/**
+ * Enforces the published GVW, spring-frost axle and truck payload limits on a
+ * road haul. Purpose: an overweight order is refused with a specific,
+ * recoverable code instead of being silently split into extra truckloads.
+ * Owner: scheduler dispatch and work-order activation; all figures come from
+ * state (bushels on the order, calendar month, catalog payload), never caller
+ * economics. Sync: the GVW/axle figures must match `CALIBRATED_MACHINERY` and
+ * `axleLimitLb`, and the payload must match the catalog's `payload_tons`.
+ */
+export function haulComplianceVerdict(
+  state: FarmState,
+  order: WorkOrderState,
+  machine: MachineState | undefined,
+  catalog?: MachineCapabilityCatalog,
+): HaulComplianceVerdict {
+  const base = {
+    operation: order.operation,
+    machineId: machine?.machineId ?? 'CONTRACTOR',
+    bushels: 0,
+    grossLb: 0,
+    month: calendarMonthForCropYearDay(state.clock.day),
+    enablingTool: 'reduce_bushels' as const,
+    reason: '',
+  };
+  if (!isHaulOperation(order.operation)) {
+    return { ok: true, code: 'OK', data: base };
+  }
+  const effect =
+    order.effectData?.kind === 'haul_grain' ? order.effectData : undefined;
+  const bushels = Math.max(0, effect?.bushels ?? 0);
+  const grossLb = Math.ceil(bushels * DEFAULT_BUSHEL_WEIGHT_LB);
+  const data = { ...base, bushels, grossLb };
+  if (grossLb > CALIBRATED_MACHINERY.grossVehicleWeightLb) {
+    return {
+      ok: false,
+      code: 'GVW_BREACH',
+      data: {
+        ...data,
+        limitLb: CALIBRATED_MACHINERY.grossVehicleWeightLb,
+        reason: `gross load ${grossLb} lb exceeds the ${CALIBRATED_MACHINERY.grossVehicleWeightLb} lb GVW limit`,
+      },
+    };
+  }
+  const axleLimit = axleLimitLb(calendarMonthForCropYearDay(state.clock.day));
+  if (axleLimit !== null) {
+    const perAxleLb = Math.ceil(grossLb / GRAIN_TRUCK_AXLES);
+    if (perAxleLb > axleLimit) {
+      return {
+        ok: false,
+        code: 'AXLE_FROST_LIMIT',
+        data: {
+          ...data,
+          limitLb: axleLimit,
+          perAxleLb,
+          enablingTool: 'reschedule',
+          reason: `spring frost axle limit ${axleLimit} lb exceeded; reschedule outside months 2-4 or reduce the load`,
+        },
+      };
+    }
+  }
+  const payloadTons =
+    catalog?.machines.find((entry) => entry.id === machine?.equipmentId)
+      ?.payload_tons ?? null;
+  if (
+    payloadTons !== null &&
+    payloadTons > 0 &&
+    grossLb > payloadTons * POUNDS_PER_SHORT_TON
+  ) {
+    return {
+      ok: false,
+      code: 'PAYLOAD_EXCEEDED',
+      data: {
+        ...data,
+        payloadTons,
+        limitLb: payloadTons * POUNDS_PER_SHORT_TON,
+        reason: `gross load ${grossLb} lb exceeds the published ${payloadTons}-ton payload`,
+      },
+    };
+  }
+  return { ok: true, code: 'OK', data };
+}
+
 /** True for operations that consume a truck slot. */
 export function isHaulOperation(
   operation: WorkOrderState['operation'],
@@ -313,17 +498,50 @@ export function isHaulOperation(
   return operation === 'haul' || operation === 'transport_machine';
 }
 
-/** Counts haul/transport orders holding a truck slot (active + held pauses). */
-export function boundTruckSlots(orders: readonly WorkOrderState[]): number {
-  return orders.filter(
-    (order) =>
-      isHaulOperation(order.operation) &&
-      (order.status === 'active' ||
+/**
+ * Counts haul/transport orders holding a truck slot (active + held pauses).
+ * Purpose: a non-truck machine bound to a haul job must not occupy the truck
+ * fleet's slot. Owner: scheduler dispatch; state is optional so engine
+ * callers without a farm snapshot keep the legacy order-only count.
+ * Sync: the truck predicate is `isTruckMachine` in scheduler/capacity.ts.
+ */
+export function boundTruckSlots(
+  orders: readonly WorkOrderState[],
+  state?: FarmState,
+): number {
+  const machineById =
+    state === undefined
+      ? undefined
+      : new Map(
+          state.machinery.machines.map((machine) => [
+            machine.machineId,
+            machine,
+          ]),
+        );
+  return orders.filter((order) => {
+    if (
+      !isHaulOperation(order.operation) ||
+      !(
+        order.status === 'active' ||
         order.status === 'reserved' ||
         order.status === 'paused_weather' ||
         order.status === 'paused_operator' ||
-        order.status === 'paused_zone_blocked'),
-  ).length;
+        order.status === 'paused_zone_blocked'
+      )
+    ) {
+      return false;
+    }
+    if (machineById === undefined || order.machineId === null) return true;
+    const machine = machineById.get(order.machineId);
+    return (
+      machine === undefined ||
+      isTruckMachine(
+        machine,
+        state?.clock.yearIndex ?? 0,
+        state?.clock.day ?? 1,
+      )
+    );
+  }).length;
 }
 
 /**
@@ -387,7 +605,11 @@ export function runScheduler(
     throw new RangeError('work-order resources must be non-negative integers');
   }
 
-  const effectiveResources = capacityResourcesForState(state, resources);
+  const effectiveResources = capacityResourcesForState(
+    state,
+    resources,
+    equipment,
+  );
   const effects: Effect[] = [];
   // Index assets once per pass; the loop below otherwise scans fields and
   // machines for every order (O(orders x assets)).
@@ -432,6 +654,13 @@ export function runScheduler(
   const active = sortWorkOrders(
     orders.filter((order) => order.status === 'active'),
   );
+  const capabilityCatalog: MachineCapabilityCatalog | undefined =
+    equipment === undefined
+      ? undefined
+      : {
+          machines: equipment.machines,
+          ...(crops === undefined ? {} : { crops }),
+        };
   const paused: string[] = [];
   const progressed: {
     order: WorkOrderState;
@@ -510,6 +739,40 @@ export function runScheduler(
       });
       continue;
     }
+    // A hired operator's no-show risk applies to work orders too. The roll
+    // uses the seeded reliability stream; a missed day pauses with zero
+    // progress and accrues no wages for hours never worked.
+    if (
+      knownOperator &&
+      boundOperator !== null &&
+      boundOperator !== 'W-owner' &&
+      rollTaskAttendance({
+        seed,
+        yearIndex: completedClock.yearIndex,
+        day: completedClock.day,
+        workerId: boundOperator,
+        taskSeq: completedClock.ticks,
+        noShowProb: noShowProbFor(state, boundOperator),
+      }) === 'no_show'
+    ) {
+      const pausedOrder = pauseWorkOrder(
+        order,
+        'operator',
+        'operator_no_show',
+        completedClock.day,
+        completedClock.yearIndex,
+      );
+      byId.set(order.id, pausedOrder);
+      paused.push(order.id);
+      effects.push({
+        type: 'emit',
+        code: 'WORK_ORDER_PAUSED',
+        message:
+          `${order.id} paused: operator_no_show; reassign_work_order via delegate_work_order ` +
+          'to a present hand, then resume_work_order',
+      });
+      continue;
+    }
     if (
       knownOperator &&
       boundOperator !== null &&
@@ -566,6 +829,24 @@ export function runScheduler(
 
     const machine =
       order.machineId === null ? undefined : machineById.get(order.machineId);
+    const attachmentId =
+      order.configuredAttachmentId ??
+      machine?.attachmentId ??
+      machine?.configure?.attachmentId;
+    // Tractor-mounted implements carry their own condition into field rate:
+    // a worn weeder must slow a cultivation pass even though the power unit
+    // bound to the order is the tractor. A self-referential attachment is the
+    // bound machine itself and must not apply its factor twice.
+    const conditionScalingAttachment =
+      (order.operation === 'till' || order.operation === 'weed') &&
+      attachmentId !== undefined
+        ? state.machinery.machines.find(
+            (candidate) =>
+              candidate.machineId !== machine?.machineId &&
+              (candidate.machineId === attachmentId ||
+                candidate.equipmentId === attachmentId),
+          )
+        : undefined;
     if (
       machine === undefined ||
       machine.condition <= 0 ||
@@ -584,8 +865,49 @@ export function runScheduler(
       paused.push(order.id);
       continue;
     }
-    const hours = fieldHours;
+    // Re-validate the machine on every tick: an order that became grounded,
+    // laid up or overdue for service mid-job pauses instead of degrading into
+    // free work. Queued dispatch already uses this same verdict.
+    const verdict = machineCapabilityVerdict(
+      state,
+      order,
+      machine,
+      capabilityCatalog,
+    );
+    if (!verdict.ok) {
+      const reason =
+        verdict.code +
+        (typeof verdict.data.reason === 'string'
+          ? `:${verdict.data.reason}`
+          : '');
+      const pausedOrder = pauseWorkOrder(
+        order,
+        'operator',
+        reason,
+        completedClock.day,
+        completedClock.yearIndex,
+      );
+      byId.set(order.id, pausedOrder);
+      paused.push(order.id);
+      effects.push({
+        type: 'emit',
+        code: verdict.code,
+        message: `${order.id} paused: ${reason}`,
+      });
+      continue;
+    }
+    const pendingSwitchHours = Math.max(0, order.switchHoursPending ?? 0);
+    const switchDebit = Math.min(fieldHours, pendingSwitchHours);
+    const hours = fieldHours - switchDebit;
+    const chargeOrder: WorkOrderState =
+      switchDebit > 0
+        ? {
+            ...order,
+            switchHoursPending: Math.max(0, pendingSwitchHours - switchDebit),
+          }
+        : order;
     if (hours === 0) {
+      byId.set(order.id, chargeOrder);
       continue;
     }
     // Slip coupling: fatigue/sleep/stress shave productive hours off the
@@ -598,6 +920,9 @@ export function runScheduler(
     const productiveHours =
       hours *
       machineWorkRateFactor(machine.condition) *
+      (conditionScalingAttachment === undefined
+        ? 1
+        : machineWorkRateFactor(conditionScalingAttachment.condition)) *
       (1 - slip) *
       ownerFactor;
     // Route the mask-cap fallback note into the live effect stream: the
@@ -605,7 +930,7 @@ export function runScheduler(
     // because only tests passed the `onNote` sink.
     const advanced = {
       ...advanceWorkOrder(
-        order,
+        chargeOrder,
         productiveHours,
         completedClock.ticks,
         (message) => {
@@ -688,19 +1013,18 @@ export function runScheduler(
       )
       .map((machine) => machine.machineId)
       .sort(compareCodeUnits);
-    const capabilityCatalog: MachineCapabilityCatalog | undefined =
-      equipment === undefined
-        ? undefined
-        : {
-            machines: equipment.machines,
-            ...(crops === undefined ? {} : { crops }),
-          };
     const capableMachineIds = (candidateOrder: WorkOrderState): string[] =>
       machineIds.filter((id) => {
         const machine = machineById.get(id);
         return (
           machine !== undefined &&
           machineCapabilityVerdict(
+            state,
+            candidateOrder,
+            machine,
+            capabilityCatalog,
+          ).ok &&
+          haulComplianceVerdict(
             state,
             candidateOrder,
             machine,
@@ -732,7 +1056,7 @@ export function runScheduler(
       // progressing on a phantom fleet.
       if (
         isHaulOperation(order.operation) &&
-        boundTruckSlots(workingOrders) >= truckSlots
+        boundTruckSlots(workingOrders, state) >= truckSlots
       ) {
         continue;
       }
@@ -835,6 +1159,25 @@ export function runScheduler(
         machineId === undefined ||
         operatorId === undefined
       ) {
+        // Capacity shortfall: the order stays queued, but tell the agent which
+        // priced fallback can finish the work instead of leaving a dead queue.
+        // One notice per order keeps a multi-day shortage from flooding state.
+        if (
+          !state.notices.some(
+            (notice) =>
+              notice.code === 'CAPACITY_SHORTFALL' &&
+              notice.message.startsWith(`${order.id} `),
+          )
+        ) {
+          effects.push({
+            type: 'emit',
+            code: 'CAPACITY_SHORTFALL',
+            enablingTool: 'hire_contractor',
+            message:
+              `${order.id} remains queued: no free qualified operator or machine; ` +
+              `hire_contractor can cover ${order.operation} from the contractor market`,
+          });
+        }
         continue;
       }
       if (
@@ -971,7 +1314,7 @@ function resumeWeatherPausedOrders(
   const operatorIds = availableOperatorIds(state, fieldHours);
   const byId = new Map(orders.map((order) => [order.id, order]));
   const truckSlots = resources.trucks ?? 1;
-  let boundTrucks = boundTruckSlots(orders);
+  let boundTrucks = boundTruckSlots(orders, state);
 
   // Binding handover: stale pauses that lost their machine (hold expiry or
   // preemption) claim a free compatible machine first, so the resume below
@@ -1050,6 +1393,7 @@ function resumeWeatherPausedOrders(
       machine === undefined ||
       machine.condition <= 0 ||
       machine.outOfService === true ||
+      machineGrounded(machine) ||
       operatorId === undefined
     ) {
       continue;
@@ -1208,7 +1552,15 @@ function deliveredFuelPriceCentsPerL(litres: number): number {
   );
 }
 
-/** Posts actual burn litres at the delivered price, plus wear, for an order. */
+/**
+ * Posts actual burn litres plus wear for an order.
+ * Purpose: a machine in the on-board fuel regime already paid cash at the pump
+ * or on delivery, so its burn credits the diesel inventory instead of cash. A
+ * zero-litre pass (an implement with no tank of its own) posts no fuel money at
+ * all rather than a one-cent phantom charge. Owner: scheduler cost posting.
+ * Sync: the regime flag is `fuelTankL` on the machine; non-regime machines keep
+ * the single cash credit, and wear survives a skipped fuel leg.
+ */
 export function postWorkOrderCosts(
   state: FarmState,
   order: WorkOrderState,
@@ -1221,19 +1573,40 @@ export function postWorkOrderCosts(
     'fuel',
     'diesel',
   );
-  const fuelCents = Math.max(
-    1,
-    Math.round(
-      burnLitres * deliveredFuelPriceCentsPerL(burnLitres) * fuelMultiplier,
-    ),
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === order.machineId,
   );
+  const burnsFuel = Number.isFinite(burnLitres) && burnLitres > 0;
+  const regimePosting =
+    burnsFuel && machine !== undefined && machine.fuelTankL !== undefined
+      ? fuelConsumptionPosting(
+          burnLitres,
+          DIESEL_PRICE_CENTS_PER_L * fuelMultiplier,
+        )
+      : undefined;
+  const fuelCents = burnsFuel
+    ? (regimePosting?.fuelCents ??
+      Math.max(
+        1,
+        Math.round(
+          burnLitres * deliveredFuelPriceCentsPerL(burnLitres) * fuelMultiplier,
+        ),
+      ))
+    : 0;
   const wearCents = Math.max(0, Math.round(wearHoursValue * 100));
   const total = fuelCents + wearCents;
   const entries: {
     accountId: string;
     direction: 'debit' | 'credit';
     amountCents: number;
-  }[] = [{ accountId: 'fuel', direction: 'debit', amountCents: fuelCents }];
+  }[] = [];
+  if (fuelCents > 0) {
+    entries.push({
+      accountId: 'fuel',
+      direction: 'debit',
+      amountCents: fuelCents,
+    });
+  }
   if (wearCents > 0) {
     entries.push({
       accountId: 'repairs',
@@ -1241,11 +1614,25 @@ export function postWorkOrderCosts(
       amountCents: wearCents,
     });
   }
-  entries.push({
-    accountId: 'cash',
-    direction: 'credit' as const,
-    amountCents: total,
-  });
+  if (total > 0) {
+    entries.push(
+      regimePosting === undefined
+        ? { accountId: 'cash', direction: 'credit', amountCents: total }
+        : {
+            accountId: 'inventory',
+            direction: 'credit',
+            amountCents: fuelCents,
+          },
+    );
+    if (wearCents > 0 && regimePosting !== undefined) {
+      entries.push({
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: wearCents,
+      });
+    }
+  }
+  if (entries.length === 0) return state;
   return applyEffects(
     state,
     [{ type: 'post', memo: `${order.id} costs`, entries }],
@@ -1281,6 +1668,19 @@ function applyResumeDecisionPlan(
       continue;
     }
     if (decision.action !== 'resume' || order.machineId === null) continue;
+    // A night resume plan must not rebind a grounded or out-of-service machine:
+    // the same capability gate that stops an active order holds the resume.
+    const machine = next.machinery.machines.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    if (
+      machine === undefined ||
+      machine.condition <= 0 ||
+      machine.outOfService === true ||
+      machineGrounded(machine)
+    ) {
+      continue;
+    }
     const used = new Set(
       boundOperatorIds(
         next.workOrders.filter((candidate) => candidate.id !== order.id),
@@ -1566,48 +1966,29 @@ export function createSchedulerSystem(
         const burnLitres =
           workOrderFuelBurnL({
             state: next,
-            machineId: order.machineId,
+            machineId: progressed.machineId,
             operation: order.operation,
             hours: progressed.hours,
             clock: completedClock,
             fieldId: order.fieldId,
             seed: typeof context.seed === 'string' ? context.seed : 'farmbench',
             trafficOverride: trafficOverrideFor(order),
+            effectData: order.effectData,
           }) * tillageFactor;
         const wear =
           progressed.hours * tillageFactor * weatherWearMultiplier(weather);
         next = postWorkOrderCosts(
           next,
-          order,
+          { ...order, machineId: progressed.machineId },
           burnLitres,
           wear,
           completedClock,
         );
       }
-      for (const machineId of result.completedMachineIds) {
-        const machine = next.machinery.machines.find(
-          (candidate) => candidate.machineId === machineId,
-        );
-        const completedProgress = result.progressed.find(
-          (progress) =>
-            progress.machineId === machineId &&
-            progress.order.status === 'complete',
-        );
-        if (machine !== undefined && completedProgress !== undefined) {
-          const wornMachine = applyMachineWear(machine, {
-            hours: completedProgress.hours,
-            wearFactor: 0.5,
-          });
-          next = {
-            ...next,
-            machinery: {
-              machines: next.machinery.machines.map((machine) =>
-                machine.machineId === machineId ? wornMachine : machine,
-              ),
-            },
-          };
-        }
-      }
+      // Completion wear/fuel/breakdown/calibration are deferred to the
+      // machinery tick, which still sees the final progress tick through the
+      // order's retained machine binding. Re-applying them here would double
+      // count against the machinery system's weather-aware pass.
       for (const progressed of result.progressed) {
         // REALISM (work-order coverage): zoned C-owned ops (till/mulch/roll/weed/...) were
         // already applied per zone via idempotent commits during the advance
@@ -1657,10 +2038,14 @@ export function createSchedulerSystem(
             );
           }
         }
+        const isFishHarvest =
+          progressed.order.effectData?.kind === 'harvest_crop' &&
+          progressed.order.effectData.cropId === 'fish';
         if (
           progressed.order.status === 'complete' &&
           progressed.order.effectData !== undefined &&
-          !(deGated && deZoned)
+          !(deGated && deZoned) &&
+          !isFishHarvest
         ) {
           if (options.crops === undefined) {
             next = failCropSettlement(

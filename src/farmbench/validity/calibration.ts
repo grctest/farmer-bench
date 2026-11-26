@@ -935,6 +935,31 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     basis: 'Elevator HTA futures-lock fee band, spread charged separately.',
   },
   {
+    id: 'market-analyst-accuracy',
+    sourceId: 'market_analyst',
+    domain: 'recommendations',
+    unit: 'probability',
+    min: 0.6,
+    max: 0.6,
+    tolerancePct: 1,
+    testId: 'market-analyst-bands',
+    confidence: 'low',
+    basis:
+      'Provisional published directional-accuracy band for the analyst read.',
+  },
+  {
+    id: 'market-analyst-bias',
+    sourceId: 'market_analyst',
+    domain: 'recommendations',
+    unit: 'fraction',
+    min: 0.1,
+    max: 0.1,
+    tolerancePct: 1,
+    testId: 'market-analyst-bands',
+    confidence: 'low',
+    basis: 'Provisional published directional-bias band for the analyst read.',
+  },
+  {
     id: 'rma-corn-projected-price',
     sourceId: 'rma-crop-profiles',
     domain: 'finance',
@@ -1119,13 +1144,13 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     sourceId: 'fish-cents-per-lb',
     domain: 'finance',
     unit: 'cents/lb',
-    min: 180,
-    max: 180,
+    min: 500,
+    max: 500,
     tolerancePct: 15,
     testId: 'fish-price-band',
     confidence: 'low',
     basis:
-      'Published provisional aquaculture price; catalog is the single authority.',
+      'Published provisional aquaculture price, recalibrated for a positive carefully-managed margin; catalog is the single authority.',
   },
 ];
 

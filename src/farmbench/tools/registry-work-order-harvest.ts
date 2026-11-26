@@ -1,14 +1,24 @@
 /** Harvest work-order creation (split from registry-work-orders.ts). */
 
+import { cropCalendarWindow } from '../catalog/crops.ts';
 import { headerCompatibilityForCrop } from '../engine/application-constraints.ts';
 import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
-import { headerMismatchAtOrder } from '../engine/harvest.ts';
+import {
+  combineSettingsInBounds,
+  headerMismatchAtOrder,
+} from '../engine/harvest.ts';
+import { logisticsFor } from '../engine/harvest-logistics.ts';
+import { handHarvestLabourRequirementForCrop } from '../engine/scheduler/capacity.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import { dailyWeather, frostHarvestGate } from '../engine/weather.ts';
+import {
+  dailyWeather,
+  forecastWeatherWithConfidence,
+  frostHarvestGate,
+} from '../engine/weather.ts';
 import {
   headlineSkips,
   mixedFieldNotice,
@@ -26,6 +36,56 @@ import {
   createOperationWorkOrder,
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
+import { outsideCatalogWindowWarning } from './work-order-planning.ts';
+
+/**
+ * True when a booked crew window covers today's hand harvest with enough
+ * pickers. Purpose: a hand-picked lot cannot settle free through the machine
+ * work order. Owner: harvest logistics; Sync: crew terms are written by
+ * `bookCustomCrew` from the catalog-derived hand-harvest requirement.
+ */
+function handHarvestCrewCovers(
+  state: FarmState,
+  cropId: string,
+  day: number,
+  requiredCrew: number,
+): boolean {
+  return logisticsFor(state).crews.some(
+    (crew) =>
+      crew.cropId === cropId &&
+      (crew.crewSize ?? 0) >= requiredCrew &&
+      day >= crew.startDay &&
+      day < crew.startDay + crew.days,
+  );
+}
+
+/**
+ * Coldest forecast minimum across the near-term harvest horizon. Purpose: a
+ * root-crop frost decision must see a freeze arriving before the lift finishes,
+ * not just today's observed minimum. Owner: work-order harvest gating; Sync:
+ * derived from the seeded forecast, never from a caller-supplied forecastMinC.
+ */
+function forwardHarvestForecastMinC(
+  seed: string,
+  issuedDay: number,
+  lastDay: number,
+): number {
+  let coldest = Number.POSITIVE_INFINITY;
+  for (let horizonDays = 0; horizonDays <= 4; horizonDays += 1) {
+    const targetDay = Math.min(365, issuedDay + horizonDays);
+    if (targetDay > lastDay) break;
+    const forecast = forecastWeatherWithConfidence(
+      seed,
+      targetDay,
+      targetDay - issuedDay,
+      issuedDay,
+    );
+    coldest = Math.min(coldest, forecast.point.tMinC);
+  }
+  return Number.isFinite(coldest)
+    ? coldest
+    : dailyWeather(seed, issuedDay).tMinC;
+}
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Initializes harvest work order from the supplied inputs, applying required defaults. */
@@ -89,6 +149,32 @@ export function createHarvestWorkOrder(
       },
     };
   }
+  // Dry beans (Sep 20 - Oct 20) and sugar beets (Sep 20 - Nov 15) publish a
+  // catalog harvest window; an early mature stand must wait instead of
+  // silently paying shatter/delay loss. Other crops keep their legacy
+  // maturity/trafficability/frost-only gating.
+  if (
+    (crop.id === 'dry_bean' || crop.id === 'sugar_beet') &&
+    crop.harvest.kind === 'date_range'
+  ) {
+    const window = cropCalendarWindow(
+      crop.harvest.window,
+      crop.harvest.year_offset ?? 0,
+    );
+    if (state.clock.day < window.startDay || state.clock.day > window.endDay) {
+      return {
+        state,
+        code: 'OUTSIDE_HARVEST_WINDOW',
+        data: {
+          fieldId,
+          cropId: crop.id,
+          day: state.clock.day,
+          window,
+          enablingTool: 'end_day',
+        },
+      };
+    }
+  }
   if (
     state.workOrders.some(
       (order) =>
@@ -109,6 +195,13 @@ export function createHarvestWorkOrder(
   }
   const headerId =
     stringArgAny(input, 'headerId', 'header_id', 'header') || undefined;
+  // Explicit acknowledgement that an incompatible header is being forced
+  // through. The priced mismatch branch at settlement then charges the real
+  // 18% bushel loss plus dockage instead of the order being a dead notice.
+  const mismatchOverrideRaw =
+    input['mismatchOverride'] ?? input['mismatch_override'];
+  const mismatchOverride = mismatchOverrideRaw === true;
+  let mismatchAcknowledged = false;
   if (headerId !== undefined) {
     const headerRecord = context?.catalog?.equipment.machines.find(
       (entry) => entry.id === headerId,
@@ -126,14 +219,55 @@ export function createHarvestWorkOrder(
       headerRecord.id,
     );
     if (!decision.compatible) {
+      if (!mismatchOverride) {
+        return {
+          state,
+          code: 'IMPLEMENT_INCOMPATIBLE',
+          data: {
+            fieldId,
+            headerId: headerRecord.id,
+            cropId: stand.cropId,
+            detail: decision.detail,
+          },
+        };
+      }
+      mismatchAcknowledged = true;
+    }
+  }
+  // A scoped lifter bound at order time must cover this crop even when a
+  // different lifter is owned elsewhere: a wrong-crop order never becomes a
+  // QUEUED order that a later dispatch could wrongly bind.
+  const machineId = stringArgAny(input, 'machineId', 'machine_id') || undefined;
+  if (machineId !== undefined && context?.catalog !== undefined) {
+    const boundMachine = state.machinery.machines.find(
+      (candidate) =>
+        candidate.machineId === machineId ||
+        candidate.equipmentId === machineId,
+    );
+    const boundCatalog = context.catalog.equipment.machines.find(
+      (entry) => entry.id === (boundMachine?.equipmentId ?? machineId),
+    );
+    const scope: readonly string[] | undefined = boundCatalog?.crop_scope;
+    const rootCrop = stand.cropId === 'potato' || stand.cropId === 'sugar_beet';
+    const coversCrop = scope !== undefined && scope.includes(stand.cropId);
+    const wrongScope = scope !== undefined && scope.length > 0 && !coversCrop;
+    const generalCombineOnRootCrop =
+      rootCrop &&
+      headerId === undefined &&
+      boundCatalog?.capabilities.includes('harvest') === true &&
+      !coversCrop;
+    if (wrongScope || generalCombineOnRootCrop) {
       return {
         state,
         code: 'IMPLEMENT_INCOMPATIBLE',
         data: {
           fieldId,
-          headerId: headerRecord.id,
+          machineId,
+          equipmentId: boundCatalog?.id ?? null,
           cropId: stand.cropId,
-          detail: decision.detail,
+          reason: wrongScope
+            ? `bound machine is scoped to ${(scope ?? []).join(', ')}`
+            : 'root-crop harvest requires a scoped lifter or a bound header',
         },
       };
     }
@@ -178,6 +312,34 @@ export function createHarvestWorkOrder(
     input['sieveOpeningMm'] ?? input['sieve_opening_mm'] ?? undefined;
   const maturityAtCut =
     input['maturityAtCut'] ?? input['maturity_at_cut'] ?? undefined;
+  const use =
+    input['use'] === 'forage' || input['use'] === 'grain'
+      ? input['use']
+      : undefined;
+  // The shared published envelope is the authority for combine setup; the
+  // per-field loop below keeps its named first-bad-field detail for agents.
+  if (
+    !combineSettingsInBounds({
+      ...(typeof cylinderConcaveMm === 'number' ? { cylinderConcaveMm } : {}),
+      ...(typeof fanRpm === 'number' ? { fanRpm } : {}),
+      ...(typeof groundSpeedKph === 'number' ? { groundSpeedKph } : {}),
+      ...(typeof rotorSpeedRpm === 'number' ? { rotorSpeedRpm } : {}),
+      ...(typeof sieveOpeningMm === 'number' ? { sieveOpeningMm } : {}),
+    })
+  ) {
+    return {
+      state,
+      code: 'COMBINE_SETTINGS_OUT_OF_BOUNDS',
+      data: {
+        fieldId,
+        bounds: {
+          cylinderConcaveMm: [0, 30],
+          fanRpm: [400, 1500],
+          groundSpeedKph: [2, 12],
+        },
+      },
+    };
+  }
   for (const [label, value, min, max] of [
     ['cylinderConcaveMm', cylinderConcaveMm, 0, 30],
     ['fanRpm', fanRpm, 400, 1500],
@@ -221,12 +383,14 @@ export function createHarvestWorkOrder(
     kind: 'harvest_crop',
     cropId: stand.cropId,
     ...(headerId === undefined ? {} : { headerId }),
+    ...(mismatchAcknowledged ? { headerMismatch: true as const } : {}),
     ...(typeof cylinderConcaveMm !== 'number' ? {} : { cylinderConcaveMm }),
     ...(typeof fanRpm !== 'number' ? {} : { fanRpm }),
     ...(typeof groundSpeedKph !== 'number' ? {} : { groundSpeedKph }),
     ...(typeof rotorSpeedRpm !== 'number' ? {} : { rotorSpeedRpm }),
     ...(typeof sieveOpeningMm !== 'number' ? {} : { sieveOpeningMm }),
     ...(typeof maturityAtCut !== 'number' ? {} : { maturityAtCut }),
+    ...(use === undefined ? {} : { use }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
   };
   // Frost gate (08 remainder 1.2): tender crops lifted into forecast frost
@@ -243,7 +407,19 @@ export function createHarvestWorkOrder(
     typeof context?.seed === 'string' &&
     context.seed.length > 0
   ) {
-    frostForecastMinC = dailyWeather(context.seed, state.clock.day).tMinC;
+    frostForecastMinC =
+      stand.cropId === 'sugar_beet'
+        ? forwardHarvestForecastMinC(
+            context.seed,
+            state.clock.day,
+            crop.harvest.kind === 'date_range'
+              ? cropCalendarWindow(
+                  crop.harvest.window,
+                  crop.harvest.year_offset ?? 0,
+                ).endDay
+              : state.clock.day,
+          )
+        : dailyWeather(context.seed, state.clock.day).tMinC;
   }
   const frostGate = frostHarvestGate({
     cropId: stand.cropId,
@@ -263,6 +439,17 @@ export function createHarvestWorkOrder(
         qualityRisk: frostGate.qualityRisk,
         warnings: frostGate.warnings,
         requiresOverride: true,
+        ...(stand.cropId === 'sugar_beet'
+          ? {
+              notice: {
+                code: 'FROST_BEFORE_COMPLETION',
+                message:
+                  'A forecast freeze falls inside the remaining sugar-beet harvest horizon; book an explicit frost override to lift with a graded quality risk.',
+                forecastMinC: frostForecastMinC,
+                enablingTool: 'harvest_field',
+              },
+            }
+          : {}),
       },
     };
   }
@@ -277,6 +464,31 @@ export function createHarvestWorkOrder(
     { ...input, fieldId },
     effectData,
   );
+  const handLabour = handHarvestLabourRequirementForCrop(
+    stand.cropId,
+    field.acres,
+  );
+  if (
+    handLabour !== null &&
+    !handHarvestCrewCovers(
+      state,
+      stand.cropId,
+      state.clock.day,
+      handLabour.crewSize,
+    )
+  ) {
+    return {
+      state: proposed.state,
+      code: 'QUEUED',
+      data: {
+        ...asRecord(proposed.data),
+        handHarvestLabour: handLabour,
+        reason: 'HAND_HARVEST_CREW_REQUIRED',
+        enablingTool: 'activate_work_order',
+        crewEnablingTool: 'manage_harvest',
+      },
+    };
+  }
   const result = maybeActivateCropWorkOrder(args, context, proposed, {
     requireRunnable: true,
   });
@@ -300,7 +512,35 @@ export function createHarvestWorkOrder(
       state: { ...result.state, fields: flaggedFields },
     };
   }
-  return result;
+  const catalogWindowWarning = outsideCatalogWindowWarning({
+    catalogCrop: context?.catalog?.crops.crops.find(
+      (entry) => entry.id === stand.cropId,
+    ),
+    day: state.clock.day,
+    kind: 'harvest',
+  });
+  const data = asRecord(result.data);
+  const enriched: Record<string, unknown> = {
+    ...data,
+    ...(handLabour === null
+      ? {}
+      : {
+          handHarvestLabour: handLabour,
+          handHarvestEnablingTool: 'manage_harvest',
+        }),
+  };
+  if (
+    catalogWindowWarning === null ||
+    (result.code !== 'OK' && result.code !== 'QUEUED')
+  ) {
+    return { ...result, data: enriched };
+  }
+  const existingWarnings = enriched['warnings'];
+  const existing = Array.isArray(existingWarnings) ? existingWarnings : [];
+  return {
+    ...result,
+    data: { ...enriched, warnings: [...existing, catalogWindowWarning] },
+  };
 }
 
 /**
@@ -317,6 +557,10 @@ function createZonedHarvestWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
+  const use =
+    input['use'] === 'forage' || input['use'] === 'grain'
+      ? input['use']
+      : undefined;
   const fieldId = field.id;
   if (!field.trafficable && !trafficOverride) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
@@ -369,6 +613,7 @@ function createZonedHarvestWorkOrder(
   const effectData: WorkOrderEffectData = {
     kind: 'harvest_crop',
     cropId,
+    ...(use === undefined ? {} : { use }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
   };
   const zoneArg =

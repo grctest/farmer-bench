@@ -44,10 +44,13 @@ describe('calibrated agronomy bands (Plan 29 batch 1)', () => {
     expect(calibratedPlantingYieldFactor('corn', 135)).toBeCloseTo(0.975);
     expect(calibratedPlantingYieldFactor('corn', 140)).toBeCloseTo(0.95);
     expect(calibratedPlantingYieldFactor('corn', 141)).toBeCloseTo(0.935);
-    // Soybean: -0.4%/day May 21-Jun 5, -1.2%/day after Jun 5.
-    expect(calibratedPlantingYieldFactor('soybean', 145)).toBeCloseTo(0.98);
-    expect(calibratedPlantingYieldFactor('soybean', 156)).toBeCloseTo(0.936);
-    expect(calibratedPlantingYieldFactor('soybean', 157)).toBeCloseTo(0.924);
+    // Soybean: catalog optimum May 20-Jun 5 (DOY 140-156), then -0.4%/day
+    // through Jun 16 and -1.2%/day after. A Jun 1 plant inside the published
+    // window keeps full fitness so the guide does not punish its own advice.
+    expect(calibratedPlantingYieldFactor('soybean', 145)).toBe(1);
+    expect(calibratedPlantingYieldFactor('soybean', 156)).toBe(1);
+    expect(calibratedPlantingYieldFactor('soybean', 157)).toBeCloseTo(0.996);
+    expect(calibratedPlantingYieldFactor('soybean', 167)).toBeCloseTo(0.948);
     // Spring grains: -1.0%/day after May 1.
     expect(calibratedPlantingYieldFactor('spring_grain', 125)).toBeCloseTo(
       0.96,

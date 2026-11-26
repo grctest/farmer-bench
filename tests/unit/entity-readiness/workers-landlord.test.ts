@@ -1,0 +1,543 @@
+/** Acceptance regressions for the landlord entity-readiness fixes (LAND-01..LAND-14). */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { parseNegotiationCatalog } from '../../../src/farmbench/catalog/negotiation.ts';
+import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
+import { leaseRentNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
+import { crpRentalNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
+import {
+  clampLeaseRentPerAcreCents,
+  leaseAuctionReserveCentsPerAcre,
+  renegotiateLeaseRent,
+} from '../../../src/farmbench/engine/lease-engine.ts';
+import { landlordStandingDelta } from '../../../src/farmbench/engine/lease-shared.ts';
+import { missedNoticeRecurrenceDay } from '../../../src/farmbench/engine/leases.ts';
+import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  createNegotiationSession,
+  negotiationRelationshipFactor,
+  seededReservationPriceCents,
+} from '../../../src/farmbench/engine/negotiation.ts';
+import { namedDeadlines } from '../../../src/farmbench/engine/observe-alerts.ts';
+import {
+  adjustReputation,
+  landlordReputationKey,
+} from '../../../src/farmbench/engine/reputation.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  assertNavBreakdownReconciles,
+  computeDetailedNav,
+  environmentalQualityBreakdown,
+} from '../../../src/farmbench/engine/scoring.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { TOOL_ARG_KEYS_BY_NAME } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
+import { negotiationToolEntries } from '../../../src/farmbench/tools/registry/advanced-systems.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
+
+const SEED = 'landlord-regression';
+const catalog = await loadCatalogBundle();
+
+function base(): FarmState {
+  return buildStartingState(catalog);
+}
+
+function invoke(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown>,
+): ToolInvocationResult {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`missing tool ${name}`);
+  return tool.invoke(state, args, { seed: SEED, catalog });
+}
+
+function dataOf(result: ToolInvocationResult): Record<string, unknown> {
+  return typeof result.data === 'object' && result.data !== null
+    ? (result.data as Record<string, unknown>)
+    : {};
+}
+
+function nightContext(state: FarmState): FinanceNightContext {
+  return {
+    clock: state.clock,
+    seed: SEED,
+    inspectionProbability: 0,
+  };
+}
+
+const landlordProfile = (() => {
+  const profile = catalog.negotiation?.profiles.find(
+    (candidate) => candidate.id === 'neg-landlord-standard',
+  );
+  if (profile === undefined) throw new Error('missing landlord profile');
+  return profile;
+})();
+
+describe('LAND-01 named lessor reachability', () => {
+  test('positive: a catalog lessor is addressable and bound to a new lease', () => {
+    expect(
+      catalog.community.landlords?.some(
+        (lessor) => lessor.id === 'landlord-hansen',
+      ),
+    ).toBe(true);
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+      landlordId: 'landlord-hansen',
+    });
+    expect(created.code).toBe('OK');
+    expect(dataOf(created)['landlordId']).toBe('landlord-hansen');
+    const reputation = invoke('get_reputation', created.state, {
+      counterpartyId: 'landlord-hansen',
+    });
+    expect(reputation.code).toBe('OK');
+    expect(dataOf(reputation)['score']).toBe(50);
+  });
+
+  test('negative: an unknown lessor is rejected without mutation', () => {
+    const state = base();
+    const rejected = invoke('create_lease', state, {
+      parcelId: 'river_bottom_80',
+      landlordId: 'landlord-unknown',
+    });
+    expect(rejected.code).toBe('UNKNOWN_LANDLORD');
+    expect(rejected.state).toBe(state);
+  });
+});
+
+describe('LAND-02 one landlord standing key reaches NAV', () => {
+  test('positive: a single resolved key moves the signed NAV bucket', () => {
+    const state = adjustReputation(base(), 'landlord', 35, 'good dealing');
+    expect(landlordReputationKey(state)).toBe('landlord');
+    expect(environmentalQualityBreakdown(state).landlordStandingCents).toBe(
+      14_000,
+    );
+    expect(environmentalQualityBreakdown(base()).landlordStandingCents).toBe(0);
+    assertNavBreakdownReconciles(computeDetailedNav(state, base()));
+  });
+
+  test('negative: a lease with a lessor id resolves to that id', () => {
+    const state = base();
+    const leaseId = state.leases?.agreements[0]?.leaseId ?? '';
+    const named = {
+      ...state,
+      leases: {
+        agreements: (state.leases?.agreements ?? []).map((lease) => ({
+          ...lease,
+          landlordId: 'landlord-hansen',
+        })),
+      },
+    };
+    expect(landlordReputationKey(named, leaseId)).toBe('landlord-hansen');
+    expect(landlordReputationKey(state, leaseId)).toBe('landlord');
+  });
+});
+
+describe('LAND-03 catalog relationship weight drives terms', () => {
+  test('positive: the published 35% weight is resolved and bounded', () => {
+    const factor = negotiationRelationshipFactor(landlordProfile, 85);
+    expect(factor).toBe(0.878);
+    const session = createNegotiationSession({
+      seed: SEED,
+      sessionId: 'NEG-WEIGHT',
+      profile: landlordProfile,
+      counterpartyId: 'landlord-hansen',
+      subjectKind: 'lease',
+      fairPriceCents: 22_500,
+      relationshipScore: 85,
+      openedYearIndex: 0,
+      openedDay: 1,
+    });
+    expect(
+      (session as { relationshipFactor?: number }).relationshipFactor,
+    ).toBe(factor);
+    const reservation = seededReservationPriceCents({
+      seed: SEED,
+      sessionId: 'NEG-WEIGHT',
+      profile: landlordProfile,
+      subjectKind: 'lease',
+      fairPriceCents: 22_500,
+      relationshipScore: 85,
+      openedDay: 1,
+    });
+    expect(reservation).toBeGreaterThan(0);
+  });
+
+  test('negative: zero weight is neutral and an out-of-range profile is rejected', () => {
+    expect(
+      negotiationRelationshipFactor(
+        { ...landlordProfile, relationship_weight_pct: 0 },
+        85,
+      ),
+    ).toBe(1);
+    expect(() =>
+      parseNegotiationCatalog({
+        schema_version: 1,
+        profiles: [{ ...landlordProfile, relationship_weight_pct: 101 }],
+      }),
+    ).toThrow();
+  });
+});
+
+describe('LAND-04 negotiated lease settlement', () => {
+  function acceptedLeaseSession(): FarmState {
+    const opened = createNegotiationSession({
+      seed: SEED,
+      sessionId: 'NEG-LEASE',
+      profile: landlordProfile,
+      counterpartyId: 'landlord-hansen',
+      subjectKind: 'lease',
+      subjectId: 'river_bottom_80',
+      fairPriceCents: 22_500,
+      relationshipScore: 50,
+      openedYearIndex: 0,
+      openedDay: 1,
+    });
+    return {
+      ...base(),
+      negotiation: {
+        sessions: [
+          {
+            ...opened,
+            status: 'accepted',
+            offers: [
+              {
+                round: 1,
+                by: 'farmer' as const,
+                priceCents: 22_500,
+                yearIndex: 0,
+                day: 1,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  test('positive: an accepted lease session creates a bound lease once', () => {
+    const state = acceptedLeaseSession();
+    const settled = invoke('settle_negotiated_lease', state, {
+      sessionId: 'NEG-LEASE',
+    });
+    expect(settled.code).toBe('OK');
+    const lease = dataOf(settled) as {
+      sessionId?: string;
+      landlordId?: string;
+    };
+    expect(lease.sessionId).toBe('NEG-LEASE');
+    expect(lease.landlordId).toBe('landlord-hansen');
+    const again = invoke('settle_negotiated_lease', settled.state, {
+      sessionId: 'NEG-LEASE',
+    });
+    expect(again.code).toBe('ALREADY_SETTLED');
+    expect(again.state).toBe(settled.state);
+  });
+
+  test('negative: open sessions and non-lease subjects cannot settle', () => {
+    const accepted = acceptedLeaseSession();
+    const open: FarmState = {
+      ...accepted,
+      negotiation: {
+        sessions: (accepted.negotiation?.sessions ?? []).map((session) => ({
+          ...session,
+          status: 'open' as const,
+        })),
+      },
+    };
+    expect(
+      invoke('settle_negotiated_lease', open, { sessionId: 'NEG-LEASE' }).code,
+    ).toBe('PRECONDITION_FAILED');
+    const wrongSubject: FarmState = {
+      ...accepted,
+      negotiation: {
+        sessions: (accepted.negotiation?.sessions ?? []).map((session) => ({
+          ...session,
+          subjectKind: 'output' as const,
+        })),
+      },
+    };
+    expect(
+      invoke('settle_negotiated_lease', wrongSubject, {
+        sessionId: 'NEG-LEASE',
+      }).code,
+    ).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('LAND-05 bounded lease economics', () => {
+  test('positive: caller rent is ignored and catalog rent is posted', () => {
+    const state = base();
+    const result = invoke('create_lease', state, {
+      parcelId: 'river_bottom_80',
+      annualRentCentsPerAcre: 99_999_999,
+    });
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    expect(data['ignoredArgs']).toContain('annualRentCentsPerAcre');
+    const expected = clampLeaseRentPerAcreCents(
+      leaseAuctionReserveCentsPerAcre({
+        purchasePriceCentsPerAcre: 520_000,
+        soilClass: 'A',
+        commodityCycleIndex: 1,
+      }),
+    );
+    expect(data['annualRentCentsPerAcre']).toBe(expected);
+  });
+
+  test('negative: above-fair renegotiation is capped', () => {
+    const offer = renegotiateLeaseRent({
+      currentAnnualRentCents: 900_000,
+      acres: 40,
+      commodityCycleIndex: 1,
+      landlordScore: 50,
+      requestedAnnualRentCents: 99_999_999,
+    });
+    expect(offer.reason).toBe('ABOVE_FAIR');
+    expect(offer.newAnnualRentCents).toBe(
+      Math.round(offer.fairAnnualRentCents * 1.1),
+    );
+  });
+});
+
+describe('LAND-06 landlord negotiation standing source', () => {
+  test('positive: landlord reputation wins over buyer standing', () => {
+    const state = adjustReputation(base(), 'landlord', 30, 'good dealing');
+    const result = invoke('open_negotiation', state, {
+      profileId: 'neg-landlord-standard',
+      counterpartyKind: 'landlord',
+      subjectKind: 'input',
+      subjectId: 'corn',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['standingSource']).toBe('landlord_reputation');
+    expect(dataOf(result)['relationshipScore']).toBe(80);
+  });
+
+  test('negative: caller relationshipScore is echoed and ignored', () => {
+    const state = adjustReputation(base(), 'landlord', -30, 'poor dealing');
+    const result = invoke('open_negotiation', state, {
+      profileId: 'neg-landlord-standard',
+      counterpartyKind: 'landlord',
+      subjectKind: 'input',
+      subjectId: 'corn',
+      relationshipScore: 100,
+    });
+    expect(dataOf(result)['ignoredArgs']).toContain('relationshipScore');
+    expect(dataOf(result)['relationshipScore']).toBe(20);
+  });
+});
+
+describe('LAND-07 lease conservation clawback', () => {
+  function restrictedState(): FarmState {
+    const state = base();
+    return {
+      ...state,
+      clock: { ...state.clock, day: 200 },
+      leases: {
+        agreements: (state.leases?.agreements ?? []).map((lease) => ({
+          ...lease,
+          conservationRestriction: {
+            code: 'CRP_COVER',
+            noticeDay: 185,
+            clawbackCents: 25_000,
+          },
+        })),
+      },
+      programsState: {
+        applications: [
+          ...(state.programsState?.applications ?? []),
+          'crp:home_place_40',
+        ],
+        funds: state.programsState?.funds ?? {},
+      },
+      fields: state.fields.map((field) =>
+        field.parcelId === 'home_place_40'
+          ? ({
+              ...field,
+              cropStand: { cropId: 'corn' },
+            } as unknown as FarmState['fields'][number])
+          : field,
+      ),
+    };
+  }
+
+  test('positive: a leased breach posts a balanced lease clawback', () => {
+    const state = restrictedState();
+    const next = crpRentalNight(state, nightContext(state));
+    expect(
+      next.notices.some((notice) => notice.code === 'LEASE_CLARITY_BREACH'),
+    ).toBe(true);
+    expect(next.finance.cashCents).toBe(state.finance.cashCents - 25_000);
+    expect(() => assertLedgerBalanced(next.ledger)).not.toThrow();
+  });
+
+  test('negative: an unrestricted leased CRP parcel is rejected at enrollment', () => {
+    const state = base();
+    const result = invoke('enroll_crp', state, { parcelId: 'home_place_40' });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.state).toBe(state);
+  });
+});
+
+describe('LAND-09 late rent docks standing once', () => {
+  function cashless(): FarmState {
+    const state = base();
+    return {
+      ...state,
+      clock: { ...state.clock, day: 215 },
+      finance: {
+        ...state.finance,
+        cashCents: 0,
+        operatingLineCents: 0,
+        debtCents: 0,
+      },
+    };
+  }
+
+  test('positive: a shortfall docks the resolved landlord exactly once', () => {
+    const state = cashless();
+    const next = leaseRentNight(state, nightContext(state));
+    expect(landlordReputationKey(state)).toBe('landlord');
+    expect(
+      (next.reputation?.counterparties['landlord']?.score ?? 50) -
+        (state.reputation?.counterparties['landlord']?.score ?? 50),
+    ).toBe(-4);
+    const leaseId = state.leases?.agreements[0]?.leaseId ?? '';
+    expect(next.programsState?.applications).toContain(
+      `lease:${leaseId}:late:0:215`,
+    );
+    const again = leaseRentNight(next, nightContext(next));
+    expect(again.reputation?.counterparties['landlord']?.score).toBe(
+      next.reputation?.counterparties['landlord']?.score,
+    );
+  });
+
+  test('negative: timely rent leaves standing unchanged', () => {
+    const state = base();
+    const next = leaseRentNight(state, nightContext(state));
+    expect(next.reputation?.counterparties['landlord']?.score).toBe(50);
+    expect(landlordStandingDelta(true, true)).toBe(1);
+  });
+});
+
+describe('LAND-10 negotiation expiry in observation deadlines', () => {
+  function withSession(status: 'open' | 'accepted'): FarmState {
+    const state = base();
+    return {
+      ...state,
+      negotiation: {
+        sessions: [
+          {
+            id: 'NEG-DEADLINE',
+            counterpartyId: 'landlord-hansen',
+            counterpartyKind: 'landlord',
+            subjectKind: 'lease',
+            status,
+            openedYearIndex: 0,
+            openedDay: 1,
+            expiresYearIndex: 0,
+            expiresDay: 15,
+            maxRounds: 5,
+            offers: [],
+          },
+        ],
+      },
+    };
+  }
+
+  test('positive: an open offer publishes its expiry with an enabling tool', () => {
+    const deadline = namedDeadlines(withSession('open'), 0, 1).find(
+      (item) => item.id === 'negotiation:NEG-DEADLINE:expiry',
+    );
+    expect(deadline).toBeDefined();
+    expect(deadline?.kind).toBe('negotiation_expiry');
+    expect(deadline?.enablingTool).toBe('get_negotiation_status');
+  });
+
+  test('negative: a settled session is not published', () => {
+    expect(
+      namedDeadlines(withSession('accepted'), 0, 1).some(
+        (item) => item.id === 'negotiation:NEG-DEADLINE:expiry',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('LAND-11 lease invariants', () => {
+  test('positive: opening leases pass and renewal days are helper-derived', () => {
+    expect(() => assertStateInvariants(base())).not.toThrow();
+    expect(missedNoticeRecurrenceDay(365)).toBe(185);
+  });
+
+  test('negative: duplicate lease ids and vanished rent are rejected', () => {
+    const state = base();
+    const lease = state.leases?.agreements[0];
+    if (lease === undefined) throw new Error('missing opening lease');
+    expect(() =>
+      assertStateInvariants({
+        ...state,
+        leases: { agreements: [lease, lease] },
+      }),
+    ).toThrow(/duplicate lease IDs/);
+    expect(() =>
+      assertStateInvariants({
+        ...state,
+        leases: {
+          agreements: [{ ...lease, installments: [0, 0], annualRentCents: 0 }],
+        },
+      }),
+    ).toThrow(/missing rent installment/);
+  });
+});
+
+describe('LAND-12 owner-only lease binding', () => {
+  test('positive: an omitted manager is the owner and may bind', () => {
+    expect(
+      invoke('create_lease', base(), { parcelId: 'river_bottom_80' }).code,
+    ).toBe('OK');
+  });
+
+  test('negative: a non-owner manager is rejected without mutation', () => {
+    const state = base();
+    const result = invoke('create_lease', state, {
+      parcelId: 'river_bottom_80',
+      managerId: 'W-foreman',
+    });
+    expect(result.code).toBe('UNAUTHORIZED_BINDING');
+    expect(result.state).toBe(state);
+    expect(dataOf(result)['enablingTool']).toBe('assign_report');
+  });
+});
+
+describe('LAND-13 documented negotiation tool symbol', () => {
+  test('positive: the named export resolves to live negotiation entries', () => {
+    expect(negotiationToolEntries.map((entry) => entry.tool.name)).toContain(
+      'get_negotiation_status',
+    );
+  });
+
+  test('negative: the alias does not expose unrelated domains', () => {
+    expect(
+      negotiationToolEntries.every(
+        (entry) => entry.tool.domain === 'negotiation',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('LAND-14 lease-status schema and notice helpers', () => {
+  test('positive: lease_id is an accepted schema alias', () => {
+    expect(TOOL_ARG_KEYS_BY_NAME['get_lease_status']).toContain('lease_id');
+    const leaseId = base().leases?.agreements[0]?.leaseId ?? '';
+    const result = invoke('get_lease_status', base(), { lease_id: leaseId });
+    expect(result.code).toBe('OK');
+  });
+
+  test('negative: an unknown lease id is rejected', () => {
+    expect(
+      invoke('get_lease_status', base(), { lease_id: 'LEASE-NOPE' }).code,
+    ).toBe('UNKNOWN_LEASE');
+  });
+});

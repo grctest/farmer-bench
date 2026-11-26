@@ -1,6 +1,7 @@
 /** Defines tool contracts and shared argument parsing and phase-availability helpers. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { ToolInputError } from '../core/errors.ts';
+import { ORG_OWNER_ID } from '../engine/delegation.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -10,6 +11,19 @@ import {
   isHarnessFaultCode,
   isKnownToolCode,
 } from './tool-codes.ts';
+
+/**
+ * Owner-only authority for lease binding, repricing and termination.
+ * Purpose: a delegated manager may run farm work but must not change tenancy
+ * economics; callers return `UNAUTHORIZED_BINDING` when this is false.
+ * Owner: tools/registry-types.ts. Sync: mirrors `ORG_OWNER_ID`; an omitted
+ * manager id is the owner so opening-state calls keep working.
+ */
+export function hasLeaseBindingAuthority(
+  managerId: string | undefined,
+): boolean {
+  return (managerId ?? ORG_OWNER_ID) === ORG_OWNER_ID;
+}
 
 /** Structured tool invocation result exchanged between registry types callers.
  *
@@ -76,7 +90,13 @@ export interface ToolDefinition {
    * without a schema keep the permissive boundary during the migration.
    */
   readonly inputSchema?: Record<string, unknown>;
-  /** Broader closed schema used for dispatch validation of generated tools. */
+  /**
+   * Dispatch validation schema for generated tools.
+   * Purpose: keeps caller price aliases that handlers accept-and-ignore
+   * expressible at the boundary while validating unknown keys. Owner: tool
+   * registry. Sync: includes every key in the generated `inputSchema` plus the
+   * broad domain aliases the ignored-argument contract relies on.
+   */
   readonly validationInputSchema?: Record<string, unknown>;
   /** True when `inputSchema` is the generated B-03 closed migration schema. */
   readonly inputSchemaGenerated?: boolean;
@@ -99,8 +119,13 @@ export function toolSucceeded(code: string): boolean {
   return ACCEPTED_TOOL_RESULT_CODES.has(code);
 }
 
-/** True when a tool is a read-only projection (explicit flag or `get_*`). */
+/**
+ * True when a tool is a read-only projection (explicit flag or `get_*`).
+ * An explicit `readOnly: false` wins over the name prefix so a paid `get_`
+ * mutation is not misclassified at the dispatcher boundary.
+ */
 export function isReadOnlyTool(tool: ToolDefinition): boolean {
+  if (tool.readOnly === false) return false;
   return tool.readOnly === true || tool.name.startsWith('get_');
 }
 
@@ -205,15 +230,18 @@ export function stringArgAny(
  */
 export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   herd_id: 'herdId',
+  housing_id: 'housingId',
   premises_id: 'premisesId',
   colony_id: 'colonyId',
   field_id: 'fieldId',
   crop_id: 'cropId',
   product_id: 'productId',
+  neighbour_id: 'neighbourId',
   machine_id: 'machineId',
   operator_id: 'operatorId',
   work_order_id: 'workOrderId',
   order_id: 'orderId',
+  check_kind: 'checkKind',
   lot_id: 'lotId',
   loan_id: 'loanId',
   policy_id: 'policyId',
@@ -240,6 +268,9 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   dose_ml_per_head: 'doseMlPerHead',
   item_id: 'itemId',
   filed_acres: 'filedAcres',
+  source_id: 'sourceId',
+  option_ids: 'optionIds',
+  recommendation_id: 'recommendationId',
   equipment_id: 'equipmentId',
   beneficial_id: 'beneficialId',
   paddock_id: 'paddockId',
@@ -266,6 +297,10 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   emergency_dnr_variance: 'emergencyDnrVariance',
   permanent_vegetated_buffer_ft: 'permanentVegetatedBufferFt',
   incorporated_within_24h_same_date: 'incorporatedWithin24hSameDate',
+  boundary_id: 'boundaryId',
+  booking_id: 'bookingId',
+  subscription: 'subscriptionId',
+  subscription_id: 'subscriptionId',
 };
 
 /** Mirrors snake_case id aliases to camelCase once per tool call.

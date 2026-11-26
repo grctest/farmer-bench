@@ -81,6 +81,10 @@ export interface HerdDiseaseState {
   readonly daysRemaining: number;
   /** Positive-test quarantine blocks milk/meat sales until cleared. */
   readonly quarantined: boolean;
+  /** HPAI poultry surveillance radius published by the calibrated response. */
+  readonly controlZoneMiles?: number;
+  /** Swine trace-back standstill radius published by the calibrated response. */
+  readonly standstillRadiusMiles?: number;
 }
 
 /** Structured herd vaccination record exchanged between herd care state callers. */

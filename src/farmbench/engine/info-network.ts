@@ -29,7 +29,12 @@ export interface AdviceSource {
   readonly bias: number;
   /** Cost of a visit or subscription in cents. */
   readonly costCents: number;
-  /** Lag between the advice and the underlying event, in days. */
+  /**
+   * Staleness-to-event lag in days: how far behind the underlying event a read
+   * is. This is not consultation reply latency — the paid agronomist's reply
+   * latency is `SPECIALISTS.agronomist.lagDays` in consultation.ts. Sync: the
+   * two figures are distinct by design and are published separately.
+   */
   readonly lagDays: number;
   /** Owner hours consumed by requesting one read. */
   readonly ownerHours: number;
@@ -262,6 +267,14 @@ export function seededBriefingRumours(
   );
 }
 
+/** Smallest published-band fraction a paid fidelity chain may reach.
+ *
+ * Purpose: keeps a fidelity-scaled advice band coarse enough that no reader can
+ * recover hidden truth as `value ± error`. Owner: engine/info-network.ts.
+ * Sync: used by `adviceObservation`; never expose the realized noise draw.
+ */
+export const MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15;
+
 /**
  * The only advice-read shape that may reach the tool layer.
  *
@@ -269,7 +282,10 @@ export function seededBriefingRumours(
  * the hidden truth and never the exact realized error. Publishing an exact
  * `error` alongside `value` would let a reader recover truth as `value ± error`
  * for every read, so the band is derived solely from the source's published
- * accuracy/bias and the reported magnitude — never from the noise draw.
+ * accuracy/bias and the reported magnitude — never from the noise draw. An
+ * optional fidelity multiplier tightens the published band when matching
+ * sensors/subscriptions are held; the floor keeps a coarse bucket so a paid
+ * read can never reconstruct hidden truth algebraically.
  */
 export interface AdviceObservation {
   readonly sourceId: string;
@@ -293,11 +309,14 @@ export interface AdviceObservation {
  * supplied noise, scaled by (1 - accuracy). The published error band is a
  * rounded bound computed from the source's published parameters and the
  * reported value, so it cannot reveal the exact distance from hidden truth.
+ * A bounded `fidelityMultiplier` narrows that coarse band for reads backed by
+ * matching sensors/subscriptions, never widening it or using the noise draw.
  */
 export function adviceObservation(
   sourceId: string,
   truth: number,
   noise: number,
+  fidelityMultiplier = 1,
 ): AdviceObservation {
   const source = adviceSource(sourceId);
   if (!Number.isFinite(truth)) {
@@ -313,8 +332,15 @@ export function adviceObservation(
   const rounded = Math.round(value * 100) / 100;
   // A deliberately coarse band from published parameters only. It is a rounded
   // upper bound (0.25-unit buckets), never the realized |rounded - truth|.
+  const fidelity = Math.max(
+    MIN_ADVICE_ERROR_BAND_MULTIPLIER,
+    Math.min(1, Number.isFinite(fidelityMultiplier) ? fidelityMultiplier : 1),
+  );
   const bound =
-    (Math.abs(source.bias) + spread) * Math.max(1, Math.abs(rounded)) * 1.5;
+    (Math.abs(source.bias) + spread) *
+    Math.max(1, Math.abs(rounded)) *
+    1.5 *
+    fidelity;
   const errorBand = Math.ceil(bound * 4) / 4;
   return {
     sourceId: source.id,

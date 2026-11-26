@@ -12,6 +12,7 @@ import { openIncident } from './emergency-response.ts';
 import { eventLossCents } from './events-breadth.ts';
 import {
   applyFloodAssetExposure,
+  applyMachineStormDamage,
   applyStructureWeatherDamage,
 } from './infrastructure-assets.ts';
 import { advanceLandEnterpriseNight } from './land-enterprises.ts';
@@ -613,6 +614,12 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           clock,
           seed,
         }).state;
+        base = applyMachineStormDamage(base, {
+          eventId: event.eventId,
+          severity: eventSeverityMagnitude(event),
+          clock,
+          seed,
+        });
       }
       if (clock.phase === 'night') {
         const activeFlood = base.events.find(
@@ -632,6 +639,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             base,
             clock,
             eventSeverityMagnitude(activeFlood),
+            activeFlood.id,
           ).state;
         }
       }

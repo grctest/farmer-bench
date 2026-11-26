@@ -10,6 +10,12 @@ Neighbour standing responds to complaints and affects local access and reputatio
 
 [[src/farmbench/engine/community.ts#COMMUNITY_DEFAULT_STANDING]] sets the baseline and [[src/farmbench/engine/community.ts#communityStandingBand]] names bands. [[src/farmbench/engine/community.ts#communityStandingMultiplier]] and [[src/farmbench/engine/community.ts#adjustNeighbourStanding]] apply effects, and [[src/farmbench/engine/community.ts#communityReport]] summarizes standing. [[src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS]] and [[src/farmbench/engine/community.ts#driftComplaintRisk]] raise complaints by neighbour sensitivity and distance, [[src/farmbench/engine/community.ts#recordNeighbourComplaint]] docks standing, and [[src/farmbench/engine/community.ts#nearestSensitiveNeighbour]] targets the affected neighbour.
 
+### Food-bank donation outlet
+
+The food bank is an owner-authorized, capacity-bounded non-cash outlet whose donations are safety-gated, replay-safe and NAV-neutral.
+
+Product gifts resolve an inventory lot and pass the shared state-derived safety gate in [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]] (hold, residue, traceability and soundness), reused by [[src/farmbench/engine/community.ts#neighbourSaleBlock]] for neighbour sales. Receipts are keyed by an engine-derived id from [[src/farmbench/engine/community.ts#deriveDonationTransferId]]; [[src/farmbench/engine/state/community-state.ts#FoodBankIntakeState]] persists the daily cap, receipts and donation standing points, reset each Night by [[src/farmbench/engine/community.ts#resetFoodBankIntake]]. Donated standing is neutralized inside [[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]], so a gift books no NAV credit in either basis. Cash gifts post to the `charity` account in [[src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS]], and exported schemas from [[src/farmbench/tools/registry.ts#exportToolSchemas]] can address the neighbour explicitly.
+
 ## Cooperatives
 
 Coop membership provides patronage, equity, capital calls, and failure exposure.

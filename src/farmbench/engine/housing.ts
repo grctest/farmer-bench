@@ -90,6 +90,12 @@ export interface HousingState {
   readonly predatorProofed?: boolean;
   /** Structural condition 0..100. */
   readonly condition: number;
+  /** Catalog manure-facility id this pen was built to (when one was named). */
+  readonly facilityId?: string;
+  /** Concentrated-animal-feeding-operation flag from the facility catalog. */
+  readonly isCfo?: boolean;
+  /** Animal-unit factor from the facility catalog, used by MMP status. */
+  readonly auFactor?: number;
 }
 
 /** A grazed paddock sheep/cattle rotate through. */

@@ -10,6 +10,7 @@ import { PATRONAGE_CASH_PCT, patronageSplitCents } from '../coop.ts';
 import { coopPatronageCents } from '../coop-system.ts';
 import { applyEffects } from '../effects.ts';
 import { theftDeterrenceFactor } from '../farm-security.ts';
+import { applyLeaseClawback } from '../lease-engine.ts';
 import { accountBalanceCents } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -43,20 +44,20 @@ export function patronageNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // Cooperative patronage: a member receives a cash/equity split on
-  // eligible delivered business once per crop year. The split helper keeps
-  // the cash and illiquid-equity legs from drifting apart.
+  // Cooperative patronage: a member receives one cash/equity split per crop
+  // year on co-op-delivered bushels that have not already been patronized at
+  // delivery. Delivered volume is the sole authority; generic elevator sales
+  // never earn co-op patronage and cannot be credited twice.
   const clock = ctx.clock;
   let next = state;
   if (clock.day === 365 && next.extendedSystems?.coop !== undefined) {
     const coop = next.extendedSystems.coop;
     if (coop.lastPatronageYearIndex !== clock.yearIndex) {
-      const eligibleCents = Math.max(
+      const eligibleBushels = Math.max(
         0,
-        accountBalanceCents(next.ledger, 'crop_sales') +
-          accountBalanceCents(next.ledger, 'livestock_sales'),
+        (coop.deliveredBushels ?? 0) - (coop.patronizedBushels ?? 0),
       );
-      const totalPatronage = coopPatronageCents(eligibleCents, 0.005);
+      const totalPatronage = coopPatronageCents(eligibleBushels);
       if (totalPatronage > 0) {
         const split = patronageSplitCents(totalPatronage, PATRONAGE_CASH_PCT);
         next = applyEffects(
@@ -90,7 +91,7 @@ export function patronageNight(
                         amountCents: split.equityCents,
                       },
                       {
-                        accountId: 'owner_equity',
+                        accountId: 'coop_patronage',
                         direction: 'credit' as const,
                         amountCents: split.equityCents,
                       },
@@ -110,6 +111,8 @@ export function patronageNight(
               equityCents: coop.equityCents + split.equityCents,
               cashPatronageCents:
                 (coop.cashPatronageCents ?? 0) + split.cashCents,
+              patronizedBushels:
+                (coop.patronizedBushels ?? 0) + eligibleBushels,
               lastPatronageYearIndex: clock.yearIndex,
             },
           },
@@ -130,7 +133,11 @@ export function patronageNight(
           ...next,
           extendedSystems: {
             ...next.extendedSystems,
-            coop: { ...coop, lastPatronageYearIndex: clock.yearIndex },
+            coop: {
+              ...coop,
+              patronizedBushels: coop.deliveredBushels ?? 0,
+              lastPatronageYearIndex: clock.yearIndex,
+            },
           },
         };
       }
@@ -259,10 +266,11 @@ export function crpRentalNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // CRP annual rental: enrolled owned parcels pay on day 200.
+  // CRP annual rental: enrolled parcels pay on day 200, including leased
+  // parcels that carry an active conservation-restricted lease.
   // Provisional $150/acre; mirrors the enroll_crp tool quote.
   // Cash-crop planting on enrolled cover voids the rental: no payment,
-  // a $250 breach fine, and unenrollment (remote-sensing style).
+  // a $250 breach fine (or the lease clawback), and unenrollment.
   const clock = ctx.clock;
   let next = state;
   if (clock.day === 200) {
@@ -273,16 +281,25 @@ export function crpRentalNight(
     for (const key of enrolled) {
       const parcelId = key.slice('crp:'.length);
       const parcel = next.land.parcels.find(
-        (candidate) =>
-          candidate.parcelId === parcelId && candidate.tenure === 'owned',
+        (candidate) => candidate.parcelId === parcelId,
       );
       if (parcel === undefined) continue;
+      const activeLease = (next.leases?.agreements ?? []).find(
+        (lease) =>
+          (lease.parcelId ?? lease.leaseId) === parcelId &&
+          !lease.terminated &&
+          lease.conservationRestriction !== undefined,
+      );
+      if (parcel.tenure === 'leased' && activeLease === undefined) continue;
       const breached = next.fields.some(
         (field) => field.parcelId === parcelId && field.cropStand !== undefined,
       );
       if (breached) {
+        if (activeLease !== undefined) {
+          next = applyLeaseClawback(next, activeLease.leaseId, clock);
+        }
         const fine = 25000;
-        if (next.finance.cashCents >= fine) {
+        if (activeLease === undefined && next.finance.cashCents >= fine) {
           next = applyEffects(
             next,
             [

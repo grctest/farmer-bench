@@ -1,26 +1,52 @@
 /** Settles cooperative patronage distributions and related member obligations. */
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
+import { adjustNeighbourStanding } from './community.ts';
+import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
 import {
-  CONTRACTOR_CANCELLATION_PCT,
-  cancellationPenaltyFromCostCents,
-} from './contractor-capacity.ts';
-import { coopFailureExposure } from './coop.ts';
+  COOP_CALL_DEFAULT_EQUITY_PCT,
+  COOP_CALL_DEFAULT_STANDING_PENALTY,
+  COOP_CALL_DEFERRAL_CAP,
+  COOP_CAPITAL_CALL_ISSUE_DAY,
+  COOP_CAPITAL_CALL_NOTICE_DAYS,
+  COOP_CAPITAL_CALL_PCT,
+  COOP_FAILURE_STANDING_PENALTY,
+  COOP_NEIGHBOUR_ID,
+  COOP_PATRONAGE_CENTS_PER_BU,
+  capitalCallCents,
+  coopFailureExposure,
+  patronageCents,
+} from './coop.ts';
 import { applyCropWorkOrderCompletion } from './crop-completion.ts';
-import {
-  applyFieldOperationCompletion,
-  applySprayWorkOrder,
-} from './crop-operations.ts';
+import { applyFieldOperationCompletion } from './crop-operations.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { isTrafficable, soilTrafficabilityReason } from './soil.ts';
 import type { FarmState, ScheduledItemState } from './state/types.ts';
+import {
+  contractorTileWaterloggingRelief,
+  DEFAULT_TILE_SYSTEM,
+  installTile,
+  type TileSystem,
+  tileInstallationCostCents,
+} from './tile-drainage.ts';
+import {
+  tillageConflictReason,
+  tillageSystemForbids,
+} from './tillage-policy.ts';
 
-/** Calculates a member?s cooperative patronage distribution from eligible business. */
+/**
+ * Calculates a member's patronage from eligible delivered bushels at the one
+ * published rate. Purpose: Night and delivery settlement must price the same
+ * bushel identically. Owner: co-op domain. Sync: the rate authority is
+ * `COOP_PATRONAGE_CENTS_PER_BU`; callers cannot supply a private rate.
+ */
 export function coopPatronageCents(
-  netIncomeCents: number,
-  patronageRate: number,
+  eligibleBushels: number,
+  rateCentsPerUnit: number = COOP_PATRONAGE_CENTS_PER_BU,
 ): number {
-  return Math.max(0, Math.round(netIncomeCents * patronageRate));
+  return patronageCents(eligibleBushels, rateCentsPerUnit);
 }
 
 /** Estimates the member loss caused by cooperative failure. */
@@ -37,6 +63,108 @@ export const COOP_FAILURE_PREFIX = 'coop_failure:';
 /** Prefix marking a written-down co-op failure. */
 export const COOP_FAILURE_WRITTEN_PREFIX = 'coop_failure_written:';
 
+/** Prefix marking an engine-issued call already scheduled for a crop year. */
+export const COOP_CALL_SCHEDULED_PREFIX = 'coop_call_scheduled:';
+
+/** Prefix marking an engine-issued failure already queued for a crop year. */
+export const COOP_FAILURE_SCHEDULED_PREFIX = 'coop_failure_engine:';
+
+/** Prefix marking a defaulted co-op call. */
+export const COOP_CALL_DEFAULT_PREFIX = 'coop_call_default:';
+
+/** State-derived terms of a co-op capital call. Callers cannot set any field. */
+export interface CoopCapitalCallTerms {
+  readonly callPct: number;
+  readonly amountCents: number;
+  readonly dueDay: number;
+  readonly dueYearIndex: number;
+}
+
+/**
+ * Derives the annual call from membership equity and the published notice
+ * period. Purpose: the co-op, not the member, decides size and due date; every
+ * tool reports caller-supplied equivalents as ignored. Owner: co-op domain.
+ * Sync: uses the 365-day crop year and the single `COOP_CAPITAL_CALL_PCT`.
+ */
+export function coopCapitalCallTerms(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): CoopCapitalCallTerms {
+  const equityCents = Math.max(
+    0,
+    Math.round(state.extendedSystems?.coop?.equityCents ?? 0),
+  );
+  const rawDay = clock.day + COOP_CAPITAL_CALL_NOTICE_DAYS;
+  return {
+    callPct: COOP_CAPITAL_CALL_PCT,
+    amountCents: capitalCallCents(equityCents, COOP_CAPITAL_CALL_PCT),
+    dueDay: rawDay <= 365 ? rawDay : rawDay - 365,
+    dueYearIndex: clock.yearIndex + (rawDay > 365 ? 1 : 0),
+  };
+}
+
+/**
+ * Engine producer for the annual capital call. Purpose: the world initiates
+ * the obligation once per crop year, so the call is not member-authored. Owner:
+ * co-op Night seam. Sync: the guard key and scheduled id are year-derived, so
+ * a repeated Night pass cannot schedule twice.
+ */
+export function scheduleEngineCoopCapitalCall(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined || coop.equityCents <= 0) return state;
+  if (clock.day !== COOP_CAPITAL_CALL_ISSUE_DAY) return state;
+  const applications = state.programsState?.applications ?? [];
+  const key = `${COOP_CALL_SCHEDULED_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(key)) return state;
+  const terms = coopCapitalCallTerms(state, clock);
+  if (terms.amountCents <= 0) return state;
+  const id = `COOPCALL-ENGINE-${clock.yearIndex}`;
+  const scheduled = state.scheduled.some((item) => item.id === id)
+    ? state.scheduled
+    : [
+        ...state.scheduled,
+        {
+          id,
+          kind: COOP_CAPITAL_CALL_KIND,
+          dueDay: terms.dueDay,
+          dueYearIndex: terms.dueYearIndex,
+          amountCents: terms.amountCents,
+        },
+      ];
+  return withApplications({ ...state, scheduled }, [...applications, key]);
+}
+
+/**
+ * Engine producer for year-end co-op failure. Purpose: a call that actually
+ * defaulted during the year can escalate into a co-op failure without a member
+ * tool. Owner: co-op Night seam. Sync: one failure key per year and the same
+ * applications list the write-down reads.
+ */
+export function scheduleEngineCoopFailure(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined || coop.equityCents <= 0 || clock.day !== 365) {
+    return state;
+  }
+  const applications = state.programsState?.applications ?? [];
+  const key = `${COOP_FAILURE_SCHEDULED_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(key)) return state;
+  const defaulted = applications.some((entry) =>
+    entry.startsWith(`${COOP_CALL_DEFAULT_PREFIX}${clock.yearIndex}:`),
+  );
+  if (!defaulted) return state;
+  return withApplications(state, [
+    ...applications,
+    key,
+    `${COOP_FAILURE_PREFIX}${clock.yearIndex}`,
+  ]);
+}
+
 /** Replaces the applications list while preserving the funds seam. */
 function withApplications(
   state: FarmState,
@@ -49,6 +177,99 @@ function withApplications(
       funds: state.programsState?.funds ?? {},
     },
   };
+}
+
+/** Funds key holding the recoverable balance of a defaulted co-op call. */
+export function coopCallDebtKey(yearIndex: number): string {
+  return `coop_call_default_cents:${yearIndex}`;
+}
+
+/**
+ * Applies one published default consequence after the deferral cap: bounded
+ * equity write-down, standing/reputation hit, and a recoverable debt marker.
+ * Purpose: an unpaid call can no longer simply stop matching. Owner: co-op
+ * Night seam. Sync: the default key is id-derived so it posts exactly once.
+ */
+export function applyCoopCallDefault(
+  state: FarmState,
+  item: ScheduledItemState,
+  clock: SimClock,
+): FarmState {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined) return state;
+  const applications = state.programsState?.applications ?? [];
+  const defaultKey = `${COOP_CALL_DEFAULT_PREFIX}${clock.yearIndex}:${item.id}`;
+  if (applications.includes(defaultKey)) {
+    return {
+      ...state,
+      scheduled: state.scheduled.filter((entry) => entry.id !== item.id),
+    };
+  }
+  const equityPenalty = capitalCallCents(
+    coop.equityCents,
+    COOP_CALL_DEFAULT_EQUITY_PCT,
+  );
+  const writeDownCents = Math.min(
+    Math.max(0, accountBalanceCents(state.ledger, 'coop_equity')),
+    equityPenalty,
+  );
+  const ledger =
+    writeDownCents > 0
+      ? postLedgerEntry(state.ledger, clock, `Co-op call default ${item.id}`, [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: writeDownCents,
+          },
+          {
+            accountId: 'coop_equity',
+            direction: 'credit',
+            amountCents: writeDownCents,
+          },
+        ])
+      : state.ledger;
+  const debtKey = coopCallDebtKey(clock.yearIndex);
+  const funds = {
+    ...(state.programsState?.funds ?? {}),
+    [debtKey]:
+      (state.programsState?.funds?.[debtKey] ?? 0) + (item.amountCents ?? 0),
+  };
+  const settled: FarmState = {
+    ...state,
+    ledger,
+    scheduled: state.scheduled.filter((entry) => entry.id !== item.id),
+    extendedSystems: {
+      ...state.extendedSystems,
+      coop: {
+        ...coop,
+        equityCents: Math.max(0, coop.equityCents - writeDownCents),
+      },
+    },
+    programsState: { applications: [...applications, defaultKey], funds },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-COOP-CALL-DEFAULT-${clock.yearIndex}-${item.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'COOP_CALL_DEFAULT',
+        message: `Co-op capital call ${item.id} defaulted: ${writeDownCents}c equity forfeited, ${COOP_CALL_DEFAULT_STANDING_PENALTY} standing points lost; enablingTool pay_coop_call`,
+      },
+    ],
+  };
+  return adjustReputation(
+    adjustNeighbourStanding(
+      settled,
+      COOP_NEIGHBOUR_ID,
+      -COOP_CALL_DEFAULT_STANDING_PENALTY,
+      clock,
+    ),
+    COUNTERPARTY.coopContract,
+    -COOP_CALL_DEFAULT_STANDING_PENALTY,
+    `co-op call default ${item.id}`,
+    clock,
+  );
 }
 
 // @lat: [[community-welfare#Community and welfare#Cooperatives]]
@@ -72,7 +293,17 @@ export function settleDueCoopCapitalCalls(
     const callCents = item.amountCents ?? 0;
     const deferralKey = `coop_call_deferrals:${item.id}`;
     const deferrals = next.programsState?.funds?.[deferralKey] ?? 0;
-    if (next.finance.cashCents < callCents && deferrals < 3) {
+    if (
+      next.finance.cashCents < callCents &&
+      deferrals >= COOP_CALL_DEFERRAL_CAP
+    ) {
+      next = applyCoopCallDefault(next, item, clock);
+      continue;
+    }
+    if (
+      next.finance.cashCents < callCents &&
+      deferrals < COOP_CALL_DEFERRAL_CAP
+    ) {
       const shiftedDay = Math.min(365, clock.day + 7);
       next = {
         ...next,
@@ -213,24 +444,41 @@ export function writeDownCoopFailure(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'COOP_FAILURE',
-        message: `Co-op failure: ${writeDownCents}c written down (exposure ${exposure.totalExposureCents}c, unpaid checks ${exposure.unpaidCheckExposedCents}c)`,
+        message: `Co-op failure: ${writeDownCents}c written down (exposure ${exposure.totalExposureCents}c, unpaid checks ${exposure.unpaidCheckExposedCents}c); enablingTool join_coop`,
       },
     ],
   };
-  return {
+  const written: FarmState = {
     ...withApplications(next, [...applications, writtenKey]),
     extendedSystems: {
       ...next.extendedSystems,
-      coop: { ...coop, equityCents: 0 },
+      coop: {
+        ...coop,
+        equityCents: 0,
+        membershipShares: 0,
+        failedYearIndex: clock.yearIndex,
+      },
     },
   };
+  return adjustReputation(
+    adjustNeighbourStanding(
+      written,
+      COOP_NEIGHBOUR_ID,
+      -COOP_FAILURE_STANDING_PENALTY,
+      clock,
+    ),
+    COUNTERPARTY.coopContract,
+    -COOP_FAILURE_STANDING_PENALTY,
+    `co-op failure ${clock.yearIndex}`,
+    clock,
+  );
 }
 
 /** Scheduled-item kind used by booked custom-hire contractor work. */
 export const CONTRACTOR_BOOKING_KIND = 'contractor_booking';
 
-/** Single published cancellation rate for locked contractor bookings. */
-export const CONTRACTOR_BOOKING_CANCELLATION_PCT = CONTRACTOR_CANCELLATION_PCT;
+/** Single published cancellation rate for locked contractor bookings. Sync: contractor-capacity.CONTRACTOR_CANCELLATION_PCT; literal avoids an initialization cycle. */
+export const CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25;
 
 /** Small nonzero relevance floor for co-op, contract and diversified levers. */
 export const BASELINE_OPPORTUNITY_RELEVANCE = 5;
@@ -240,6 +488,74 @@ export function contractorBookingCancellationCents(
   lockedCostCents: number,
 ): number {
   return cancellationPenaltyFromCostCents(lockedCostCents);
+}
+
+/**
+ * Applies the 25% forfeiture and -3 contractor standing exactly once when a
+ * locked booking is cancelled or lapses. Owner: this Night/cancel seam, shared
+ * so both paths publish the same disclosed consequence. Sync: the booking is
+ * always removed and the forfeiture notice id is derived from its id, so a
+ * second pass cannot double-charge. An unaffordable forfeiture still costs
+ * standing but never posts a negative cash balance.
+ */
+export function settleBookingForfeiture(
+  state: FarmState,
+  item: ScheduledItemState,
+  clock: SimClock,
+  reason: string,
+): { readonly state: FarmState; readonly penaltyCents: number } {
+  const penaltyCents = contractorBookingCancellationCents(
+    item.amountCents ?? 0,
+  );
+  const affordable = state.finance.cashCents >= penaltyCents;
+  const ledger = affordable
+    ? postLedgerEntry(
+        state.ledger,
+        clock,
+        `Contractor booking forfeiture ${item.id}`,
+        [
+          {
+            accountId: 'contractor_expense',
+            direction: 'debit',
+            amountCents: penaltyCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: penaltyCents },
+        ],
+      )
+    : state.ledger;
+  return {
+    penaltyCents,
+    state: adjustReputation(
+      {
+        ...state,
+        ledger,
+        finance: affordable
+          ? {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            }
+          : state.finance,
+        scheduled: state.scheduled.filter(
+          (scheduled) => scheduled.id !== item.id,
+        ),
+        notices: [
+          ...state.notices,
+          {
+            id: `NOTICE-CONTRACTOR-FORFEIT-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'CONTRACTOR_BOOKING_FORFEITED',
+            message: `${reason}: ${penaltyCents}c forfeited (25%) and contractor standing -3`,
+          },
+        ],
+      },
+      COUNTERPARTY.contractor,
+      -3,
+      reason,
+      clock,
+    ),
+  };
 }
 
 /** Bounded relevance used before a co-op/contract/diversified domain is active. */
@@ -292,7 +608,9 @@ export function contractorBookingWorkOrder(
         ? 'plant'
         : service === 'till' || service === 'tiling'
           ? 'till'
-          : 'haul';
+          : service === 'combine_harvest'
+            ? 'harvest'
+            : 'haul';
   return {
     id: `WO-CONTRACTOR-${item.id}`,
     operation,
@@ -317,7 +635,99 @@ export function contractorBookingWorkOrder(
   };
 }
 
-/** Applies a booked contractor's real field effect when effect inputs exist. */
+/**
+ * Installs the tile system a `tiling` hire pays for on the named field.
+ * Returns null for an already-tiled or frozen field so callers can reject or
+ * fall back without double-posting the drainage asset.
+ */
+export function contractorTileInstallEffect(
+  state: FarmState,
+  fieldId: string,
+  acres: number,
+): {
+  readonly state: FarmState;
+  readonly costCents: number;
+  readonly system: TileSystem;
+  readonly relief: number;
+} | null {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return null;
+  if (field.drainage?.tileInstalled === true) return null;
+  if (field.soil.temperatureC <= 0) return null;
+  const system = DEFAULT_TILE_SYSTEM;
+  const costCents = tileInstallationCostCents(acres, system);
+  const drainage = installTile(
+    field.drainage ?? {
+      acres: field.acres,
+      tileInstalled: false,
+      tile: null,
+      wetSpotFraction: 0,
+      waterwayFraction: 0,
+    },
+    system,
+  );
+  return {
+    state: {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId ? { ...candidate, drainage } : candidate,
+      ),
+    },
+    costCents,
+    system,
+    relief: contractorTileWaterloggingRelief(drainage),
+  };
+}
+
+/**
+ * Returns the completed, booking-bound `spray_field` order that fulfils a
+ * spraying booking. Purpose: a booked spray may only settle against the exact
+ * application the agent recorded through the gated `spray_field` path, never
+ * against an unrelated work order found anywhere in state. Owner: Night
+ * contractor settlement. Sync: both the id and the field must match the
+ * booking item; only a completed order has passed the label/PHI/REI checks.
+ */
+function boundSprayApplication(
+  state: FarmState,
+  item: ScheduledItemState,
+): WorkOrderState | undefined {
+  return state.workOrders.find(
+    (order) =>
+      order.status === 'complete' &&
+      order.fieldId === (item.supplierId ?? '') &&
+      order.effectData?.kind === 'spray_field' &&
+      order.effectData.bookingId === item.id,
+  );
+}
+
+/**
+ * Returns the completed planting order that fulfils a drill/plant booking.
+ * Purpose: the enabling `plant_field` path already consumed seed and passed the
+ * soil/frost gates, so Night must recognise that exact order instead of
+ * synthesizing a stand from unrelated crop inputs. Owner: Night contractor
+ * settlement. Sync: both the booked field and the persisted booking id must
+ * match; an order with another field or no id never qualifies.
+ */
+function boundPlantApplication(
+  state: FarmState,
+  item: ScheduledItemState,
+): WorkOrderState | undefined {
+  return state.workOrders.find(
+    (order) =>
+      order.status === 'complete' &&
+      order.fieldId === (item.supplierId ?? '') &&
+      order.effectData?.kind === 'plant_crop' &&
+      order.effectData.bookingId === item.id,
+  );
+}
+
+/**
+ * Applies a booked contractor's real field effect when effect inputs exist.
+ * Purpose: a `recorded_only` booking settles cost and standing without moving
+ * grain. Owner: Night contractor settlement. Sync: the marker is persisted on
+ * the scheduled item at hire time; legacy items without it fall back to the
+ * recorded-only service ids so older saves settle identically.
+ */
 function contractorBookingFieldEffect(
   state: FarmState,
   item: ScheduledItemState,
@@ -330,13 +740,15 @@ function contractorBookingFieldEffect(
   );
   if (field === undefined) return state;
   const service = item.productId ?? '';
-  if (service === 'spraying') {
-    if (
-      typeof input.sprayProductId !== 'string' ||
-      input.sprayProductId.length === 0 ||
-      !Number.isFinite(input.sprayRateLPerAcre) ||
-      (input.sprayRateLPerAcre ?? 0) <= 0
-    ) {
+  if (
+    item.effectKind === 'recorded_only' ||
+    (item.effectKind === undefined &&
+      (service === 'hauling' || service === 'trucking'))
+  ) {
+    return state;
+  }
+  if (service === 'combine_harvest') {
+    if (input.crops === undefined || field.cropStand?.stage !== 'mature') {
       return state;
     }
     const order = contractorBookingWorkOrder(
@@ -344,38 +756,7 @@ function contractorBookingFieldEffect(
       field.id,
       field.acres,
       clock,
-      {
-        kind: 'spray_field',
-        productId: input.sprayProductId,
-        rateLPerAcre: input.sprayRateLPerAcre ?? 0,
-      },
-    );
-    return applySprayWorkOrder(
-      state,
-      order,
-      order.effectData as Extract<
-        NonNullable<WorkOrderState['effectData']>,
-        { readonly kind: 'spray_field' }
-      >,
-      clock,
-      seed,
-    );
-  }
-  if (service === 'plant' || service === 'drill') {
-    const cropId = input.plantCropId ?? field.cropStand?.cropId;
-    if (cropId === undefined || input.crops === undefined) return state;
-    const order = contractorBookingWorkOrder(
-      item,
-      field.id,
-      field.acres,
-      clock,
-      {
-        kind: 'plant_crop',
-        cropId,
-        seedUnits: input.seedUnits ?? 0,
-        seedUnit: input.seedUnit ?? 'seed',
-        populationFactor: 1,
-      },
+      { kind: 'harvest_crop', cropId: field.cropStand.cropId },
     );
     return applyCropWorkOrderCompletion(
       state,
@@ -386,16 +767,119 @@ function contractorBookingFieldEffect(
       seed,
     );
   }
-  if (service === 'till' || service === 'tiling') {
+  if (service === 'spraying') {
+    // The bound `spray_field` work order already applied the gated application
+    // when it completed. Night settles the fee only; re-applying here would
+    // double-dose the field and would bypass the label gates a second time.
+    return state;
+  }
+  if (service === 'plant' || service === 'drill') {
+    // The bound `plant_field` order already created the stand through the seed
+    // and soil/frost gates. Synthesizing another plant completion here would
+    // mint a stand without seed drawdown and can throw on inconsistent inputs,
+    // aborting the Night tick. Settlement checks the binding before charging.
+    return state;
+  }
+  if (service === 'tiling') {
+    return (
+      contractorTileInstallEffect(state, field.id, field.acres)?.state ?? state
+    );
+  }
+  if (service === 'till') {
+    if (tillageSystemForbids(field, 'till') || !isTrafficable(field.soil)) {
+      return state;
+    }
     const order = contractorBookingWorkOrder(
       item,
       field.id,
-      field.acres,
+      item.acres ?? field.acres,
       clock,
     );
     return applyFieldOperationCompletion(state, order, clock, seed);
   }
   return state;
+}
+
+/**
+ * Pushes a harvest booking to the next Night when the target stand cannot yet
+ * be cut. Owner: Night contractor settlement. Sync: no cash or reputation
+ * moves here; the notice names `hire_contractor`/`advance_one_day` so the agent
+ * can wait for maturity instead of paying for an empty field.
+ */
+function deferUnharvestedContractorBooking(
+  state: FarmState,
+  item: ScheduledItemState,
+  clock: SimClock,
+  stage: string,
+): FarmState {
+  return {
+    ...state,
+    scheduled: state.scheduled.map((scheduled) =>
+      scheduled.id === item.id
+        ? { ...scheduled, dueDay: Math.min(365, clock.day + 1) }
+        : scheduled,
+    ),
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-CONTRACTOR-CROP-NOT-MATURE-${item.id}-${clock.day}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'CONTRACTOR_CROP_NOT_MATURE',
+        message: `Contractor booking ${item.id} deferred: field ${item.supplierId ?? ''} is ${stage}, not mature. Use hire_contractor or advance_one_day; no charge posted.`,
+      },
+    ],
+  };
+}
+
+/**
+ * Defers a drill/plant booking whose enabling `plant_field` work has not
+ * completed. Purpose: a paid booking stays recoverable instead of being charged
+ * for work that never happened. Owner: Night contractor settlement. Sync: the
+ * notice names `plant_field` and the booking id; three defers exhaust the
+ * shared deferral budget and the normal forfeiture path retires the item.
+ */
+function deferAwaitingEnablement(
+  state: FarmState,
+  item: ScheduledItemState,
+  clock: SimClock,
+  deferrals: number,
+): FarmState {
+  if (deferrals >= 3) {
+    return settleBookingForfeiture(
+      state,
+      item,
+      clock,
+      `Contractor booking ${item.id} had no matching plant_field application`,
+    ).state;
+  }
+  return {
+    ...state,
+    scheduled: state.scheduled.map((scheduled) =>
+      scheduled.id === item.id
+        ? { ...scheduled, dueDay: Math.min(365, clock.day + 1) }
+        : scheduled,
+    ),
+    programsState: {
+      applications: state.programsState?.applications ?? [],
+      funds: {
+        ...(state.programsState?.funds ?? {}),
+        [`contractor_booking_deferrals:${item.id}`]: deferrals + 1,
+      },
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-CONTRACTOR-AWAITING-ENABLEMENT-${item.id}-${deferrals}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'CONTRACTOR_BOOKING_AWAITING_ENABLEMENT',
+        message: `Contractor booking ${item.id} awaits plant_field on ${item.supplierId ?? ''}; no charge posted.`,
+      },
+    ],
+  };
 }
 
 /** Charges due contractor bookings at Night and releases their capacity item. */
@@ -410,6 +894,7 @@ export function settleDueContractorBookings(
     (item) =>
       item.kind === CONTRACTOR_BOOKING_KIND &&
       (item.dueYearIndex ?? clock.yearIndex) * 365 + item.dueDay <= now &&
+      Number.isSafeInteger(item.amountCents) &&
       (item.amountCents ?? 0) > 0,
   );
   let next = state;
@@ -426,20 +911,51 @@ export function settleDueContractorBookings(
       now - dueStamp > 7 ||
       (next.finance.cashCents < costCents && deferrals >= 3)
     ) {
+      const forfeiture = settleBookingForfeiture(
+        next,
+        item,
+        clock,
+        `Contractor booking ${item.id} expired unsettled after ${deferrals} deferral(s)`,
+      );
       next = {
-        ...next,
-        scheduled: next.scheduled.filter(
-          (scheduled) => scheduled.id !== item.id,
-        ),
+        ...forfeiture.state,
         notices: [
-          ...next.notices,
+          ...forfeiture.state.notices,
           {
             id: `NOTICE-CONTRACTOR-BOOKING-EXPIRED-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'CONTRACTOR_BOOKING_EXPIRED',
-            message: `Contractor booking ${item.id} expired unsettled after ${deferrals} deferral(s)`,
+            message: `Contractor booking ${item.id} expired unsettled after ${deferrals} deferral(s): ${forfeiture.penaltyCents}c forfeited (25%) and contractor standing -3`,
+          },
+        ],
+      };
+      continue;
+    }
+    const specEndDay = item.contractorSpec?.endDay;
+    if (
+      specEndDay !== undefined &&
+      now >
+        (item.dueYearIndex ?? clock.yearIndex) * 365 + Math.min(365, specEndDay)
+    ) {
+      const forfeiture = settleBookingForfeiture(
+        next,
+        item,
+        clock,
+        `Contractor booking ${item.id} missed its window ending day ${specEndDay}`,
+      );
+      next = {
+        ...forfeiture.state,
+        notices: [
+          ...forfeiture.state.notices,
+          {
+            id: `NOTICE-CONTRACTOR-BOOKING-WINDOW-MISSED-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'CONTRACTOR_BOOKING_WINDOW_MISSED',
+            message: `Contractor booking ${item.id} missed its written window ending day ${specEndDay}: ${forfeiture.penaltyCents}c forfeited (25%) and contractor standing -3`,
           },
         ],
       };
@@ -476,40 +992,210 @@ export function settleDueContractorBookings(
       }
       continue;
     }
-    next = contractorBookingFieldEffect(next, item, clock, seed, effectInput);
+    if (item.productId === 'till') {
+      const target = next.fields.find(
+        (candidate) => candidate.id === (item.supplierId ?? ''),
+      );
+      if (target !== undefined && tillageSystemForbids(target, 'till')) {
+        next = {
+          ...next,
+          scheduled: next.scheduled.filter(
+            (scheduled) => scheduled.id !== item.id,
+          ),
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-CONTRACTOR-TILLAGE-CONFLICT-${item.id}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'CONTRACTOR_TILLAGE_CONFLICT',
+              message: `Contractor booking ${item.id} skipped on ${target.id}: ${tillageConflictReason(target, 'till')}. Use set_tillage_system before booking; no charge posted.`,
+            },
+          ],
+        };
+        continue;
+      }
+      if (target !== undefined && !isTrafficable(target.soil)) {
+        const reason = soilTrafficabilityReason(target.soil);
+        if (deferrals >= 3) {
+          next = settleBookingForfeiture(
+            next,
+            item,
+            clock,
+            `Contractor booking ${item.id} still untrafficable (${reason})`,
+          ).state;
+          continue;
+        }
+        next = {
+          ...next,
+          scheduled: next.scheduled.map((scheduled) =>
+            scheduled.id === item.id
+              ? { ...scheduled, dueDay: Math.min(365, clock.day + 1) }
+              : scheduled,
+          ),
+          programsState: {
+            applications: next.programsState?.applications ?? [],
+            funds: {
+              ...(next.programsState?.funds ?? {}),
+              [deferralKey]: deferrals + 1,
+            },
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-CONTRACTOR-BOOKING-DEFERRED-${item.id}-${deferrals}-soil`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'CONTRACTOR_BOOKING_DEFERRED',
+              message: `Contractor booking ${item.id} deferred one day: field ${target.id} is ${reason}; no charge posted. Use ${reason === 'saturated' ? 'set_drainage_outlet' : 'rest_until_fit'}.`,
+            },
+          ],
+        };
+        continue;
+      }
+    }
+    const isHarvestBooking = item.productId === 'combine_harvest';
+    if (isHarvestBooking) {
+      const target = next.fields.find(
+        (candidate) => candidate.id === (item.supplierId ?? ''),
+      );
+      const stage = target?.cropStand?.stage;
+      if (
+        target === undefined ||
+        stage !== 'mature' ||
+        effectInput.crops === undefined
+      ) {
+        next = deferUnharvestedContractorBooking(
+          next,
+          item,
+          clock,
+          stage ?? 'without a crop stand',
+        );
+        continue;
+      }
+      try {
+        next = contractorBookingFieldEffect(
+          next,
+          item,
+          clock,
+          seed,
+          effectInput,
+        );
+      } catch {
+        next = deferUnharvestedContractorBooking(
+          next,
+          item,
+          clock,
+          'not harvestable',
+        );
+        continue;
+      }
+      const harvested = next.fields.find(
+        (candidate) => candidate.id === (item.supplierId ?? ''),
+      );
+      if (harvested?.cropStand !== undefined) {
+        next = deferUnharvestedContractorBooking(
+          next,
+          item,
+          clock,
+          'not harvestable',
+        );
+        continue;
+      }
+    } else {
+      if (
+        item.productId === 'spraying' &&
+        boundSprayApplication(next, item) === undefined
+      ) {
+        const forfeiture = settleBookingForfeiture(
+          next,
+          item,
+          clock,
+          `Contractor booking ${item.id} had no matching spray_field application`,
+        );
+        next = forfeiture.state;
+        continue;
+      }
+      if (
+        (item.productId === 'drill' || item.productId === 'plant') &&
+        boundPlantApplication(next, item) === undefined
+      ) {
+        next = deferAwaitingEnablement(next, item, clock, deferrals);
+        continue;
+      }
+      try {
+        next = contractorBookingFieldEffect(
+          next,
+          item,
+          clock,
+          seed,
+          effectInput,
+        );
+      } catch {
+        next = deferAwaitingEnablement(next, item, clock, deferrals);
+        continue;
+      }
+    }
+    const recordedOnly =
+      item.effectKind === 'recorded_only' ||
+      (item.effectKind === undefined &&
+        (item.productId === 'hauling' ||
+          item.productId === 'trucking' ||
+          item.productId === 'baling'));
+    const isTiling = item.productId === 'tiling';
+    const tiledField = isTiling
+      ? next.fields.find(
+          (candidate) => candidate.id === (item.supplierId ?? ''),
+        )
+      : undefined;
+    const installed = tiledField?.drainage?.tileInstalled === true;
+    const relief =
+      installed && tiledField?.drainage !== undefined
+        ? contractorTileWaterloggingRelief(tiledField.drainage)
+        : 0;
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
       `Contractor booking ${item.id}`,
       [
         {
-          accountId: 'contractor_expense',
+          accountId: installed ? 'structures' : 'contractor_expense',
           direction: 'debit',
           amountCents: costCents,
         },
         { accountId: 'cash', direction: 'credit', amountCents: costCents },
       ],
     );
-    next = {
-      ...next,
-      ledger,
-      finance: {
-        ...next.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      scheduled: next.scheduled.filter((scheduled) => scheduled.id !== item.id),
-      notices: [
-        ...next.notices,
-        {
-          id: noticeId,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'CONTRACTOR_BOOKING_SETTLED',
-          message: `Contractor booking ${item.id} settled for ${costCents}c`,
+    next = adjustReputation(
+      {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
         },
-      ],
-    };
+        scheduled: next.scheduled.filter(
+          (scheduled) => scheduled.id !== item.id,
+        ),
+        notices: [
+          ...next.notices,
+          {
+            id: noticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'CONTRACTOR_BOOKING_SETTLED',
+            message: `Contractor booking ${item.id} settled for ${costCents}c${installed ? ` (tile waterlogging relief ${relief})` : ''}${recordedOnly ? ': recorded only — no grain moved; deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot' : ''}`,
+          },
+        ],
+      },
+      COUNTERPARTY.contractor,
+      2,
+      'contractor booking honoured',
+      clock,
+    );
   }
   return next;
 }

@@ -86,6 +86,8 @@ export interface StandstillOrderInput {
   readonly pathogen: string;
   readonly standstillDays?: number;
   readonly severity?: number;
+  /** Current clock tick, used only to date a calibrated dairy HPAI milk hold. */
+  readonly currentTick?: number;
 }
 
 /** Structured standstill order result exchanged between livestock reportable callers. */
@@ -95,6 +97,79 @@ export interface StandstillOrderResult {
   readonly standstillDays: number;
   readonly movementBlocked: boolean;
   readonly reason: string;
+  /** Caller clear-flags ignored in favour of the state-owned calibrated response. */
+  readonly ignoredArgs: readonly string[];
+  /** HPAI poultry surveillance radius, published only for a poultry flock. */
+  readonly controlZoneMiles?: number;
+  /** Swine trace-back radius, published only for ASF/PRRS orders. */
+  readonly standstillRadiusMiles?: number;
+}
+
+/**
+ * True when a premises at `distanceMiles` falls inside the herd's persisted
+ * reportable standstill radius. Purpose: give sale and movement gates a
+ * state-derived geographic block for the calibrated ASF/PRRS radius. Owner:
+ * this module; Sync: distances are statute miles, matching standstillMiles.
+ */
+export function insideStandstillRadius(
+  herd: HerdState,
+  distanceMiles: number,
+): boolean {
+  const radius = herd.disease?.standstillRadiusMiles;
+  return (
+    radius !== undefined &&
+    Number.isFinite(distanceMiles) &&
+    distanceMiles >= 0 &&
+    distanceMiles < radius
+  );
+}
+
+/**
+ * Calibrated dairy HPAI milk-hold length in ticks. Purpose: the advertised
+ * 14-day hold is finally wired from the calibrated response instead of being
+ * an unread constant. Owner: reportable disease; Sync: mirrors
+ * `CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays`; a caller cannot shorten
+ * the hold because it is never taken from tool arguments.
+ */
+export function dairyHpaiMilkHoldTicks(): number {
+  return CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays;
+}
+
+/** Dates a dairy HPAI milk hold from `currentTick`; other species are unchanged. */
+export function applyDairyHpaiMilkHold(
+  herd: HerdState,
+  currentTick: number,
+): HerdState {
+  if (herd.speciesId !== 'dairy_cow') return herd;
+  return {
+    ...herd,
+    milkHoldUntilTick: currentTick + dairyHpaiMilkHoldTicks(),
+  };
+}
+
+/** State-derived milk-hold readout for a dairy herd at the current tick. */
+export function milkHoldStatus(
+  herd: HerdState,
+  currentTick: number,
+): {
+  readonly active: boolean;
+  readonly untilTick: number | null;
+  readonly remainingTicks: number;
+} {
+  const until = herd.milkHoldUntilTick;
+  if (
+    herd.speciesId !== 'dairy_cow' ||
+    until === undefined ||
+    !Number.isFinite(until) ||
+    until <= currentTick
+  ) {
+    return { active: false, untilTick: until ?? null, remainingTicks: 0 };
+  }
+  return {
+    active: true,
+    untilTick: until,
+    remainingTicks: Math.ceil(until - currentTick),
+  };
 }
 
 /** Order standstill. */
@@ -102,6 +177,9 @@ export function orderStandstill(
   herd: HerdState,
   input: StandstillOrderInput,
 ): StandstillOrderResult {
+  const ignoredArgs = (['standstillDays'] as const).filter(
+    (key) => input[key] !== undefined,
+  );
   if (!isNotifiablePathogen(input.pathogen)) {
     return {
       herd,
@@ -109,25 +187,59 @@ export function orderStandstill(
       standstillDays: 0,
       movementBlocked: false,
       reason: `${input.pathogen} is not a reportable pathogen`,
+      ignoredArgs,
     };
   }
-  const standstillDays = Math.max(
-    1,
-    Math.floor(input.standstillDays ?? standstillDaysFor(input.pathogen)),
-  );
-  const severity = Math.max(0.1, Math.min(1, input.severity ?? 0.6));
+  // A calibrated reportable response is state-owned: neither an HPAI nor an
+  // ASF/PRRS standstill can be shortened by a caller clear-flag. Only natural,
+  // non-reportable notifiable pathogens keep caller-supplied defaults.
+  const calibratedReportable = isReportablePathogen(input.pathogen);
+  const standstillDays = calibratedReportable
+    ? standstillDaysFor(input.pathogen)
+    : Math.max(
+        1,
+        Math.floor(input.standstillDays ?? standstillDaysFor(input.pathogen)),
+      );
+  const severity =
+    input.pathogen === 'high_path_ai'
+      ? CALIBRATED_DISEASE_RESPONSE.poultryHpai.depopulate
+        ? 1
+        : 0.6
+      : Math.max(0.1, Math.min(1, input.severity ?? 0.6));
+  const poultryHpai =
+    input.pathogen === 'high_path_ai' &&
+    (herd.speciesId === 'broiler' || herd.speciesId === 'layer');
+  const controlZoneMiles = poultryHpai
+    ? CALIBRATED_DISEASE_RESPONSE.poultryHpai.controlZoneMiles
+    : undefined;
+  const standstillRadiusMiles = (
+    SWINE_REPORTABLE_PATHOGENS as readonly string[]
+  ).includes(input.pathogen)
+    ? CALIBRATED_DISEASE_RESPONSE.asfSwine.standstillMiles
+    : undefined;
   const disease: HerdDiseaseState = {
     pathogen: input.pathogen,
     severity,
     daysRemaining: standstillDays,
     quarantined: true,
+    ...(controlZoneMiles === undefined ? {} : { controlZoneMiles }),
+    ...(standstillRadiusMiles === undefined ? {} : { standstillRadiusMiles }),
   };
+  const ordered: HerdState = { ...herd, disease };
   return {
-    herd: { ...herd, disease },
+    // A dairy HPAI order dates a milk-specific hold from the same authoritative
+    // calibrated constant; cow movement stays on the 30-day standstill above.
+    herd:
+      input.pathogen === 'high_path_ai' && herd.speciesId === 'dairy_cow'
+        ? applyDairyHpaiMilkHold(ordered, input.currentTick ?? 0)
+        : ordered,
     reportable: true,
     standstillDays,
     movementBlocked: true,
     reason: `standstill order issued for ${input.pathogen}`,
+    ignoredArgs: calibratedReportable ? ignoredArgs : [],
+    ...(controlZoneMiles === undefined ? {} : { controlZoneMiles }),
+    ...(standstillRadiusMiles === undefined ? {} : { standstillRadiusMiles }),
   };
 }
 
@@ -138,6 +250,10 @@ export interface StandstillStatus {
   readonly daysRemaining: number;
   readonly reportable: boolean;
   readonly movementBlocked: boolean;
+  /** Published surveillance radius; absent for non-HPAI orders. */
+  readonly controlZoneMiles?: number;
+  /** Published ASF/PRRS trace-back radius; absent for other orders. */
+  readonly standstillRadiusMiles?: number;
 }
 
 /** Standstill status. */
@@ -158,6 +274,12 @@ export function standstillStatus(herd: HerdState): StandstillStatus {
     daysRemaining: disease.daysRemaining,
     reportable: isNotifiablePathogen(disease.pathogen),
     movementBlocked: true,
+    ...(disease.controlZoneMiles === undefined
+      ? {}
+      : { controlZoneMiles: disease.controlZoneMiles }),
+    ...(disease.standstillRadiusMiles === undefined
+      ? {}
+      : { standstillRadiusMiles: disease.standstillRadiusMiles }),
   };
 }
 
@@ -187,7 +309,10 @@ export function depopulationPlan(
   if (
     !status.active ||
     !status.reportable ||
-    notifiableClassificationFor(herd) === null
+    notifiableClassificationFor(herd) === null ||
+    (status.pathogen === 'high_path_ai' &&
+      (herd.speciesId === 'broiler' || herd.speciesId === 'layer') &&
+      !CALIBRATED_DISEASE_RESPONSE.poultryHpai.depopulate)
   ) {
     return {
       allowed: false,

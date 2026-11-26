@@ -9,6 +9,11 @@ import {
   protectionProductLabel,
   sprayerCoverageFactor,
 } from '../engine/application-constraints.ts';
+import {
+  bloomSprayHiveRisk,
+  effectiveHives,
+  rentedHivesForField,
+} from '../engine/bees.ts';
 import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
@@ -108,7 +113,9 @@ export function applySprayLabelChecks(input: {
   if (label === undefined) {
     return {
       state: input.state,
-      warnings: [],
+      warnings: [
+        `UNLABELLED_PRODUCT:${input.productId};enablingTool=spray_field`,
+      ],
       modeOfAction: productMode(input.productId) ?? input.productId,
     };
   }
@@ -204,6 +211,35 @@ export function applySprayLabelChecks(input: {
       fieldId: input.field.id,
     });
   }
+  // SB-04: pollinator adjacency is advisory, never a BLOCKING label reason.
+  // Name the active apiary contract so an agent can relocate hives (or accept
+  // the priced bloom hazard) through manage_bees / spray_field.
+  const activeApiaryContracts = (input.state.apiaryContracts ?? []).filter(
+    (contract) =>
+      contract.status === 'accepted' &&
+      contract.yearIndex === input.state.clock.yearIndex &&
+      input.state.clock.day >= contract.startDay &&
+      input.state.clock.day <= contract.endDay,
+  );
+  if (
+    cropId !== undefined &&
+    bloomSprayHiveRisk({
+      cropId,
+      effectiveHives:
+        effectiveHives(input.state.apiary) +
+        rentedHivesForField(
+          input.state,
+          input.field.id,
+          input.state.clock.yearIndex,
+          input.state.clock.day,
+        ),
+      sprayedAtBloom: stage === 'flowering',
+    })
+  ) {
+    warnings.push(
+      `POLLINATOR_ADJACENCY:foraging_hives_near_bloom_spray;apiary_contracts=${activeApiaryContracts.map((contract) => contract.id).join(',') || 'none'};enabling_tools=manage_bees,spray_field`,
+    );
+  }
   // Streaky coverage from an uncalibrated sprayer: misses and burns in one pass.
   if (input.setup !== undefined) {
     const coverage = sprayerCoverageFactor({
@@ -238,12 +274,19 @@ export function applySprayLabelChecks(input: {
  * warns on the same cuts in-module) and retunes nothing.
  */
 export const BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
-  new Set<LabelViolationReason>(['PHI', 'REI', 'PLANT_BACK', 'BUFFER']);
+  new Set<LabelViolationReason>([
+    'PHI',
+    'REI',
+    'PLANT_BACK',
+    'BUFFER',
+    'CROP_UNLABELED',
+  ]);
 
 /**
  * Strict-policy additions: stage cut-offs, pollinator hazards, application
- * rate, annual caps and restricted-use certification refuse rather than being
- * priced. Standard runs keep the legacy priced set.
+ * rate, annual caps, restricted-use certification, wind, rainfast and
+ * inversion refuse rather than being priced. Standard runs keep the legacy
+ * priced set.
  */
 export const STRICT_BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
   new Set<LabelViolationReason>([
@@ -252,6 +295,10 @@ export const STRICT_BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
     'MAX_RATE',
     'ANNUAL_RATE',
     'RUP_UNCERTIFIED',
+    'WIND_SPEED',
+    'DRIFT_OFF_TARGET',
+    'RAINFAST',
+    'INVERSION',
   ]);
 
 /** True when a label cut refuses a zoned order instead of booking. */
@@ -292,10 +339,10 @@ export interface ZoneSprayLegalContext {
  * other cut stays on the legacy BOOK path (`applySprayLabelChecks`, unchanged)
  * so off-label rates keep pricing damage per zone instead of refusing.
  *
- * Unknown plant-back elapsed time never blocks: a missing elapsed-days input
- * means the interval cannot be evaluated, and zoned orders must not refuse on
- * unevaluable data (PHI/REI self-skip the same way when their inputs are
- * absent). Drift geometry is the provisional kernel — no retune here.
+ * Plant-back uses the field's persisted application stamp and required days
+ * when the caller supplies no elapsed-days override, so an active interval no
+ * longer self-skips. A field with no stamp still skips the unevaluable cut.
+ * Drift geometry is the provisional kernel — no retune here.
  */
 export function checkZoneSprayBlocks(input: {
   readonly state: FarmState;
@@ -309,7 +356,13 @@ export function checkZoneSprayBlocks(input: {
 }): { readonly blocks: readonly ZoneSprayBlock[] } {
   const label = CROP_PROTECTION_LABELS[input.productId];
   if (label === undefined) {
-    return { blocks: [] };
+    return {
+      blocks: input.targetZoneIds.map((zoneId) => ({
+        zoneId,
+        reason: 'CROP_UNLABELED' as const,
+        detail: `no crop-protection label published for ${input.productId}`,
+      })),
+    };
   }
   const weather = dailyWeather(input.seed, input.state.clock.day);
   const windMph = weather.windMs * 2.2369362920544;
@@ -365,11 +418,32 @@ export function checkZoneSprayBlocks(input: {
   );
   const blocks: ZoneSprayBlock[] = [];
   const baseLabel = protectionProductLabel(input.productId, label);
-  const productLabel =
-    input.legal?.bufferM === undefined
-      ? baseLabel
-      : { ...baseLabel, bufferM: input.legal.bufferM };
-  const plantBackKnown = input.legal?.plantBackElapsedDays !== undefined;
+  // Plant-back is a state fact: the field carries the application day and the
+  // longest published interval from that spray. A caller cannot make an active
+  // interval disappear by omitting `plantBackElapsedDays`.
+  const plantBackElapsedDays =
+    input.legal?.plantBackElapsedDays ??
+    (input.field.plantBackAppliedDay !== undefined &&
+    input.field.plantBackAppliedYear !== undefined
+      ? (input.state.clock.yearIndex - input.field.plantBackAppliedYear) * 365 +
+        (input.state.clock.day - input.field.plantBackAppliedDay)
+      : undefined);
+  const plantBackKnown = plantBackElapsedDays !== undefined;
+  const requiredPlantBackDays = input.field.plantBackRequiredDays;
+  const productLabel = {
+    ...baseLabel,
+    ...(requiredPlantBackDays !== undefined && plantBackKnown
+      ? {
+          plantBackDays: Math.max(
+            baseLabel.plantBackDays ?? 0,
+            requiredPlantBackDays,
+          ),
+        }
+      : {}),
+    ...(input.legal?.bufferM === undefined
+      ? {}
+      : { bufferM: input.legal.bufferM }),
+  };
   const strict = input.legal?.strict === true;
   for (const zoneId of input.targetZoneIds) {
     const plot = zonePlots.get(zoneId);
@@ -397,9 +471,7 @@ export function checkZoneSprayBlocks(input: {
       rateLbPerAcre: input.rateLPerAcre,
       annualAppliedLbPerAcre:
         plot?.sprayRateByProduct?.[input.productId] ?? fieldAnnualApplied,
-      ...(input.legal?.plantBackElapsedDays === undefined
-        ? {}
-        : { plantBackElapsedDays: input.legal.plantBackElapsedDays }),
+      ...(plantBackElapsedDays === undefined ? {} : { plantBackElapsedDays }),
     };
     // Full scan (not first-refusal): a legal-mirror cut behind an unevaluable
     // PLANT_BACK must still surface per zone.

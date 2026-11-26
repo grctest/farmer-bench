@@ -114,6 +114,18 @@ export const MachineSchema = Type.Object(
     lead_time_days: Type.Integer({ minimum: 0, maximum: 365 }),
     /** On-board fuel tank in litres; null for implements that burn via the tractor. */
     fuel_capacity_l: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+    /** Concurrent animal stalls for a milking parlor; absent on other machines. */
+    stalls: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+    /** Bulk liquid capacity in litres; absent on machines without a tank. */
+    milk_capacity_l: Type.Optional(Type.Integer({ minimum: 1 })),
+    /**
+     * Provisional bare implement weight in kg. Owner: catalog estimate (low
+     * confidence); Sync: only tractor-drawn implements carry it, and the
+     * planting compaction fold reads it when no configured weight is stamped.
+     */
+    implement_weight_kg: Type.Optional(
+      Type.Integer({ minimum: 1, maximum: 20_000 }),
+    ),
     capabilities: Type.Array(OperationSchema, {
       minItems: 1,
       uniqueItems: true,
@@ -216,6 +228,17 @@ function validateMachine(index: number, machine: Machine): void {
   if (machine.power_hp !== null && machine.power_hp <= 0) {
     throw new TypeError(
       `equipment.machines[${index}].power_hp must be positive`,
+    );
+  }
+  // Published capacity is authoritative for work orders: a positive speed
+  // disciplines deep-draft implements so a caller cannot double their acres/h.
+  if (
+    machine.working_speed_kph !== null &&
+    machine.working_speed_kph !== undefined &&
+    !(machine.working_speed_kph > 0)
+  ) {
+    throw new TypeError(
+      `equipment.machines[${index}].working_speed_kph must be positive when published`,
     );
   }
 }

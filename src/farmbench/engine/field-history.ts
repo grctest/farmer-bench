@@ -262,6 +262,47 @@ export function mergeFieldZoneHistoriesToField(
 }
 
 /**
+ * Folds zoned `priorCropHistory` records into the legacy field store so the
+ * rotation helpers (which read `fieldHistory`) see a zoned cover termination.
+ * Purpose: in `realism_v1` a terminated zone previously wrote only its own
+ * history, leaving the +2% quality / -0.05 weed carryover unreachable.
+ * Owner: engine/field-history. Sync: dedupe on (cropId, yearIndex), bound to
+ * four seasons like `withFieldHistory`, and ignore zones without records.
+ */
+export function mergePriorCropHistoriesToField(
+  zones: readonly {
+    readonly priorCropHistory?: readonly FieldHistoryEntry[];
+  }[],
+  fieldHistory: readonly FieldHistoryEntry[] | undefined,
+): FieldHistoryEntry[] {
+  const series: FieldHistoryEntry[] = [...(fieldHistory ?? [])];
+  const seen = new Set(
+    series.map((entry) => `${entry.cropId}:${entry.yearIndex}`),
+  );
+  for (const zone of zones) {
+    for (const entry of zone.priorCropHistory ?? []) {
+      const key = `${entry.cropId}:${entry.yearIndex}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      series.push(entry);
+    }
+  }
+  const latest = new Map<number, FieldHistoryEntry>();
+  for (const record of [...series].sort(
+    (earlierRecord, laterRecord) =>
+      earlierRecord.yearIndex - laterRecord.yearIndex,
+  )) {
+    latest.set(record.yearIndex, record);
+  }
+  return [...latest.values()]
+    .sort(
+      (earlierRecord, laterRecord) =>
+        earlierRecord.yearIndex - laterRecord.yearIndex,
+    )
+    .slice(-4);
+}
+
+/**
  * Records a harvest on a field, keyed by zone when `zoneId` names a zone in
  * `field.zones`. The zone series appends the record and `fieldHistory`
  * refreshes as the legacy merge of all zone series; without a zone id (or

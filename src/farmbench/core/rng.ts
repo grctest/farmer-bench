@@ -76,6 +76,7 @@ export const RNG_STREAMS = [
   'labour.cert',
   'forage',
   'forage.spoilage',
+  'forage.combustion',
   'hatchery',
   'predation',
   'consult.reliability',

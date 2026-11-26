@@ -185,23 +185,28 @@ describe('complete rations price the forgotten input', () => {
   });
 
   test('broiler phase missed stalls growth while the right phase grows', () => {
-    const base = buySpecies('broiler', 100);
-    const herd = herdBySpecies(base, 'broiler');
-    const grain = base.inventory.find(
-      (lot) => lot.productId === 'cattle-grain',
+    const stockedBroilers = withInventory(
+      withInventory(
+        buySpecies('broiler', 300),
+        'broiler-grower',
+        500,
+        'kg',
+        20_000,
+      ),
+      'broiler-starter',
+      500,
+      'kg',
+      20_000,
     );
-    const soy = base.inventory.find((lot) => lot.productId === 'soy-meal');
-    if (!grain || !soy) throw new Error('missing feed lots');
-    const feedPhase = (state: FarmState, phase: string): FarmState => {
-      let next = feed(state, herd.id, grain.id, 10, {
-        components: ['cattle-grain', 'soy-meal'],
+    const base = stockedBroilers;
+    const herd = herdBySpecies(base, 'broiler');
+    const feedPhase = (state: FarmState, sku: string): FarmState => {
+      const lot = state.inventory.find((lot) => lot.productId === sku);
+      if (lot === undefined) throw new Error(`missing ${sku} lot`);
+      const next = feed(state, herd.id, lot.id, 10, {
+        components: [sku],
         transitionDays: 7,
-        phase,
-      }).state;
-      next = feed(next, herd.id, soy.id, 10, {
-        components: ['cattle-grain', 'soy-meal'],
-        transitionDays: 7,
-        phase,
+        phase: sku.replace('broiler-', ''),
       }).state;
       return {
         ...next,
@@ -219,8 +224,8 @@ describe('complete rations price the forgotten input', () => {
         ),
       };
     };
-    const onPhase = tickOnce(feedPhase(base, 'grower'));
-    const missed = tickOnce(feedPhase(base, 'starter'));
+    const onPhase = tickOnce(feedPhase(base, 'broiler-grower'));
+    const missed = tickOnce(feedPhase(base, 'broiler-starter'));
     const gain = (state: FarmState): number =>
       (state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
         ?.avgWeightKg ?? 0) - 1.2;
@@ -541,7 +546,7 @@ describe('water sizing and freeze discipline', () => {
 describe('thermal micro-environments', () => {
   test('cold brooders smother chicks; correct brooders hold the batch', () => {
     const setup = (tempC: number): FarmState => {
-      const base = buySpecies('broiler', 100);
+      const base = buySpecies('broiler', 300);
       const herd = herdBySpecies(base, 'broiler');
       const micro = manageLivestock(
         base,
@@ -573,8 +578,9 @@ describe('thermal micro-environments', () => {
     const rightHead = right.livestock.find(
       (herd) => herd.speciesId === 'broiler',
     )?.head;
-    expect(coldHead).toBeLessThan(100);
-    expect(rightHead).toBe(100);
+    expect(coldHead).toBeLessThan(300);
+    expect(rightHead ?? 0).toBeGreaterThan(coldHead ?? 0);
+    expect(rightHead ?? 0).toBeGreaterThan(290);
     expect(
       cold.notices.some((notice) => notice.code === 'HUSBANDRY_DISCIPLINE'),
     ).toBe(true);

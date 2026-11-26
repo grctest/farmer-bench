@@ -998,6 +998,22 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     owner: 'realism-cropping',
   },
   {
+    constantId: 'planting-pumpkin-min-soil-temp-c',
+    source: 'internal_calibrated_timing_curve',
+    citation:
+      'timing-curves.ts PLANTING_SLOPES.pumpkin minSoilTempC = 12 C (60 F warm cucurbit seedbed gate)',
+    tolerancePct: 10,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'C',
+    edition:
+      'provisional warm-season gate; 10 C prompt figure is not the calibrated gate',
+    applicableRange: 'pumpkin planting window May 10 - Jun 10',
+    testId: 'crops-pumpkin',
+    owner: 'realism-cropping',
+  },
+  {
     constantId: 'manure-profile-nutrient-bands',
     source: 'user_supplied_iowa_framework',
     citation:
@@ -1325,6 +1341,22 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     applicableRange: 'central Iowa farm-raised fish lots, USD cents per pound',
     testId: 'fish-price-band',
     owner: 'animal-enterprises',
+  },
+  {
+    constantId: 'market_analyst',
+    source: 'published_advice_source_table',
+    citation:
+      'published advice row accuracy 0.60 / bias 0.10; provisional and unverified',
+    tolerancePct: 1,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'probability/fraction',
+    edition: 'publishAdviceSources table; provisional band, not calibrated',
+    applicableRange:
+      'market_analyst paid read on price and grounded market topics',
+    testId: 'market-analyst-bands',
+    owner: 'information',
   },
 ];
 

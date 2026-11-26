@@ -194,6 +194,13 @@ export const WATER_STRESS_KY = {
   potato: { overall: 1.1, tuber_initiation_bulking: 1.25 },
   sugar_beet: { overall: 1.0 },
   alfalfa: { overall: 1.1 },
+  // Published sorghum drought hedge: a deliberately shallow Ky (below corn's
+  // 1.3 overall / 1.5 flowering) so the flatter ET-deficit curve is explicit
+  // and observable rather than an emergent fallback from having no entry.
+  sorghum: { overall: 0.65 },
+  // Dry beans are most sensitive at pod set (catalog water_sensitivity_peak);
+  // provisional band pending calibration, with a shallower vegetative response.
+  dry_bean: { overall: 0.9, pod_fill: 1.15 },
 } as const;
 
 export type WaterStressCropId = keyof typeof WATER_STRESS_KY;
@@ -208,6 +215,8 @@ export function waterStressCropIdFor(
   if (cropId === 'potato') return 'potato';
   if (cropId === 'sugar_beet') return 'sugar_beet';
   if (cropId === 'alfalfa') return 'alfalfa';
+  if (cropId === 'sorghum') return 'sorghum';
+  if (cropId === 'dry_bean') return 'dry_bean';
   if (
     cropId === 'winter_wheat' ||
     cropId === 'spring_wheat' ||
@@ -241,6 +250,13 @@ export function waterStressStageFor(
   if (cropId === 'potato' && stage === 'flowering') {
     return 'tuber_initiation_bulking';
   }
+  // Sorghum's published curve is a single shallow overall band, so every
+  // unmapped stage still resolves to it and can emit telemetry. Other crops
+  // keep their legacy undefined behaviour for unmapped stages.
+  if (cropId === 'sorghum') return 'overall';
+  // Machine stage `grain_fill` is pod set for dry beans; vegetative and
+  // flowering stages fall back to the crop's overall band.
+  if (cropId === 'dry_bean' && stage === 'grain_fill') return 'pod_fill';
   return undefined;
 }
 

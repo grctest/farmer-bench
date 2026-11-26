@@ -1,11 +1,15 @@
 /** Foundation tool entries for post-A-H seams; E2 owns the livestock/apiary/chains entries. */
 import { readFileSync } from 'node:fs';
 import {
+  APIARY_CHORE_PHASE_CAP,
+  splitGate,
+} from '../../engine/apiary-gates.ts';
+import {
   buyerStanding,
   extractionLabour,
   honeyGrade,
 } from '../../engine/apiary-quality.ts';
-import { deriveSplitReady, deriveWinterRisk } from '../../engine/bees.ts';
+import { deriveWinterRisk } from '../../engine/bees.ts';
 import {
   careDutyCoverage,
   careStatus,
@@ -19,6 +23,11 @@ import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
+import {
+  contractorAdjustedRemainingPct,
+  contractorQuotedRateCents,
+  contractorWeekQuote,
+} from '../../engine/contractor-capacity.ts';
 import { droughtForageFactor } from '../../engine/grazing.ts';
 import { herdWorkFor } from '../../engine/herd-work.ts';
 import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
@@ -70,6 +79,7 @@ import {
   reserveQualityReport,
   waterFreezeFraction,
 } from '../../engine/livestock-reserves.ts';
+import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
@@ -84,7 +94,9 @@ import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
+  type ToolInvocationContext,
 } from '../registry-types.ts';
+import { PUBLISHED_CONTRACTOR_SERVICES } from './advanced-systems.ts';
 
 interface FoundationPlaceholder {
   readonly order: number;
@@ -149,7 +161,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'competitors',
     action: 'get_shared_market',
     description:
-      'Report the shared competitor market, labour, contractor and elevator arena.',
+      'Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included).',
   },
   {
     order: 137,
@@ -369,6 +381,7 @@ function herdStatus(
                 daysBred: herd.breeding.daysBred,
               },
         daysOpen: herd.daysOpen ?? null,
+        animalTag: herd.animalTag ?? null,
         calvingIntervalDays: herd.calvingIntervalDays ?? null,
         rebreedingPressure: herd.rebreedingPressure ?? null,
         scc: herd.scc ?? null,
@@ -568,6 +581,7 @@ function apiaryQuality(state: FarmState, colonyId: string) {
             yearsTrading: 1,
           })
         : { score: prior.score, band: prior.band };
+    const gate = splitGate(entry, state.clock.ticks);
     return {
       colonyId: entry.colony.id,
       honeyGrade: grade.grade,
@@ -587,11 +601,15 @@ function apiaryQuality(state: FarmState, colonyId: string) {
         entry.honeyWithdrawalUntilTick !== undefined &&
         entry.honeyWithdrawalUntilTick > state.clock.ticks,
       placement: entry.placement ?? null,
-      splitReady: deriveSplitReady(entry, state.clock.ticks),
+      splitReady: gate.ready,
+      splitBlockers: gate.blockers,
       winterRisk: deriveWinterRisk(entry),
-      enablingTool: deriveSplitReady(entry, state.clock.ticks)
-        ? 'manage_bees action=split'
-        : null,
+      geographyBasis: entry.geographyBasis ?? null,
+      forageDearthTicks: entry.forageDearthTicks ?? 0,
+      choreCount: entry.choreCount ?? 0,
+      choreCapacityBound: (entry.choreCount ?? 0) > APIARY_CHORE_PHASE_CAP,
+      directChargeChores: true,
+      enablingTool: gate.ready ? 'manage_bees action=split' : null,
     };
   });
 }
@@ -609,14 +627,98 @@ function runConfigReport(state: FarmState) {
 }
 
 /** Shared market report. */
-function sharedMarketReport(state: FarmState) {
+function sharedMarketReport(state: FarmState, context?: ToolInvocationContext) {
   const arena = state.competitors;
   const summary = competitorArenaSummary(arena);
+  const contractorWeekIndex = Math.max(
+    0,
+    Math.floor((state.clock.day - 1) / 7),
+  );
+  const seed = context?.seed ?? 'farmbench';
+  const contractorScore = getCounterpartyReputation(state, 'contractor').score;
+  const contractorSource =
+    (arena?.competitors?.length ?? 0) > 0
+      ? 'npc_arena'
+      : 'seeded_regional_market';
+  const drillWeeks = Array.from({ length: 8 }, (_unused, offset) => {
+    const weekIndex = contractorWeekIndex + offset;
+    const quote = contractorWeekQuote(
+      seed,
+      'drill',
+      weekIndex,
+      state.clock.yearIndex,
+    );
+    const bookedCrewDays = state.scheduled
+      .filter(
+        (item) =>
+          item.kind === 'contractor_booking' &&
+          item.productId === 'drill' &&
+          (item.dueYearIndex ?? state.clock.yearIndex) ===
+            state.clock.yearIndex &&
+          item.weekIndex === weekIndex,
+      )
+      .reduce((total, item) => total + (item.quantity ?? 0), 0);
+    const remainingCapacityPct = contractorAdjustedRemainingPct(quote, {
+      bookedCrewDays,
+      contractorScore,
+    });
+    return {
+      ...quote,
+      remainingCapacityPct,
+      quotedRateCents:
+        remainingCapacityPct > 0
+          ? contractorQuotedRateCents(quote.baseRateCents, remainingCapacityPct)
+          : 0,
+    };
+  });
   return {
     ...summary,
     day: arena?.lastUpdateDay ?? state.clock.day,
     yearIndex: arena?.lastUpdateYearIndex ?? state.clock.yearIndex,
     competitors: publicCompetitorRows(arena),
+    contractorWeekIndex,
+    contractorCapacity: PUBLISHED_CONTRACTOR_SERVICES.map((service) => {
+      const quote = contractorWeekQuote(
+        seed,
+        service,
+        contractorWeekIndex,
+        state.clock.yearIndex,
+      );
+      const bookedCrewDays = state.scheduled
+        .filter(
+          (item) =>
+            item.kind === 'contractor_booking' &&
+            item.productId === service &&
+            (item.dueYearIndex ?? state.clock.yearIndex) ===
+              state.clock.yearIndex &&
+            Math.floor(((item.dueDay ?? 1) - 1) / 7) === contractorWeekIndex,
+        )
+        .reduce((total, item) => total + (item.quantity ?? 0), 0);
+      const remainingCapacityPct = contractorAdjustedRemainingPct(quote, {
+        bookedCrewDays,
+        contractorScore,
+      });
+      return {
+        ...quote,
+        remainingCapacityPct,
+        quotedRateCents:
+          remainingCapacityPct > 0
+            ? contractorQuotedRateCents(
+                quote.baseRateCents,
+                remainingCapacityPct,
+              )
+            : 0,
+      };
+    }),
+    contractor: {
+      service: 'drill',
+      firstWeek: contractorWeekIndex,
+      weekCount: drillWeeks.length,
+      weeks: drillWeeks,
+      contractorSource,
+      contractorScore,
+    },
+    contractorSource,
   };
 }
 
@@ -815,7 +917,7 @@ function invokeE2(
     return { state, code: 'OK', data: runConfigReport(state) };
   }
   if (name === 'get_shared_market') {
-    return { state, code: 'OK', data: sharedMarketReport(state) };
+    return { state, code: 'OK', data: sharedMarketReport(state, context) };
   }
   if (name === 'get_elevator_slots') {
     const dayValue = input['day'] ?? input['dayIndex'];

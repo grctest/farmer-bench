@@ -30,6 +30,7 @@ import {
   commodityReferenceMovePct,
   macroAdjustedUnitPriceCents,
 } from './input-market.ts';
+import type { StructureState } from './state/storage-state.ts';
 import type {
   FarmState,
   MachineState,
@@ -46,11 +47,57 @@ declare module './state/land-state.ts' {
   interface MachineState {
     readonly mudWorkHours?: number;
     readonly weatherWearDeltaPct?: number;
+    /**
+     * Cold-start failure risk as a percentage (0..100).
+     * Purpose: observation and the cold-start alert compare this against a
+     * published percent threshold. Owner: machinery-system writes it from the
+     * fraction returned by `coldStartFailureRisk`, scaled by 100. Sync: alert
+     * and status readouts interpret the value as percent, never as a fraction.
+     */
     readonly coldStartRiskPct?: number;
+    /**
+     * Winter-exposure eligibility independent of the diesel fuel regime.
+     * Purpose: tractor-fed implements have no `fuelTankL` but still freeze,
+     * so lay-up and overnight exposure must reach them. Owner: machinery;
+     * starting/acquisition handlers stamp it. Sync: read wherever cold loss
+     * is applied, together with the fuel-tank gate for powered machines.
+     */
+    readonly winterExposureEligible?: boolean;
     readonly layUpRequested?: boolean;
     readonly lastColdExposureYearIndex?: number;
     readonly lastColdExposureDay?: number;
     readonly coldExposureCount?: number;
+    /**
+     * Milking-parlor operating seams. Purpose: carry the catalog stall count,
+     * the current session's cow count and the day's operator-hours so milking
+     * is a bounded, state-derived operation rather than an instant flag check.
+     * Owner: the dairy/machinery domain; stamps come from acquisition and the
+     * collect handler. Sync: session counters reset when the day changes and
+     * never exceed `parlorStalls` from the catalog row.
+     */
+    readonly parlorStalls?: number;
+    readonly parlorSessionCows?: number;
+    readonly parlorSessionYearIndex?: number;
+    readonly parlorSessionDay?: number;
+    readonly parlorOperatorHoursToday?: number;
+    /** Vacuum/liner calibration seam for a parlor; overdue settings raise SCC. */
+    readonly vacuumKpa?: number;
+    readonly linerHours?: number;
+    /** Bulk-tank litres available/used, derived from the catalog milk capacity. */
+    readonly milkCapacityL?: number;
+    readonly milkUsedL?: number;
+    /**
+     * Sprayer winterising seam. Purpose: "lay-up drains and protects the
+     * spray system" is represented as state, not just a protective boolean.
+     * Owner: the machinery domain; written by lay_up_machine and the Night
+     * lay-up pass. Sync: the year index follows `layUpYearIndex`, and the
+     * existing laidUp gate is what blocks spraying until the next season.
+     */
+    readonly sprayerLayUp?: {
+      readonly tankDrained: boolean;
+      readonly chemicalSegregated: boolean;
+      readonly layUpYearIndex: number;
+    };
   }
 }
 
@@ -197,7 +244,15 @@ export function applyMachineWear(
   };
 }
 
-/** Returns breakdown probability for the supplied operating hours. */
+/**
+ * Returns breakdown probability for the supplied operating hours.
+ *
+ * Purpose: the condition/hours hazard layer consumed by the Night failure roll.
+ * Owner: machinery domain; the engine adds neglect and cold uplift afterwards
+ * and applies its own combined cap. Sync: this helper's standalone cap is 0.25
+ * while `createMachinerySystem` caps the uplifted combined probability at 0.6 —
+ * the two limits are distinct layers and are not interchangeable.
+ */
 export function breakdownHazard(machine: MachineState, hours: number): number {
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError(
@@ -210,7 +265,14 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
   return Math.min(0.25, 0.01 + 0.15 * conditionFactor * hoursFactor);
 }
 
-/** Returns the work-rate modifier for a machine's condition band. */
+/**
+ * Returns the work-rate modifier for a machine's condition band.
+ * Purpose: converts persisted condition into slower progress for 40-69 and a
+ * flat 1.0 at 70+. Owner: engine/machinery. Sync: the 0.8 floor below 40 is a
+ * legacy progress clamp, NOT an availability signal — `machineGrounded`
+ * (GROUNDED_CONDITION = 40) is the binding gate that refuses a grounded baler
+ * at activation, so callers must never read this 0.8 as "the baler can work".
+ */
 export function machineWorkRateFactor(condition: number): number {
   if (!Number.isFinite(condition) || condition < 0 || condition > 100) {
     throw new RangeError('machine condition must be between 0 and 100');
@@ -218,6 +280,50 @@ export function machineWorkRateFactor(condition: number): number {
   if (condition >= 70) return 1;
   const bandCondition = Math.max(40, condition);
   return 0.8 + ((bandCondition - 40) / 30) * 0.1;
+}
+
+/**
+ * Published dairy crew time per 40 cows per milking (hours), midpoint of the
+ * 2–3 h band. Purpose: gives a collect action a state-derived operator-hour
+ * cost instead of a caller-supplied economics value. Owner: engine/machinery.
+ * Sync: used by `parlorMilkingHours` and the parlor collect gate; the divisor
+ * is 40 head and the result scales linearly with head and daily cadence.
+ */
+export const PARLOR_HOURS_PER_40_COWS = 2.5;
+
+/**
+ * Operator-hours for one day's milking of a herd through the parlor.
+ * Purpose: bounds the advertised throughput so a 40-cow 2× day consumes the
+ * published crew time. Owner: engine/machinery. Sync: cadence is the herd's
+ * persisted 2/3 value, never a caller argument; hours are rounded up to 0.01.
+ */
+export function parlorMilkingHours(
+  head: number,
+  milkingsPerDay: 2 | 3,
+): number {
+  const cows = Number.isFinite(head) ? Math.max(0, Math.floor(head)) : 0;
+  const hours = (cows * PARLOR_HOURS_PER_40_COWS * milkingsPerDay) / 40;
+  return Math.ceil(hours * 100) / 100;
+}
+
+/**
+ * Whether a leased machine's term has ended on the supplied calendar date.
+ * Purpose: lets milking and capability gates refuse a returned parlor before
+ * the Night lease-return pass removes it. Owner: engine/machinery. Sync: the
+ * same expiry seams `lease_machine` stamps and `machineryLeaseNight` reads.
+ */
+export function parlorLeaseExpired(
+  machine: MachineState,
+  yearIndex: number,
+  day: number,
+): boolean {
+  if (machine.leased !== true) return false;
+  const expiryYear = machine.leaseExpiryYearIndex;
+  const expiryDay = machine.leaseExpiryDay;
+  if (expiryYear === undefined || expiryDay === undefined) return false;
+  return (
+    expiryYear < yearIndex || (expiryYear === yearIndex && expiryDay <= day)
+  );
 }
 
 /** Rolls whether a machine breaks down during a work window. */
@@ -252,29 +358,80 @@ export function repairMachine(
   };
 }
 
-/** Returns the stable full-condition value basis for a machine. */
-export function fullConditionValueCents(machine: MachineState): number {
-  if (machine.fullConditionValueCents !== undefined) {
-    return machine.fullConditionValueCents;
-  }
-  return machine.condition > 0
-    ? (machine.resaleValueCents * 100) / machine.condition
-    : machine.resaleValueCents;
+/**
+ * Minimal valued-asset shape shared by machines and fixed structures.
+ * Purpose: gives one valuation authority to resale, repair quotes and condition
+ * writes across both asset families. Owner: engine/machinery. Sync: both basis
+ * spellings are accepted so a structure and a machine price from the same
+ * stable full-condition value instead of a caller-supplied economics value.
+ */
+export interface ValuedAsset {
+  readonly condition: number;
+  readonly resaleValueCents: number;
+  readonly fullConditionValueCents?: number;
+  readonly fullResaleValueCents?: number;
 }
 
-/** Estimates machinery resale value after accounting for its current condition. */
+/** Returns the stable full-condition value basis for a valued asset. */
+export function assetFullConditionValueCents(asset: ValuedAsset): number {
+  const stamped = asset.fullConditionValueCents ?? asset.fullResaleValueCents;
+  if (stamped !== undefined) return stamped;
+  return asset.condition > 0
+    ? (asset.resaleValueCents * 100) / asset.condition
+    : asset.resaleValueCents;
+}
+
+/** Returns the stable full-condition value basis for a machine. */
+export function fullConditionValueCents(machine: MachineState): number {
+  return assetFullConditionValueCents(machine);
+}
+
+/** Estimates resale value after accounting for an asset's current condition. */
 export function resaleValueAtCondition(
-  machine: MachineState,
+  asset: ValuedAsset,
   condition: number,
 ): number {
   return Math.max(
     0,
     Math.round(
-      (fullConditionValueCents(machine) *
+      (assetFullConditionValueCents(asset) *
         Math.max(0, Math.min(100, condition))) /
         100,
     ),
   );
+}
+
+/**
+ * Canonical structure gross quote at its current condition. Purpose: the
+ * `sell_structure` handler must price from the same full-condition basis as NAV
+ * instead of a handler-local helper; owner: machinery valuation; sync: reads
+ * `fullResaleValueCents` when stamped and falls back to booked resale value.
+ */
+export function structureResaleValueAtCondition(
+  structure: StructureState,
+  condition: number = structure.condition,
+): number {
+  return resaleValueAtCondition(structure, condition);
+}
+
+/**
+ * Canonical condition write for a fixed structure. Purpose: storm, wear and
+ * repair must recompute resale from one stable basis so a damaged-basis repair
+ * cannot mint NAV. Owner: engine/machinery valuation. Sync: stamps the basis
+ * alongside the new condition; resale and sale quote read the same figure.
+ */
+export function applyStructureConditionWrite<T extends ValuedAsset>(
+  structure: T,
+  condition: number,
+): T & { readonly fullResaleValueCents: number } {
+  const bounded = Math.max(0, Math.min(100, condition));
+  const basis = assetFullConditionValueCents(structure);
+  return {
+    ...structure,
+    condition: bounded,
+    resaleValueCents: Math.round((basis * bounded) / 100),
+    fullResaleValueCents: basis,
+  };
 }
 
 /**
@@ -300,12 +457,17 @@ export function withRecomputedResale(
 /**
  * Realistic cash resale basis: condition once, then hours/age depreciation and
  * the published resale haircut. NAV and sale quote share this basis so a paper
- * value can never exceed what the machine actually fetches.
+ * value can never exceed what the machine actually fetches. Leased kit owns no
+ * equity, so it is deliberately worth zero here even though its full-condition
+ * basis still prices repairs; keeping this one write zero also holds NAV at zero.
+ * Owner: the machinery domain. Sync: every condition write routes through
+ * `withRecomputedResale`, so this guard alone prevents a leased-asset NAV mint.
  */
 export function realisticResaleValueCents(
   machine: MachineState,
   condition: number,
 ): number {
+  if (machine.leased === true) return 0;
   return appraisalResaleCents({
     appraisalCents: resaleValueAtCondition(machine, condition),
     engineHours: Math.max(0, machine.engineHours ?? 0),
@@ -402,9 +564,35 @@ export function machineGrounded(machine: MachineState): boolean {
   return machine.condition < GROUNDED_CONDITION;
 }
 
-/** Whether routine service is overdue on hours (500 km element is tracked by trucks). */
+/**
+ * Whether a machine is stored for the given crop year. Purpose: keeps a laid-up
+ * unit out of work capacity and binding until the year rolls over. Owner: the
+ * machinery domain stamps `laidUp`/`layUpYearIndex`; scheduler consumers only
+ * read them. Sync: the year comparison must match `state.clock.yearIndex` so a
+ * prior-year lay-up never leaves a phantom slot in the next season.
+ */
+export function machineLaidUpForYear(
+  machine: MachineState,
+  yearIndex: number,
+): boolean {
+  return machine.laidUp === true && machine.layUpYearIndex === yearIndex;
+}
+
+/**
+ * Whether routine service is overdue on either published interval. Purpose:
+ * gives the 100-hour and 500-km clocks a live work-availability consequence.
+ * Owner: the machinery domain; the odometer is additive state in km. Sync:
+ * the 500 km threshold must match `MACHINE_SERVICE_DISTANCE_KM` and the
+ * odometer must reset whenever a service clears the hour clock.
+ */
 export function machineServiceOverdue(machine: MachineState): boolean {
-  return machineHoursUntilService(machine) <= 0;
+  if (machineHoursUntilService(machine) <= 0) return true;
+  const odometer = machine.odometerKm;
+  return (
+    odometer !== undefined &&
+    Number.isFinite(odometer) &&
+    odometer >= MACHINE_SERVICE_DISTANCE_KM
+  );
 }
 
 /**
@@ -434,6 +622,41 @@ export const HEADER_SWITCH_HOURS = 1;
 
 /** Travel speed assumed for the field-edge switch trip (km/h). */
 export const SWITCH_TRAVEL_KMH = 8;
+
+/** Catalog view needed to resolve a machine's published road speed. */
+export interface TravelSpeedEquipmentView {
+  readonly machines: readonly {
+    readonly id: string;
+    readonly working_speed_kph?: number | null;
+  }[];
+}
+
+/**
+ * Explicit fallback road speed when the catalog has no usable speed for the
+ * equipment. Purpose: a named seam instead of silently reusing a planner's 6
+ * or the switch trip's 8 kph. Owner: the machinery domain. Sync: callers must
+ * pass catalog `working_speed_kph` first; this value is only the last resort.
+ */
+export const FALLBACK_TRAVEL_SPEED_KMH = 8;
+
+/**
+ * Resolves a machine's travel speed from its catalog `working_speed_kph`.
+ * Purpose: makes the published road-speed rating drive time and distance.
+ * Owner: the machinery domain; the catalog is authoritative and any fallback
+ * is explicit and shared. Sync: match by `equipmentId`, never a caller label.
+ */
+export function travelSpeedKphFor(
+  equipmentId: string | undefined,
+  equipment: TravelSpeedEquipmentView | undefined,
+): number {
+  const speed = equipment?.machines.find(
+    (item) => item.id === equipmentId,
+  )?.working_speed_kph;
+  if (typeof speed === 'number' && Number.isFinite(speed) && speed > 0) {
+    return speed;
+  }
+  return FALLBACK_TRAVEL_SPEED_KMH;
+}
 
 /** Named configure code variant used across machinery. */
 export type ConfigureCode =
@@ -469,6 +692,11 @@ export function checkMachineConfigure(input: {
   readonly currentHeaderId?: string | undefined;
   readonly nextAttachmentId?: string | undefined;
   readonly nextHeaderId?: string | undefined;
+  readonly switchTravelKmh?: number | undefined;
+  /** Catalog `mount` of the header being fitted; `combine` requires a combine. */
+  readonly headerMount?: string | null | undefined;
+  /** Catalog `kind` of the power unit the header would be fitted to. */
+  readonly powerUnitKind?: string | undefined;
 }): ConfigureCheck {
   const {
     powerHp,
@@ -479,6 +707,9 @@ export function checkMachineConfigure(input: {
     currentHeaderId,
     nextAttachmentId,
     nextHeaderId,
+    switchTravelKmh,
+    headerMount,
+    powerUnitKind,
   } = input;
   if (
     nextAttachmentId !== undefined &&
@@ -507,6 +738,21 @@ export function checkMachineConfigure(input: {
       reason: `implement cannot perform ${operation}`,
     };
   }
+  // A header's published `mount: combine` is a hard runtime rule, not just a
+  // catalog-load invariant: a tractor (or any other power unit) must never
+  // claim a combine header. Legacy callers with no catalog still pass.
+  if (
+    nextHeaderId !== undefined &&
+    headerMount === 'combine' &&
+    powerUnitKind !== undefined &&
+    powerUnitKind !== 'combine'
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      reason: 'header requires combine mount',
+    };
+  }
   const attachChanged =
     nextAttachmentId !== undefined && nextAttachmentId !== currentAttachmentId;
   const headerChanged =
@@ -517,7 +763,16 @@ export function checkMachineConfigure(input: {
   return {
     ok: true,
     switchHours,
-    switchKm: Math.round(switchHours * SWITCH_TRAVEL_KMH * 100) / 100,
+    switchKm:
+      Math.round(
+        switchHours *
+          (typeof switchTravelKmh === 'number' &&
+          Number.isFinite(switchTravelKmh) &&
+          switchTravelKmh > 0
+            ? switchTravelKmh
+            : SWITCH_TRAVEL_KMH) *
+          100,
+      ) / 100,
     attachChanged,
     headerChanged,
   };
@@ -614,7 +869,15 @@ export function dealerRepairQuoteCents(
   );
 }
 
-/** Increase in machinery NAV when a repair restores condition. */
+/**
+ * Increase in machinery NAV when a repair restores condition.
+ *
+ * Purpose: the repair readout must match the scored machinery bucket, which
+ * uses the haircut/hours basis in `realisticResaleValueCents`. Owner: machinery
+ * valuation; `withRecomputedResale` is the only condition-write site. Sync:
+ * scoring and the repair tool both consume this helper, so switching basis
+ * here moves both figures together.
+ */
 export function repairValueGainCents(
   machine: MachineState,
   conditionGainApplied: number,
@@ -625,8 +888,8 @@ export function repairValueGainCents(
   );
   return Math.max(
     0,
-    resaleValueAtCondition(machine, restoredCondition) -
-      resaleValueAtCondition(machine, machine.condition),
+    realisticResaleValueCents(machine, restoredCondition) -
+      realisticResaleValueCents(machine, machine.condition),
   );
 }
 
@@ -709,6 +972,12 @@ export const MACHINE_FACTORY_OPTIONS: readonly MachineFactoryOption[] = [
     weightKg: 15,
     priceCents: 120_000,
   },
+  {
+    id: 'calibration_kit',
+    label: 'Dealer calibration kit',
+    weightKg: 30,
+    priceCents: 35_000,
+  },
 ];
 
 /** Looks up factory options by id, failing closed on unknown ids. */
@@ -722,6 +991,24 @@ export function resolveFactoryOptions(
     }
     return found;
   });
+}
+
+/**
+ * First factory option whose capability requirement the machine cannot meet.
+ * Purpose: one authority for configure and acquisition so a kit cannot be
+ * bolted onto an incapable unit through a different entry point. Owner: the
+ * machinery domain; Sync: the capability strings come from the catalog machine
+ * row and the option rows in MACHINE_FACTORY_OPTIONS.
+ */
+export function factoryOptionCapabilityMismatch(
+  ids: readonly string[],
+  capabilities: readonly string[],
+): string | undefined {
+  return resolveFactoryOptions(ids).find(
+    (option) =>
+      option.requiresCapability !== undefined &&
+      !capabilities.includes(option.requiresCapability),
+  )?.id;
 }
 
 /** Summed weight and price deltas for a set of factory options. */
@@ -839,6 +1126,13 @@ export interface DieselQuoteInput {
  * The single diesel quote shared by input orders and yard-fuel/refuel paths:
  * catalog base when published (120c/L otherwise), then the fuel/supply-shock
  * price multiplier and the same macro coupling `placeInputOrder` applies.
+ *
+ * Purpose: canonical price authority for every diesel purchase, so a catalog
+ * diesel base moves `refuel` quotes without a second price table. Owner: the
+ * machinery domain (this symbol lives here; `fuel-pricing.ts` owns the constant
+ * `DIESEL_PRICE_CENTS_PER_L` and `fuelDeliveryCostCents`, not this function).
+ * Sync: 120c/L is the published fallback, not a fixed price; delivery adds
+ * `FUEL_DELIVERY_FEE_CENTS_PER_L` on the yard-fuel path.
  */
 export function dieselQuoteCentsPerL(input: DieselQuoteInput): number {
   const catalogCents = input.catalogProduct?.base_price?.amount_cents;
@@ -1001,6 +1295,17 @@ export function coldStartFailureRisk(
 ): number {
   if (!freezing) return 0;
   return winterDiesel ? 0 : 0.25;
+}
+
+/**
+ * Residual-water freeze risk for implements without onboard diesel.
+ * Purpose: a tractor-fed sprayer still carries water/chemical in the boom, so
+ * an unstored freezing night can damage it even with no gelling fuel.
+ * Owner: machinery. Sync: shares the published 0.25 freezing risk band with
+ * `coldStartFailureRisk`; the lay-up seam clears eligibility consequences.
+ */
+export function sprayerWaterFreezeRisk(freezing: boolean): number {
+  return freezing ? 0.25 : 0;
 }
 
 /**
@@ -1368,9 +1673,31 @@ export function machineOdometerKm(machine: MachineState): number | null {
 }
 
 /**
+ * Adds field-work distance to the additive odometer at the published seam.
+ * Purpose: the ruleset-agnostic accumulation used by the nightly odometer pass
+ * so the 500 km service clock is reachable in `standard` as well as realism.
+ * Owner: the machinery domain; units are km at `MACHINE_ODOMETER_KM_PER_HOUR`.
+ * Sync: callers must pass active field-work hours, never caller-supplied cash.
+ */
+export function accumulateMachineOdometerKm(
+  machine: MachineState,
+  hours: number,
+): MachineState {
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('operating hours must be finite and non-negative');
+  }
+  if (hours === 0) return machine;
+  const next =
+    Math.round(
+      ((machine.odometerKm ?? 0) + hours * MACHINE_ODOMETER_KM_PER_HOUR) * 100,
+    ) / 100;
+  return { ...machine, odometerKm: next };
+}
+
+/**
  * Records field-work distance on the additive observer odometer.
- * Standard returns the machine unchanged (byte-identical, no odometer drift);
- * realism_v1 accumulates `hours * MACHINE_ODOMETER_KM_PER_HOUR`.
+ * The explicit-ruleset entry point keeps the legacy contract: only realism_v1
+ * accumulates here; the shared nightly pass uses `accumulateMachineOdometerKm`.
  */
 export function recordMachineDistanceKm(
   machine: MachineState,
@@ -1381,10 +1708,5 @@ export function recordMachineDistanceKm(
     throw new RangeError('operating hours must be finite and non-negative');
   }
   if (rulesetId !== 'realism_v1') return machine;
-  if (hours === 0) return machine;
-  const next =
-    Math.round(
-      ((machine.odometerKm ?? 0) + hours * MACHINE_ODOMETER_KM_PER_HOUR) * 100,
-    ) / 100;
-  return { ...machine, odometerKm: next };
+  return accumulateMachineOdometerKm(machine, hours);
 }

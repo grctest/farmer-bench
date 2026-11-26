@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { type CropCatalog, CropCatalogSchema } from './schemas.ts';
+import { assertSeedPopulations } from './seed-populations.ts';
 import { validateCatalogValue } from './validate.ts';
 
 // @lat: [[catalog-loaders#Catalog loaders#Calendar, crops, varieties]]
@@ -96,6 +97,9 @@ export function parseCropCatalog(value: unknown): CropCatalog {
     if (ids.has(crop.id)) {
       throw new TypeError(`Duplicate crop ID: ${crop.id}`);
     }
+    // Seed-population acceptance is a load-time invariant so a rate that can
+    // no longer establish a stand is rejected before any work order prices it.
+    assertSeedPopulations([crop]);
     ids.add(crop.id);
     if (crop.gdd.upper_c <= crop.gdd.base_c) {
       throw new RangeError(
@@ -172,6 +176,20 @@ export function findCropDefinition(
 /** True when the crop needs specialty quality/cost bands instead of grain rules. */
 export function isSpecialtyCrop(cropId: string): boolean {
   return SPECIALTY_CROP_IDS.includes(cropId);
+}
+
+/**
+ * Ids mirroring the catalog `storage_sensitive` identity flag, for engine
+ * Night passes that have no catalog context. Purpose: lets storage spoilage
+ * and grade aging price the advertised dry-bean fragility without a tool
+ * dependency. Owner: catalog identity; Sync: must match `flags` in
+ * `data/crops/*.json` and the literal in `catalog/schemas.ts`.
+ */
+export const STORAGE_SENSITIVE_CROP_IDS: readonly string[] = ['dry_bean'];
+
+/** True when a crop carries the catalog `storage_sensitive` identity flag. */
+export function isStorageSensitiveCrop(cropId: string): boolean {
+  return STORAGE_SENSITIVE_CROP_IDS.includes(cropId);
 }
 
 /** Calendar window converted to inclusive crop-year run days. */

@@ -1,7 +1,17 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
+import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
+import { dryingFuelGalPerBuPerPoint } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
-import { grainGradeAfterDrying } from './crop-quality.ts';
+import {
+  grainGradeAfterDrying,
+  grainMoistureBandsForCrop,
+  isOilseedWeightLot,
+  oilseedLbPerBushel,
+} from './crop-quality.ts';
 import { gradeDiscountTableCents } from './elevator.ts';
+import { lotBinTemperatureC } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
@@ -41,11 +51,21 @@ export interface DryingEstimate {
 /** Provisional single-shift dryer throughput used when no dryer state is supplied. */
 export const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
 /**
- * Single calibrated dryer fuel rate in gallons per bushel per moisture point.
- * Every metered drying path reads this accessor; callers with a measured rate
- * pass their own value to the shared batch-fuel formula.
+ * Engine-owned ceiling on bushels a single operating window can accept.
+ * Purpose: an agent cannot dry an arbitrarily large lot in one call by naming
+ * a huge `availableHours`; the ceiling is a published limit, not caller input.
+ * Owner: drying; Sync: default window hours x provisional hourly throughput.
  */
-export const DRYER_FUEL_GALLONS_PER_BU_PER_POINT = 0.02;
+export const MAX_DRYER_BUSHELS_PER_CALL =
+  PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR * 10;
+/**
+ * Single calibrated dryer fuel rate in gallons per bushel per moisture point.
+ * Purpose: one authority for every metered drying path; the literal band lives
+ * in `calibrated-livestock.ts` so a band change moves gallons, ledger burn and
+ * readouts together. Owner: calibrated machinery; Sync: this constant is a
+ * derived alias, never an independent hardcoded rate.
+ */
+export const DRYER_FUEL_GALLONS_PER_BU_PER_POINT = dryingFuelGalPerBuPerPoint();
 
 /** Calculates the cost of drying grain from its current moisture level. */
 export function dryingCostCents(
@@ -72,6 +92,36 @@ export function safeStorageMoisture(
   assertPercentage(moisturePct, 'moisture');
   assertPercentage(maxMoisturePct, 'maximum moisture');
   return moisturePct <= maxMoisturePct;
+}
+
+/**
+ * Removes a lot's wet-holding clock once drying or aeration reaches its
+ * catalog safe-moisture ceiling. Purpose: a dry lot must stop paying wet-bin
+ * spoilage and heating notices; owner: drying; sync: only grain/oilseed
+ * profiles with a published safe limit can clear a clock, so unprofiled lots
+ * keep their clock rather than being silently declared safe.
+ */
+export function clearWetClockIfDry<T extends InventoryLotState>(
+  lot: T,
+  moisturePct: number,
+): T {
+  if (lot.wetHoldingHours === undefined || !Number.isFinite(moisturePct)) {
+    return lot;
+  }
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === lot.productId &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
+  );
+  const safeMaxPct = profile?.safe_storage_moisture_pct?.max;
+  if (safeMaxPct === undefined || safeMaxPct === null) return lot;
+  if (!safeStorageMoisture(moisturePct, safeMaxPct)) return lot;
+  return {
+    ...lot,
+    wetHoldingHours: undefined,
+    wetHoldingLimitHours: undefined,
+  };
 }
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
@@ -219,12 +269,21 @@ export const AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24;
 /** Provisional hourly wet-bin spoilage rate used when a lot is aerated out of the wet window. */
 export const WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001;
 
+/**
+ * Extra next-day spoilage for a lot whose crop carries the catalog
+ * `storage_sensitive` identity flag. Purpose: makes the advertised identity
+ * flag consequential in the buyer-facing risk readout. Owner: drying;
+ * Sync: keep consistent with crop flag semantics in `catalog/schemas.ts`.
+ */
+export const STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER = 1.25;
+
 /** Inputs to the one-lot night-shrink loss shared with the market Night pass. */
 export interface GrainNightShrinkInput {
   readonly lot: InventoryLotState;
   readonly prepMultiplier: number;
   readonly moistureSpreadPct: number;
   readonly stagedOutdoor: boolean;
+  readonly storageSensitive?: boolean;
 }
 
 /**
@@ -233,7 +292,7 @@ export interface GrainNightShrinkInput {
  * Root weight units go through the unit-aware bin helper instead of being
  * skipped. The market Night pass calls this so there is one shrink formula.
  */
-export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
+function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
   readonly loss: number;
   readonly mixingShare: number;
 } {
@@ -303,6 +362,45 @@ export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
   };
 }
 
+/**
+ * Night shrink with the catalog `storage_sensitive` acceleration applied.
+ * Purpose: the market Night pass prices a flagged lot as more fragile than an
+ * otherwise identical ordinary grain lot. Owner: drying; Sync: multiplier
+ * tracks the catalog flag semantics in `catalog/crops.ts`.
+ */
+export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
+  readonly loss: number;
+  readonly mixingShare: number;
+} {
+  // Pounds-denominated oilseed lots use the same one canonical curve on their
+  // bushel-equivalent quantity, then the loss is converted back to pounds.
+  const lbPerBu = isOilseedWeightLot(input.lot)
+    ? oilseedLbPerBushel(input.lot.productId)
+    : undefined;
+  if (lbPerBu !== undefined) {
+    const normalized = grainNightShrinkLoss({
+      ...input,
+      lot: {
+        ...input.lot,
+        unit: 'bu',
+        quantity: input.lot.quantity / lbPerBu,
+      },
+    });
+    return {
+      loss: Math.round(normalized.loss * lbPerBu),
+      mixingShare: normalized.mixingShare,
+    };
+  }
+  const base = grainNightShrinkLossBase(input);
+  const multiplier = input.storageSensitive
+    ? STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER
+    : 1;
+  return {
+    loss: Math.round(base.loss * multiplier),
+    mixingShare: base.mixingShare,
+  };
+}
+
 /** Share of reference price retained at a grade, used to reprice aerated lots. */
 function gradeValueRetention(grade: string | null | undefined): number {
   const discount =
@@ -361,11 +459,17 @@ export function dryGrainLot(
       ? priorPaid
       : 0) + estimate.dryingCostCents;
   const updatedLot: InventoryLotState & { dryingFeePaidCents?: number } = {
-    ...lot,
+    ...clearWetClockIfDry(lot, estimate.targetMoisturePct),
     quantity: quantityBu,
     moisturePct: estimate.targetMoisturePct,
     valueCents: Math.round(pricePerBu * quantityBu),
-    grade: grainGradeAfterDrying(lot.grade, estimate.targetMoisturePct),
+    grade: grainGradeAfterDrying(
+      lot.grade,
+      estimate.targetMoisturePct,
+      lot.productId === 'sorghum'
+        ? grainMoistureBandsForCrop(lot.productId).safeMaxPct
+        : undefined,
+    ),
     ...(dryingFeePaidCents > 0 ? { dryingFeePaidCents } : {}),
   };
   return {
@@ -398,9 +502,13 @@ export function dryerBatchHours(
   return hours;
 }
 
-/** Returns the single calibrated dryer fuel rate for unmetered batches. */
+/**
+ * Returns the single calibrated dryer fuel rate for unmetered batches.
+ * Purpose: the one accessor drying estimates, batch plans and ledger settlement
+ * read, so no caller label or duplicated constant can move the burn.
+ */
 export function dryerFuelGallonsPerBuPerPoint(): number {
-  return DRYER_FUEL_GALLONS_PER_BU_PER_POINT;
+  return dryingFuelGalPerBuPerPoint();
 }
 
 /** The one metered batch-fuel formula shared by gallons and litres callers. */
@@ -464,6 +572,8 @@ export interface DryerBatchPlan {
   readonly overflowBu: number;
   readonly dryingHours: number;
   readonly fuelLitres: number;
+  /** Effective hours after the engine cap; disclosed so an oversized caller value is visible. */
+  readonly availableHours: number;
 }
 
 /** Plans a batch against dryer throughput and available operating hours. */
@@ -493,9 +603,15 @@ export function planDryerBatch(
   if (!Number.isFinite(quantityBu) || quantityBu < 0) {
     throw new RangeError('grain quantity must be finite and non-negative');
   }
+  // Engine-owned hard cap: a caller may shorten a window but never extend it
+  // past the published per-call bushel ceiling with an oversized hour value.
+  const effectiveHours = Math.min(
+    availableHours,
+    MAX_DRYER_BUSHELS_PER_CALL / dryer.capacityBuPerHour,
+  );
   const acceptedBu = Math.min(
     quantityBu,
-    dryer.capacityBuPerHour * availableHours,
+    dryer.capacityBuPerHour * effectiveHours,
   );
   const pointsRemoved = Math.max(0, moisturePct - targetMoisturePct);
   return {
@@ -503,6 +619,7 @@ export function planDryerBatch(
     acceptedBu,
     overflowBu: quantityBu - acceptedBu,
     dryingHours: acceptedBu / dryer.capacityBuPerHour,
+    availableHours: effectiveHours,
     fuelLitres: dryerBatchFuelAmount(
       acceptedBu,
       pointsRemoved,
@@ -584,6 +701,40 @@ export function mycotoxinRiskIndex(
   return Math.min(100, Math.max(0, index));
 }
 
+/**
+ * Single sale-grade gate shared by every grain outlet. Purpose: a suspect lot
+ * is graded `sample` at spot, elevator, direct and Night limit-order fills
+ * alike, using only persisted lot state; owner: drying; sync: uses the same
+ * mycotoxin threshold and state-derived bin temperature as the risk readout.
+ */
+export function effectiveGradeForLot(
+  lot: Pick<
+    InventoryLotState,
+    | 'productId'
+    | 'grade'
+    | 'moisturePct'
+    | 'wetHoldingHours'
+    | 'grainTemperatureC'
+  > &
+    Partial<Parameters<typeof lotBinTemperatureC>[0]>,
+): string {
+  const grade =
+    typeof lot.grade === 'string' && lot.grade.length > 0
+      ? lot.grade
+      : 'US No. 1';
+  if (typeof lot.moisturePct !== 'number') return grade;
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) => candidate.crop_id === lot.productId,
+  );
+  if (profile?.handling_class === 'produce') return grade;
+  const risk = mycotoxinRiskIndex(
+    lot.moisturePct,
+    lotBinTemperatureC(lot),
+    lot.wetHoldingHours ?? 0,
+  );
+  return risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade;
+}
+
 /** Wet-holding clock fields carried by a wet lot from harvest onward. */
 export interface WetHoldingClockFields {
   readonly wetHoldingHours: number;
@@ -656,6 +807,7 @@ export interface GrainStorageRiskReadout {
   readonly mycotoxinRiskIndex: number;
   readonly siloHeatingRisk: boolean;
   readonly nextDaySpoilagePct: number;
+  readonly storageSensitive?: boolean;
   readonly sampleGradeSuspected: boolean;
   readonly status:
     | 'unknown'
@@ -680,6 +832,7 @@ export function grainStorageRiskReadout(
     | 'wetHoldingLimitHours'
   >,
   grainTemperatureC: number = 25,
+  storageSensitive: boolean = false,
 ): GrainStorageRiskReadout {
   const moisturePct =
     typeof lot.moisturePct === 'number' &&
@@ -702,7 +855,13 @@ export function grainStorageRiskReadout(
       ? 0
       : wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR);
   const nextDaySpoilagePct =
-    lot.quantity > 0 ? Math.round((nextDayLoss / lot.quantity) * 1000) / 10 : 0;
+    lot.quantity > 0
+      ? Math.round(
+          (nextDayLoss / lot.quantity) *
+            (storageSensitive ? STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER : 1) *
+            1000,
+        ) / 10
+      : 0;
   const status =
     moisturePct === null
       ? 'unknown'
@@ -721,6 +880,7 @@ export function grainStorageRiskReadout(
     mycotoxinRiskIndex: riskIndex,
     siloHeatingRisk: heating,
     nextDaySpoilagePct,
+    ...(storageSensitive ? { storageSensitive: true as const } : {}),
     sampleGradeSuspected: riskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
     status,
   };
@@ -730,9 +890,14 @@ export function grainStorageRiskReadout(
 export function preSaleStorageRiskView(
   inventory: readonly InventoryLotState[],
   grainTemperatureC: number = 25,
+  isStorageSensitive?: (cropId: string) => boolean,
 ): readonly GrainStorageRiskReadout[] {
   return inventory.map((lot) =>
-    grainStorageRiskReadout(lot, grainTemperatureC),
+    grainStorageRiskReadout(
+      lot,
+      grainTemperatureC,
+      isStorageSensitive?.(lot.productId) ?? false,
+    ),
   );
 }
 
@@ -761,8 +926,34 @@ export interface HeatDamageInput {
 }
 
 /**
- * Heat-damage realization: high dryer temperatures on wet grain produce
- * stress cracks and quality discounts. Returns the damaged share in [0, 1].
+ * Published drying-air ceiling from the dry-bean grain-handling profile.
+ * Purpose: the engine, not the caller, owns the enforced heat-damage onset;
+ * an effective air temperature above this band damages wet grain.
+ * Owner: drying; Sync: mirrors `handling_notes` in
+ * `catalog/data/grain-handling.json` and the guide's published ceiling.
+ */
+export const MAX_DRYING_AIR_TEMP_C = 35;
+
+/**
+ * Effective drying-air temperature from persisted dryer state. Purpose: the
+ * caller cannot bypass the ceiling by naming a comfortable `dryingTempC`;
+ * only a state-derived temperature can exceed it. Owner: drying; Sync: the
+ * ceiling constant above is the safe default when no dryer setting exists.
+ */
+export function effectiveDryingAirTempC(
+  stateDryer: Readonly<Record<string, unknown>> | undefined,
+): number {
+  const setting = stateDryer?.['airTemperatureC'];
+  if (typeof setting !== 'number' || !Number.isFinite(setting)) {
+    return MAX_DRYING_AIR_TEMP_C;
+  }
+  return Math.max(0, Math.min(120, setting));
+}
+
+/**
+ * Heat-damage realization: drying air above the published 35 C ceiling on wet
+ * grain produces stress cracks and quality discounts. Returns 0 at or below
+ * the ceiling; the damaged share is bounded in [0, 1].
  */
 export function heatDamageShare(input: HeatDamageInput): number {
   assertPercentage(input.moisturePct, 'grain moisture');
@@ -772,10 +963,34 @@ export function heatDamageShare(input: HeatDamageInput): number {
   if (!Number.isFinite(input.exposureHours) || input.exposureHours < 0) {
     throw new RangeError('exposure hours must be finite and non-negative');
   }
-  if (input.dryingTempC <= 60 || input.exposureHours === 0) return 0;
-  const heat = (input.dryingTempC - 60) / 40;
+  if (input.dryingTempC <= MAX_DRYING_AIR_TEMP_C || input.exposureHours === 0) {
+    return 0;
+  }
+  const heat = (input.dryingTempC - MAX_DRYING_AIR_TEMP_C) / 40;
   const wetness = Math.max(0, input.moisturePct - 15) / 10 + 0.5;
   return Math.max(0, Math.min(1, heat * wetness * input.exposureHours * 0.05));
+}
+
+/** Idempotency stamp written once to a lot that took heat damage. */
+export interface DryingHeatDamageStamp {
+  readonly tempC: number;
+  readonly share: number;
+  readonly moisturePct: number;
+}
+
+/**
+ * Decides whether a batch may apply a heat-damage haircut. Purpose: a no-op
+ * re-dry of an already dry lot and a repeated call on a stamped batch must not
+ * compound the discount; only a genuinely wetter batch may re-stamp. Owner:
+ * drying; Sync: the stamp's `moisturePct` is the pre-dry moisture of that batch.
+ */
+export function dryingHeatDamageApplies(
+  moisturePointsRemoved: number,
+  moisturePct: number,
+  prior?: DryingHeatDamageStamp,
+): boolean {
+  if (moisturePointsRemoved <= 0) return false;
+  return prior === undefined || moisturePct > prior.moisturePct;
 }
 
 /** Structured commercial drying schedule exchanged between drying callers. */
@@ -814,6 +1029,32 @@ export function commercialDryingFeeCents(
     schedule.perPointCentsPerBu * moisturePointsRemoved +
     schedule.handlingCentsPerBu;
   return Math.round(quantityBu * perBu);
+}
+
+/**
+ * Builds the commercial drying schedule from a published fee band or flat fee.
+ * Purpose: the catalog band is the only price authority for both the commercial
+ * quote and elevator settlement, so neither path can be overridden by a caller.
+ * Owner: drying; Sync: a `null` band falls back to the published flat fee.
+ */
+export function commercialScheduleFromFeeBand(
+  centsPerBuPerPoint: number | null | undefined,
+  flatCentsPerBu: number = 0,
+): CommercialDryingSchedule {
+  const base =
+    Number.isFinite(flatCentsPerBu) && flatCentsPerBu >= 0
+      ? Math.round(flatCentsPerBu)
+      : 0;
+  const perPoint =
+    typeof centsPerBuPerPoint === 'number' &&
+    Number.isFinite(centsPerBuPerPoint)
+      ? Math.max(0, Math.round(centsPerBuPerPoint))
+      : 0;
+  return {
+    baseCentsPerBu: base,
+    perPointCentsPerBu: perPoint,
+    handlingCentsPerBu: 0,
+  };
 }
 
 /** Structured storage valuation input exchanged between drying callers. */
@@ -951,7 +1192,13 @@ export function aerateGrainLot(
       { accountId: 'cash', direction: 'credit', amountCents: fanCostCents },
     ],
   );
-  const aeratedGrade = grainGradeAfterDrying(lot.grade, moisturePct);
+  const aeratedGrade = grainGradeAfterDrying(
+    lot.grade,
+    moisturePct,
+    lot.productId === 'sorghum'
+      ? grainMoistureBandsForCrop(lot.productId).safeMaxPct
+      : undefined,
+  );
   const quantity =
     moisturePct < lot.moisturePct && lot.moisturePct < 100
       ? Math.round(
@@ -978,7 +1225,7 @@ export function aerateGrainLot(
       inventory: state.inventory.map((candidate) =>
         candidate.id === lot.id
           ? {
-              ...candidate,
+              ...clearWetClockIfDry(candidate, moisturePct),
               quantity,
               valueCents,
               moisturePct,

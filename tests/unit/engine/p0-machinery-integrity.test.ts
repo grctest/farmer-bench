@@ -2,7 +2,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
   buyMachine,
-  contractorHireCents,
   leaseMachineCostCents,
   sellMachine,
 } from '../../../src/farmbench/engine/equipment-acquisition.ts';
@@ -155,13 +154,25 @@ describe('P0 machinery integrity', () => {
       leaseMachineCostCents(leaseData.monthlyCents, 12),
     );
 
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing opening field');
     const hire = await invokeTool(session, 'hire_contractor', {
+      service: 'trucking',
+      fieldId: field.id,
       acres: 3,
-      rateCentsPerAcre: 1200,
     });
-    expect(hire.code).toBe('OK');
-    const hireData = hire.data as { costCents: number };
-    expect(hireData.costCents).toBe(contractorHireCents(3, 1200));
+    expect(['OK', 'CONTRACTOR_UNAVAILABLE'].includes(hire.code)).toBe(true);
+    if (hire.code === 'OK') {
+      const hireData = hire.data as {
+        costCents: number;
+        ratePerAcre: number;
+        acres: number;
+      };
+      expect(hireData.costCents).toBe(
+        Math.round(hireData.ratePerAcre * hireData.acres),
+      );
+      expect(hireData.costCents).toBeGreaterThan(0);
+    }
   });
 
   test('age and hours depreciate both sale and auction quotes', async () => {

@@ -813,7 +813,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_labour_compliance',
       phase: 'M/A/E',
       description:
-        'File an employment record (minimum_wage_report, guest_worker_plan). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.',
+        'File an employment record (minimum_wage_report, guest_worker_plan, pesticide_applicator_filing). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const filingId = stringArgAny(input, 'filingId', 'filing_id');
@@ -844,7 +844,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_ppe',
       phase: 'M/A/E',
       description:
-        'Buy PPE stock (respirator, gloves, goggles, hearing) that lowers the hazard rate for dangerous farm work.',
+        'Buy PPE stock (respirator, gloves, goggles, hearing, applicator_respirator) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const result = buyPPE(

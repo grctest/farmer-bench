@@ -337,7 +337,7 @@ describe('T7 evasion pricing: unreported moves commit, spread, and lose on avera
   /** One evasion from the banned flock to a fresh contacted broiler flock. */
   function evade(state: FarmState, seed: string): FarmState {
     void seed;
-    const contacted = buySpecies(state, 'broiler', 10);
+    const contacted = buySpecies(state, 'broiler', 300);
     const contactedHerd = contacted.livestock.find(
       (herd) => herd.speciesId === 'broiler',
     );

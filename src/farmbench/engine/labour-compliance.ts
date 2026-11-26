@@ -20,6 +20,7 @@ import type { FarmState } from './state/types.ts';
 export const LABOUR_FILING_IDS = [
   'minimum_wage_report',
   'guest_worker_plan',
+  'pesticide_applicator_filing',
 ] as const;
 
 /** One employment filing id. */
@@ -61,6 +62,13 @@ export const LABOUR_FILING_REQUIREMENTS: readonly LabourFilingRequirement[] = [
     dueDay: 120,
     dailyPenaltyCents: 2000,
     penaltyCapCents: 50000,
+  },
+  {
+    id: 'pesticide_applicator_filing',
+    name: 'Pesticide applicator record (provisional estimate/low)',
+    dueDay: 90,
+    dailyPenaltyCents: 2000,
+    penaltyCapCents: 60000,
   },
 ];
 
@@ -135,6 +143,14 @@ export const PPE_PROFILES: Readonly<
   gloves: { label: 'Chemical gloves', costCents: 1200, hazardFactor: 0.8 },
   goggles: { label: 'Eye protection', costCents: 900, hazardFactor: 0.85 },
   hearing: { label: 'Hearing protection', costCents: 1500, hazardFactor: 0.9 },
+  // Provisional estimate/low: applicator-only chemical respirator. Purpose:
+  // pesticide handling needs a dedicated line, not generic hearing protection.
+  // Sync: the spray activation gate reads this id; `buy_ppe` exposes it.
+  applicator_respirator: {
+    label: 'Chemical applicator respirator',
+    costCents: 6500,
+    hazardFactor: 0.35,
+  },
 };
 
 /** Employed headcount that can be issued PPE. */
@@ -160,6 +176,22 @@ export function ppeHazardFactor(state: FarmState): number {
     }
   }
   return factor;
+}
+
+/**
+ * True when applicator respirator stock covers the working crew.
+ * Purpose: a spray booking may not consume a machine/operator slot while the
+ * pesticide-specific PPE is missing; a caller-declared `ppe` cannot substitute.
+ * Owner: engine/labour-compliance. Sync: the id must remain a `PPE_PROFILES`
+ * key and the quantity cap comes from `usablePPEQuantity`.
+ */
+export function sprayPPEStocked(state: FarmState): boolean {
+  const stock = state.extendedSystems?.labourCompliance?.ppe ?? [];
+  return stock.some(
+    (line) =>
+      line.ppeId === 'applicator_respirator' &&
+      usablePPEQuantity(state, line) >= 1,
+  );
 }
 
 /** Agent-visible PPE allocation and hazard summary. */

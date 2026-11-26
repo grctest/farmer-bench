@@ -8,6 +8,7 @@ import {
   isWorkerSpecialtyId,
   runDutyRound,
   setSpendLimit,
+  setSprayStandingDuty,
   setStandingDuty,
   setWorkerSpecialty,
   standingDutiesFor,
@@ -21,8 +22,10 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { laborToolEntries } from './labor.ts';
 
 export { advanceStandingDuties, withinSpendAuthority, workerSkillFactor };
 
@@ -36,17 +39,56 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_workforce',
       phase: 'M/A/E',
       description:
-        'Workforce depth: book a standing care duty with a rotation, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, or pay for a seeded certification exam.',
+        'Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation, book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, read a worker status, or pay for a seeded certification exam.',
       invoke: (
         state: FarmState,
         args: unknown,
-        context?: { seed?: string },
+        context?: ToolInvocationContext,
       ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         switch (action) {
+          case 'hire': {
+            // Reuse the priced hire handler so both entry points share the
+            // market draw, wage band, ledger posting and seam writes. An
+            // optional specialty makes this a single-action hire-to-role flow.
+            const hireEntry = laborToolEntries.find(
+              (entry) => entry.tool.name === 'hire_worker',
+            );
+            if (hireEntry === undefined) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { action, reason: 'hire_worker is not registered' },
+              };
+            }
+            const hired = hireEntry.tool.invoke(state, args, context);
+            if (hired.code !== 'OK') return hired;
+            const specialty = stringArgAny(input, 'specialty');
+            if (specialty.length === 0) return hired;
+            const hiredData = asRecord(hired.data);
+            const workerId =
+              stringArgAny(input, 'workerId', 'worker_id') ||
+              (typeof hiredData['id'] === 'string' ? hiredData['id'] : '');
+            const assigned = setWorkerSpecialty(
+              hired.state,
+              workerId,
+              specialty,
+            );
+            return assigned.ok
+              ? {
+                  state: assigned.state,
+                  code: 'OK' as const,
+                  data: { ...hiredData, specialty },
+                }
+              : {
+                  state: assigned.state,
+                  code: assigned.code,
+                  data: { workerId, specialty },
+                };
+          }
           case 'roster': {
             const task = stringArgAny(input, 'task', 'chore', 'duty');
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -75,7 +117,45 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
               : {
                   state: result.state,
                   code: result.code,
-                  data: { task, herdId },
+                  data: {
+                    task,
+                    herdId,
+                    ...(result.data?.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.data.enablingTool }),
+                  },
+                };
+          }
+          case 'spray_duty': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const rawAssignees = input['assignees'];
+            const assignees = Array.isArray(rawAssignees)
+              ? rawAssignees.map((item) => String(item))
+              : [stringArgAny(input, 'workerId', 'worker_id')];
+            const intervalDays = numberArg(input, 'intervalDays', 1);
+            const result = setSprayStandingDuty(
+              state,
+              assignees,
+              intervalDays,
+              state.clock,
+              fieldId.length === 0 ? undefined : fieldId,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id, assignees, intervalDays },
+                }
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: {
+                    fieldId,
+                    assignees,
+                    ...(result.data?.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.data.enablingTool }),
+                  },
                 };
           }
           case 'run_round': {
@@ -91,7 +171,13 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
               : {
                   state: result.state,
                   code: result.code,
-                  data: { dutyId, workerId },
+                  data: {
+                    dutyId,
+                    workerId,
+                    ...(result.data?.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.data.enablingTool }),
+                  },
                 };
           }
           case 'gaps': {
@@ -146,6 +232,33 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
                   data: { workerId, specialty },
                 };
           }
+          case 'status': {
+            const workerId = stringArgAny(input, 'workerId', 'worker_id');
+            const worker = state.labour?.workers.find(
+              (candidate) => candidate.id === workerId,
+            );
+            if (worker === undefined) {
+              return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+            }
+            const seam = state.workerSeams?.find(
+              (entry) => entry.workerId === workerId,
+            );
+            const specialty = seam?.specialty;
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                workerId,
+                specialty: specialty ?? null,
+                minSkill:
+                  specialty !== undefined && isWorkerSpecialtyId(specialty)
+                    ? WORKER_SPECIALTIES[specialty].minSkill
+                    : null,
+                skill: worker.skill,
+                certAttempts: seam?.certAttempts ?? 0,
+              },
+            };
+          }
           case 'certify': {
             const workerId = stringArgAny(input, 'workerId', 'worker_id');
             const certification = stringArgAny(input, 'certification', 'cert');
@@ -160,12 +273,12 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { workerId, certification },
+                  data: { workerId, certification, ...result.data },
                 }
               : {
                   state: result.state,
                   code: result.code,
-                  data: { workerId, certification },
+                  data: { workerId, certification, ...result.data },
                 };
           }
           default:

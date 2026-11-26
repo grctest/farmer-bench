@@ -39,6 +39,17 @@ export const VARIETIES: readonly Variety[] = [
     yieldPotentialFactor: 0.92,
   },
   {
+    id: 'corn_early_95rm',
+    cropId: 'corn_early',
+    relativeMaturityDays: 92,
+    gddToMaturity: 1150,
+    coldTolerance: 0.75,
+    droughtTolerance: 0.5,
+    diseaseResistance: 0.55,
+    seedCostCentsPerAcre: 9408,
+    yieldPotentialFactor: 0.96,
+  },
+  {
     id: 'corn-105rm',
     cropId: 'corn',
     relativeMaturityDays: 105,
@@ -83,14 +94,92 @@ export const VARIETIES: readonly Variety[] = [
     yieldPotentialFactor: 1.0,
   },
   {
+    id: 'oats-1100gdd',
+    cropId: 'oats',
+    relativeMaturityDays: 92,
+    // Matches the catalog to_maturity_c_days so a caller-supplied target can
+    // be reconciled against the same authority as other small grains.
+    gddToMaturity: 1100,
+    coldTolerance: 0.85,
+    droughtTolerance: 0.5,
+    diseaseResistance: 0.6,
+    seedCostCentsPerAcre: 5400,
+    yieldPotentialFactor: 1.0,
+  },
+  {
     id: 'winter-wheat-early',
     cropId: 'winter_wheat',
     relativeMaturityDays: 300,
-    gddToMaturity: 1800,
+    // Matches the catalog to_maturity_c_days for winter wheat; the planting
+    // completion clamps any caller-supplied target around this authority.
+    gddToMaturity: 1650,
     coldTolerance: 0.9,
     droughtTolerance: 0.5,
     diseaseResistance: 0.6,
     seedCostCentsPerAcre: 3800,
+    yieldPotentialFactor: 1.0,
+  },
+  {
+    id: 'sorghum-1300gdd',
+    cropId: 'sorghum',
+    relativeMaturityDays: 115,
+    // Matches the catalog to_maturity_c_days so a caller-supplied sorghum
+    // variety target reconciles against the same authority as other crops.
+    gddToMaturity: 1300,
+    coldTolerance: 0.45,
+    droughtTolerance: 0.9,
+    diseaseResistance: 0.65,
+    seedCostCentsPerAcre: 7000,
+    yieldPotentialFactor: 1.0,
+  },
+  // Provisional oilseed rows (estimate/low): maturities bracket the sunflower
+  // catalog target of 1200 C-days; the early row trades yield for cold/aerial
+  // disease escape, the full-season row carries higher yield potential.
+  {
+    id: 'sunflower-early-1100gdd',
+    cropId: 'sunflower',
+    relativeMaturityDays: 100,
+    gddToMaturity: 1100,
+    coldTolerance: 0.7,
+    droughtTolerance: 0.65,
+    diseaseResistance: 0.7,
+    seedCostCentsPerAcre: 6200,
+    yieldPotentialFactor: 0.94,
+  },
+  {
+    id: 'sunflower-full-1250gdd',
+    cropId: 'sunflower',
+    relativeMaturityDays: 115,
+    gddToMaturity: 1250,
+    coldTolerance: 0.45,
+    droughtTolerance: 0.75,
+    diseaseResistance: 0.55,
+    seedCostCentsPerAcre: 7400,
+    yieldPotentialFactor: 1.0,
+  },
+  // Provisional spring-canola rows (estimate/low) around the catalog 1100
+  // C-day target: the early row buys cold/heat escape at lower yield potential,
+  // the full-season row carries the higher ceiling.
+  {
+    id: 'canola-early-1000gdd',
+    cropId: 'canola',
+    relativeMaturityDays: 95,
+    gddToMaturity: 1000,
+    coldTolerance: 0.75,
+    droughtTolerance: 0.55,
+    diseaseResistance: 0.65,
+    seedCostCentsPerAcre: 6400,
+    yieldPotentialFactor: 0.92,
+  },
+  {
+    id: 'canola-full-1100gdd',
+    cropId: 'canola',
+    relativeMaturityDays: 105,
+    gddToMaturity: 1100,
+    coldTolerance: 0.5,
+    droughtTolerance: 0.6,
+    diseaseResistance: 0.55,
+    seedCostCentsPerAcre: 7600,
     yieldPotentialFactor: 1.0,
   },
 ];

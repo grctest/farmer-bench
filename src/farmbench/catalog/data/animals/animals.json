@@ -96,8 +96,8 @@
       "name": "Swine",
       "units": "0-100 (0-8 sows)",
       "housing": "confinement",
-      "feed": ["layer-ration", "cattle-grain", "soy-meal", "mineral-mix"],
-      "cycle": "115 d gestation",
+      "feed": ["cattle-grain", "soy-meal", "fodder-roots", "mineral-mix"],
+      "cycle": "114 d gestation",
       "products": ["pork", "piglet", "manure"],
       "daily_feed_kg_per_head": 2.5,
       "daily_water_l_per_head": 8,
@@ -107,7 +107,8 @@
         "source": "estimate",
         "confidence": "low"
       },
-      "purchase_price_cents_per_head": 30000
+      "purchase_price_cents_per_head": 30000,
+      "purchase_age_days": 180
     },
     {
       "id": "dairy_cow",

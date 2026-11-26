@@ -5,6 +5,7 @@ import {
   type ApiaryPollinationContract,
   apiaryBloomActive,
   pollinationSensitivity,
+  requiredHivesPerAcre,
 } from '../../engine/bees.ts';
 import { calibratedPollinationFeeCentsPerHive } from '../../engine/calibrated-livestock.ts';
 import { gddForDay, stageForGdd } from '../../engine/phenology.ts';
@@ -28,6 +29,9 @@ interface PollinationOffer {
   readonly fieldId?: string;
   readonly cropId?: string;
   readonly settlementRisk: string;
+  readonly observationOnly?: boolean;
+  readonly acres?: number;
+  readonly requiredHives?: number;
 }
 
 type FieldedContract = ApiaryPollinationContract & {
@@ -37,6 +41,26 @@ type FieldedContract = ApiaryPollinationContract & {
 
 function boundedDay(day: number): number {
   return Math.max(1, Math.min(365, Math.round(day)));
+}
+
+/**
+ * Weather-independent identity of an offer: year plus field, without the
+ * GDD-derived start/end day embedded in the published offer ID.
+ */
+function pollinationOfferKey(offerId: string): string | undefined {
+  const parts = offerId.split('-');
+  const last = parts[parts.length - 1];
+  const previous = parts[parts.length - 2];
+  if (
+    parts[0] !== 'POLL' ||
+    last === undefined ||
+    previous === undefined ||
+    !/^\d+$/.test(last) ||
+    !/^\d+$/.test(previous)
+  ) {
+    return undefined;
+  }
+  return parts.slice(0, -2).join('-');
 }
 
 /** Builds crop-bloom-timed offers, falling back to the catalog nectar season. */
@@ -100,6 +124,11 @@ function pollinationOffers(
             cropId: stand.cropId,
             startDay: Math.min(startDay, endDay),
             endDay: Math.max(startDay, endDay),
+            observationOnly: Math.min(startDay, endDay) <= today,
+            acres: field.acres,
+            requiredHives: Math.ceil(
+              field.acres * requiredHivesPerAcre(stand.cropId),
+            ),
             settlementRisk:
               stage === 'flowering'
                 ? 'crop in bloom'
@@ -121,7 +150,9 @@ function pollinationOffers(
     today >= startDay &&
     today <= endDay;
   const projectedThisYear =
-    calendarBloom || bloomWindows.some((window) => window.endDay >= today);
+    calendarBloom ||
+    (startDay <= endDay && today < startDay) ||
+    bloomWindows.some((window) => window.endDay >= today);
   let yearIndex = projectedThisYear ? currentYear : currentYear + 1;
   if (contracts.some((contract) => contract.yearIndex === yearIndex)) {
     yearIndex += 1;
@@ -160,6 +191,9 @@ function pollinationOffers(
       maxHives,
       fieldId: window.fieldId,
       cropId: window.cropId,
+      acres: window.acres,
+      requiredHives: window.requiredHives,
+      ...(window.observationOnly ? { observationOnly: true } : {}),
       settlementRisk: window.settlementRisk,
     }));
   }
@@ -173,6 +207,7 @@ function pollinationOffers(
       endDay,
       feeCentsPerHive,
       maxHives,
+      ...(calendarBloom ? { observationOnly: true } : {}),
       settlementRisk: apiaryBloomActive(today)
         ? 'calendar bloom fallback'
         : 'nectar season fallback',
@@ -225,22 +260,125 @@ export function manageApiaryContracts(
     }
     return { state, code: 'OK', data: { offers } };
   }
+  if (action === 'cancel_contract') {
+    const contractId = stringArg(input, 'contractId');
+    const contracts = state.apiaryContracts ?? [];
+    const contract = contracts.find((candidate) => candidate.id === contractId);
+    if (contract === undefined) {
+      return {
+        state,
+        code: 'NOT_FOUND',
+        data: { contractId, reason: 'pollination contract is unavailable' },
+      };
+    }
+    if (contract.status !== 'accepted') {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { contractId, reason: 'pollination contract is already settled' },
+      };
+    }
+    if (
+      state.clock.yearIndex !== contract.yearIndex ||
+      state.clock.day >= contract.endDay
+    ) {
+      return {
+        state,
+        code: 'POLLINATION_WINDOW_ELAPSED',
+        data: {
+          contractId,
+          startDay: contract.startDay,
+          endDay: contract.endDay,
+        },
+      };
+    }
+    const released = new Set(contract.colonyIds);
+    const apiarySeams = state.apiarySeams?.filter(
+      (seam) => !released.has(seam.colonyId),
+    );
+    return {
+      state: {
+        ...state,
+        apiaryContracts: contracts.filter(
+          (candidate) => candidate.id !== contractId,
+        ),
+        ...(apiarySeams === undefined ? {} : { apiarySeams }),
+      },
+      code: 'CONTRACT_CANCELLED',
+      data: {
+        contractId,
+        colonyIds: contract.colonyIds,
+        cancellationFeeCents: 0,
+        feePolicy: 'none',
+      },
+    };
+  }
   if (action === 'accept_contract') {
     const offerId = stringArg(input, 'offerId');
     const hiveCount = numberArg(input, 'hiveCount');
     const fieldId = stringArg(input, 'fieldId');
     const cropId = stringArg(input, 'cropId');
-    const offer = pollinationOffers(
+    const currentOffers = pollinationOffers(
       state,
       context,
       fieldId === '' ? undefined : fieldId,
       cropId === '' ? undefined : cropId,
-    ).find((candidate) => candidate.offerId === offerId);
+    );
+    const offer = currentOffers.find(
+      (candidate) => candidate.offerId === offerId,
+    );
     if (offer === undefined) {
+      const requestedKey = pollinationOfferKey(offerId);
+      const stale =
+        requestedKey === undefined
+          ? undefined
+          : currentOffers.find(
+              (candidate) =>
+                pollinationOfferKey(candidate.offerId) === requestedKey,
+            );
+      if (stale !== undefined) {
+        return {
+          state,
+          code: 'STALE_OFFER',
+          data: {
+            offerId,
+            freshOfferId: stale.offerId,
+            reason: 'pollination window shifted; retry with freshOfferId',
+          },
+        };
+      }
+      if (
+        (state.apiaryContracts ?? []).some(
+          (prior) =>
+            prior.status === 'accepted' &&
+            prior.yearIndex === state.clock.yearIndex,
+        )
+      ) {
+        return {
+          state,
+          code: 'DUPLICATE_YEAR',
+          data: { offerId, yearIndex: state.clock.yearIndex },
+        };
+      }
       return {
         state,
         code: 'VALIDATION_ERROR',
         data: { offerId, reason: 'pollination offer is unavailable' },
+      };
+    }
+    if (
+      offer.observationOnly === true ||
+      (offer.yearIndex === state.clock.yearIndex &&
+        offer.startDay <= state.clock.day)
+    ) {
+      return {
+        state,
+        code: 'POLLINATION_WINDOW_ELAPSED',
+        data: {
+          offerId: offer.offerId,
+          startDay: offer.startDay,
+          reason: 'pollination window has started; accept before bloom',
+        },
       };
     }
     if (!Number.isSafeInteger(hiveCount) || hiveCount <= 0) {
@@ -253,7 +391,7 @@ export function manageApiaryContracts(
     if (hiveCount > offer.maxHives) {
       return {
         state,
-        code: 'VALIDATION_ERROR',
+        code: 'OVER_CAPACITY',
         data: { hiveCount, maxHives: offer.maxHives },
       };
     }
@@ -277,7 +415,7 @@ export function manageApiaryContracts(
     if (colonyIds.length !== hiveCount) {
       return {
         state,
-        code: 'VALIDATION_ERROR',
+        code: 'NO_LIVING_COLONIES',
         data: { hiveCount, availableHives: colonyIds.length },
       };
     }
@@ -291,6 +429,14 @@ export function manageApiaryContracts(
       acceptedYearIndex: state.clock.yearIndex,
       acceptedDay: state.clock.day,
       status: 'accepted',
+      settlementRisk: offer.settlementRisk,
+      ...(offer.acres === undefined ? {} : { acres: offer.acres }),
+      ...(offer.requiredHives === undefined
+        ? {}
+        : {
+            requiredHives: offer.requiredHives,
+            coverageShortfall: Math.max(0, offer.requiredHives - hiveCount),
+          }),
       ...(offer.fieldId === undefined ? {} : { fieldId: offer.fieldId }),
       ...(offer.cropId === undefined ? {} : { cropId: offer.cropId }),
     };

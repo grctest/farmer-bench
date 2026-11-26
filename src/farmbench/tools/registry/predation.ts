@@ -1,6 +1,7 @@
 /** Agent tool for livestock predation, disposal choice and barn hygiene. */
 // @lat: [[livestock-systems#Predation and barn hygiene]]
 import {
+  assignGuardian,
   checkBarnHygiene,
   chooseDisposalMethod,
   DISPOSAL_METHODS,
@@ -28,7 +29,7 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_predation',
       phase: 'M/A/E',
       description:
-        'Livestock predation and barn hygiene: opt a herd in, install priced controls, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid controlId values: electric_fence, night_penning, guardian_dog, lighting, trap. Only trap (lethal trapping) needs permit:true; the other four need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
+        'Livestock predation and barn hygiene: opt a herd in, install priced controls, assign a guardian_dog herd, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid installable controlId values: electric_fence, night_penning, lighting, trap. guardian_dog is not installable: buy it with buy_livestock, walk it with perform_species_chore, then use manage_predation action=assign_guardian. Only trap (lethal trapping) needs permit:true; the other controls need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -45,6 +46,31 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
             return result.ok
               ? { state: result.state, code: 'OK' as const, data: { herdId } }
               : { state: result.state, code: result.code, data: { herdId } };
+          }
+          case 'assign_guardian': {
+            const herdId = stringArgAny(input, 'herdId', 'herd_id');
+            const guardianHerdId = stringArgAny(
+              input,
+              'guardianHerdId',
+              'guardian_herd_id',
+            );
+            const result = assignGuardian(
+              state,
+              herdId,
+              guardianHerdId,
+              state.clock,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { guardianHerdId },
+                }
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { herdId, guardianHerdId },
+                };
           }
           case 'install': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');

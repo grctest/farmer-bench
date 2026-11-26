@@ -15,10 +15,14 @@ import {
   seasonAncillaryRemainingCents,
 } from '../../engine/ancillary-income.ts';
 import { certificationOrdinal } from '../../engine/certifications.ts';
+import { adjustNeighbourStanding } from '../../engine/community.ts';
 import { COMPLIANCE_FILED_PREFIX } from '../../engine/compliance.ts';
 import {
+  COOP_DEPARTURE_STANDING_PENALTY,
   COOP_EQUITY_HAIRCUT_PCT,
-  capitalCallCents,
+  COOP_NEIGHBOUR_ID,
+  COOP_REJOIN_COOLDOWN_DAYS,
+  coopDaysSinceDeparture,
   coopDeparture,
   coopEquityValueCents,
   membershipShareCents,
@@ -26,6 +30,8 @@ import {
 import {
   COOP_CAPITAL_CALL_KIND,
   COOP_FAILURE_PREFIX,
+  coopCallDebtKey,
+  coopCapitalCallTerms,
 } from '../../engine/coop-system.ts';
 import {
   COVENANT_NEW_DEBT_MARKER,
@@ -59,9 +65,12 @@ import {
   LENDER_FILED_DOC_PREFIX,
   type LenderReadoutExtras,
   lenderFiledDocuments,
+  lenderLineLimitCents,
+  lenderLineSpreadPts,
   lenderPackageStatus,
   lenderReadoutExtras,
   lenderReviewWindowOpen,
+  lenderStandingBand,
   openCovenantBreaches,
   operatingLineLimit,
   operatingLineRollover,
@@ -157,20 +166,67 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'borrow',
       phase: 'M/A/E',
-      description: 'Borrow against the operating line.',
+      description:
+        "Borrow against the operating line. A draw ceiling persisted by the filed lender package is honoured. Lender consent may be requested with consent:true and is granted only when this year's package is complete, no covenant is open and the rating is not D.",
       invoke: (state, args) => {
         const input = asRecord(args);
         const amount = numberArg(input, 'amountCents', 0);
+        const applications = state.programsState?.applications ?? [];
+        const funds = state.programsState?.funds ?? {};
+        const limitCents = lenderLineLimitCents(funds, state.clock.yearIndex);
+        if (
+          limitCents !== null &&
+          state.finance.debtCents + amount > limitCents
+        ) {
+          return {
+            state,
+            code: 'LOAN_LIMIT_EXCEEDED',
+            data: {
+              amountCents: amount,
+              limitCents,
+              outstandingCents: state.finance.debtCents,
+              enablingTool: 'get_lender_status',
+            },
+          };
+        }
         try {
           const borrowed = borrowOperatingLine(state, amount);
-          const applications = state.programsState?.applications ?? [];
-          const consented = applications.includes('lender_consent:new_debt');
+          const consentKey = 'lender_consent:new_debt';
+          const consentRequested = input['consent'] === true;
+          const publishedConditionsMet =
+            lenderPackageStatus(
+              lenderFiledDocuments(applications, state.clock.yearIndex),
+            ).complete &&
+            openCovenantBreaches(applications, state.clock.yearIndex).length ===
+              0 &&
+            creditRatingFromApplications(applications) !== 'D' &&
+            !applications.includes('collateral_sold_without_consent');
+          const consentGranted = consentRequested && publishedConditionsMet;
+          const nextApplications =
+            consentGranted && !applications.includes(consentKey)
+              ? [...applications, consentKey]
+              : applications;
+          const consented = nextApplications.includes(consentKey);
+          const nextState = consented
+            ? {
+                ...borrowed,
+                programsState: {
+                  applications: nextApplications,
+                  funds: borrowed.programsState?.funds ?? {},
+                },
+              }
+            : borrowed;
           return {
             state: consented
-              ? borrowed
+              ? nextState
               : withCovenantMarker(borrowed, COVENANT_NEW_DEBT_MARKER),
             code: 'OK',
-            data: { amountCents: amount },
+            data: {
+              amountCents: amount,
+              consentRequested,
+              consentGranted,
+              ...(limitCents === null ? {} : { limitCents }),
+            },
           };
         } catch (error) {
           return {
@@ -890,7 +946,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           navCents = state.finance.cashCents;
         }
         const covenantInputs = covenantInputsFromState(state, navCents);
-        const filed = lenderFiledDocuments(applications);
+        const filed = lenderFiledDocuments(applications, state.clock.yearIndex);
         const base = borrowingBaseFromState(state);
         const day = state.clock.day;
         const openBreaches = openCovenantBreaches(
@@ -945,10 +1001,16 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           baseRateBps = numberArg(input, 'baseRateBps', 0);
         }
         const effectivePackage = lenderPackageStatus(effectiveFiled);
+        const effectiveBand = lenderStandingBand({
+          openBreaches: effectiveOpenBreaches,
+          packageComplete: effectivePackage.complete,
+          rating: rating === 'D' ? 'C' : rating,
+        });
         const lineLimit = operatingLineLimit(
           effectiveTierCap,
           effectiveBase,
           effectivePackage,
+          effectiveBand,
         );
         const rollover = operatingLineRollover({
           day: effectiveDay,
@@ -985,6 +1047,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             package: effectivePackage,
             filedDocuments: effectiveFiled,
             lineLimit,
+            persistedLineLimitCents: lenderLineLimitCents(
+              state.programsState?.funds ?? {},
+              state.clock.yearIndex,
+            ),
+            persistedSpreadPts: lenderLineSpreadPts(
+              state.programsState?.funds ?? {},
+              state.clock.yearIndex,
+            ),
+            lenderIdentity: {
+              source: 'standalone_code_driven_lender',
+              namedCatalogProvider: null,
+              notice:
+                'Lender terms are code-driven; the provisional lenders catalog is not wired to a named counterparty.',
+            },
             rollover,
             standingBand: extras.standingBand,
             rating: extras.rating,
@@ -1189,6 +1265,21 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             equityCents,
             haircutPct: COOP_EQUITY_HAIRCUT_PCT,
             shares: state.extendedSystems?.coop?.membershipShares ?? 0,
+            ...(() => {
+              const since = coopDaysSinceDeparture(state);
+              return since === null
+                ? {}
+                : {
+                    departed: {
+                      leftYearIndex: state.extendedSystems?.coop?.leftYearIndex,
+                      leftDay: state.extendedSystems?.coop?.leftDay,
+                      cooldownDaysRemaining: Math.max(
+                        0,
+                        COOP_REJOIN_COOLDOWN_DAYS - since,
+                      ),
+                    },
+                  };
+            })(),
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
@@ -1212,6 +1303,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { shares },
+          };
+        }
+        const sinceDeparture = coopDaysSinceDeparture(state);
+        if (
+          sinceDeparture !== null &&
+          sinceDeparture < COOP_REJOIN_COOLDOWN_DAYS
+        ) {
+          return {
+            state,
+            code: 'COOP_REJOIN_COOLDOWN',
+            data: {
+              cooldownDaysRemaining: COOP_REJOIN_COOLDOWN_DAYS - sinceDeparture,
+              enablingTool: 'get_coop_equity',
+            },
           };
         }
         const costCents = membershipShareCents(shares);
@@ -1273,9 +1378,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'coop_capital_call',
       phase: 'M/A/E',
       description:
-        'Post a co-op capital call as cash into co-op equity at a share of standing equity.',
+        'Post the engine-derived co-op capital call as cash into co-op equity. Caller callPct and date arguments are ignored and reported in ignoredArgs.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const ignoredArgs = [
+          'callPct',
+          'call',
+          'dueDay',
+          'dueYearIndex',
+        ].filter((key) => input[key] !== undefined);
         const coop = state.extendedSystems?.coop;
         if (coop === undefined) {
           return {
@@ -1284,26 +1395,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'farm holds no co-op membership' },
           };
         }
-        const callPct = numberArg(
-          input,
-          'callPct',
-          numberArg(input, 'call', 0),
-        );
-        let callCents = 0;
-        try {
-          callCents = capitalCallCents(coop.equityCents, callPct);
-        } catch (error) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { message: errorMessage(error) },
-          };
-        }
+        const terms = coopCapitalCallTerms(state);
+        const callCents = terms.amountCents;
         if (callCents <= 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { callPct, reason: 'capital call is empty' },
+            data: { callPct: terms.callPct, reason: 'capital call is empty' },
           };
         }
         if (state.finance.cashCents < callCents) {
@@ -1346,8 +1444,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             callCents,
-            callPct,
+            callPct: terms.callPct,
+            dueDay: terms.dueDay,
+            dueYearIndex: terms.dueYearIndex,
             capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },
@@ -1361,9 +1462,39 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'schedule_coop_capital_call',
       phase: 'M/A/E',
       description:
-        'Schedule a co-op capital call for Night settlement instead of posting it now. The call is a known payable in get_upcoming_obligations and is posted as cash into co-op equity by the Night sweep; no ledger cash moves until then.',
+        'Schedule the engine-derived co-op capital call for Night settlement. Caller callPct and due-date arguments are ignored and reported in ignoredArgs; the call is a known payable in get_upcoming_obligations.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const ignoredArgs = [
+          'callPct',
+          'call',
+          'dueDay',
+          'dueYearIndex',
+        ].filter((key) => input[key] !== undefined);
+        const callerDay = input['dueDay'];
+        const callerYear = input['dueYearIndex'];
+        if (
+          callerDay !== undefined &&
+          (!Number.isSafeInteger(callerDay) ||
+            (callerDay as number) < 1 ||
+            (callerDay as number) > 365)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'due date must be a whole day within a crop year' },
+          };
+        }
+        if (
+          callerYear !== undefined &&
+          (!Number.isSafeInteger(callerYear) || (callerYear as number) < 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'due date must be a whole day within a crop year' },
+          };
+        }
         const coop = state.extendedSystems?.coop;
         if (coop === undefined) {
           return {
@@ -1372,26 +1503,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'farm holds no co-op membership' },
           };
         }
-        const callPct = numberArg(
-          input,
-          'callPct',
-          numberArg(input, 'call', 0),
-        );
-        let callCents = 0;
-        try {
-          callCents = capitalCallCents(coop.equityCents, callPct);
-        } catch (error) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { message: errorMessage(error) },
-          };
-        }
+        const terms = coopCapitalCallTerms(state);
+        const callCents = terms.amountCents;
         if (callCents <= 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { callPct, reason: 'capital call is empty' },
+            data: { callPct: terms.callPct, reason: 'capital call is empty' },
           };
         }
         if (state.finance.cashCents < callCents) {
@@ -1401,26 +1519,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: callCents },
           };
         }
-        const dueDay =
-          numberArg(input, 'dueDay', state.clock.day) || state.clock.day;
-        const dueYearIndex = numberArg(
-          input,
-          'dueYearIndex',
-          state.clock.yearIndex,
-        );
-        if (
-          !Number.isSafeInteger(dueDay) ||
-          dueDay < 1 ||
-          dueDay > 365 ||
-          !Number.isSafeInteger(dueYearIndex) ||
-          dueYearIndex < 0
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { reason: 'due date must be a whole day within a crop year' },
-          };
-        }
+        const dueDay = terms.dueDay;
+        const dueYearIndex = terms.dueYearIndex;
         const idPrefix = `COOPCALL-${state.clock.yearIndex}-${state.clock.day}-`;
         let sequence = 1;
         for (const item of state.scheduled) {
@@ -1450,9 +1550,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             id,
             kind: COOP_CAPITAL_CALL_KIND,
             callCents,
-            callPct,
+            callPct: terms.callPct,
             dueDay,
             dueYearIndex,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },
@@ -1534,6 +1635,84 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ],
           );
         }
+        const departed: FarmState = {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          extendedSystems: {
+            ...state.extendedSystems,
+            coop: {
+              ...coop,
+              equityCents: departure.retainedEquityCents,
+              membershipShares: 0,
+              leftYearIndex: state.clock.yearIndex,
+              leftDay: state.clock.day,
+            },
+          },
+        };
+        const finalState = adjustNeighbourStanding(
+          departed,
+          COOP_NEIGHBOUR_ID,
+          -COOP_DEPARTURE_STANDING_PENALTY,
+          state.clock,
+        );
+        return {
+          state: finalState,
+          code: 'OK',
+          data: departure,
+        };
+      },
+    },
+  },
+  {
+    order: 36.35,
+    tool: {
+      name: 'pay_coop_call',
+      domain: 'finance',
+      action: 'pay_coop_call',
+      phase: 'M/A/E',
+      description:
+        'Pay the outstanding defaulted co-op capital call from the published debt marker, restoring co-op equity. The standing consequence of the default is not erased.',
+      invoke: (state) => {
+        const coop = state.extendedSystems?.coop;
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        const debtKey = coopCallDebtKey(state.clock.yearIndex);
+        const debtCents = Math.max(
+          0,
+          Math.round(state.programsState?.funds?.[debtKey] ?? 0),
+        );
+        if (debtCents <= 0) {
+          return { state, code: 'NO_DEFAULT', data: { debtKey, debtCents: 0 } };
+        }
+        if (state.finance.cashCents < debtCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: debtCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Defaulted co-op call payment',
+          [
+            {
+              accountId: 'coop_equity',
+              direction: 'debit',
+              amountCents: debtCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: debtCents },
+          ],
+        );
         return {
           state: {
             ...state,
@@ -1542,17 +1721,31 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
+            programsState: {
+              applications: state.programsState?.applications ?? [],
+              funds: { ...(state.programsState?.funds ?? {}), [debtKey]: 0 },
+            },
             extendedSystems: {
               ...state.extendedSystems,
               coop: {
                 ...coop,
-                equityCents: departure.retainedEquityCents,
-                membershipShares: 0,
+                equityCents: coop.equityCents + debtCents,
               },
             },
+            notices: [
+              ...state.notices,
+              {
+                id: uniqueNoticeId('NOTICE-COOP-CALL-PAID', state.notices),
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code: 'COOP_CALL_PAID',
+                message: `Defaulted co-op call paid: ${debtCents}c restored to equity`,
+              },
+            ],
           },
           code: 'OK',
-          data: departure,
+          data: { debtKey, paidCents: debtCents },
         };
       },
     },

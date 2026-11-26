@@ -23,6 +23,8 @@ export function publicNegotiationSessions(
       expiresDay: session.expiresDay,
       maxRounds: session.maxRounds,
       relationshipScore: session.relationshipScore,
+      relationshipFactor: (session as { readonly relationshipFactor?: number })
+        .relationshipFactor,
       offers: session.offers,
       agreedPriceCents: negotiationAgreedPriceCents(session),
     }));

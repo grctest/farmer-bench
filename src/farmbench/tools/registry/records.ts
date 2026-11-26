@@ -6,6 +6,10 @@ import {
   recordsDue,
 } from '../../engine/operations-log.ts';
 import {
+  cleanAuditCreditCents,
+  verificationFieldsFor,
+} from '../../engine/verification.ts';
+import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
@@ -65,6 +69,44 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
             coveragePct: operationsLogCoverage(state),
             entries: (state.extendedSystems?.operationsLog ?? []).slice(-20),
             due: recordsDue(state).slice(0, Math.max(0, Math.min(50, limit))),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 99.3,
+    tool: {
+      name: 'get_verification_status',
+      domain: 'documents',
+      action: 'get_verification_status',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Report accumulated behind-the-machine check outcomes, rework, operation-log coverage, chain-duty completeness and whether the clean-audit credit gate is currently satisfied. Read-only; never reveals hidden state.',
+      invoke: (state) => {
+        const fields = verificationFieldsFor(state);
+        const unmetPrerequisites: string[] = [];
+        if (fields.checks === 0) unmetPrerequisites.push('no_verification');
+        if (fields.issues > 0) unmetPrerequisites.push('outstanding_issues');
+        if (fields.missingRecords > 0)
+          unmetPrerequisites.push('missing_records');
+        if (fields.operationsLogCoveragePct < 100) {
+          unmetPrerequisites.push('operations_log_coverage');
+        }
+        if (
+          fields.chainDutiesTotal === 0 ||
+          fields.chainDutiesComplete < fields.chainDutiesTotal
+        ) {
+          unmetPrerequisites.push('chain_duties');
+        }
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...fields,
+            cleanAuditCreditCents: cleanAuditCreditCents(state),
+            unmetPrerequisites,
           },
         };
       },

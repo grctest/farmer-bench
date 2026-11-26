@@ -113,7 +113,7 @@
       "id": "cooler_failure",
       "name": "Bulk tank cooler failure",
       "trigger": "machinery",
-      "annual_probability": 0.02,
+      "annual_probability": 0.25,
       "duration_ticks": 2,
       "severity": "medium",
       "affected_systems": ["livestock"]

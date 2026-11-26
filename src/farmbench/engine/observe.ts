@@ -1,5 +1,6 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { Season, Weekday } from '../core/calendar.ts';
+import { compareCodeUnits } from '../core/canonical.ts';
 import { activeDomains } from './active-domains.ts';
 import { honeyGrade } from './apiary-quality.ts';
 import {
@@ -13,15 +14,43 @@ import {
 } from './application-constraints.ts';
 import type { WinterRiskBand } from './bees.ts';
 import { BENEFICIAL_PROFILES } from './beneficials.ts';
+import { getBuyerStanding } from './buyer-standing.ts';
 import type { Phase } from './clock.ts';
+import { communityStandingNavHint } from './community.ts';
+import {
+  COOP_DELIVERY_BUYER_ID,
+  COOP_PATRONAGE_CENTS_PER_BU,
+  COOP_REJOIN_COOLDOWN_DAYS,
+  coopDaysSinceDeparture,
+  coopEquityValueCents,
+  retainedMarginCents,
+} from './coop.ts';
 import { rootHoldingAlerts } from './crop-quality.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
-import { FORAGE_CROPS, FORAGE_STORAGE, forageFor } from './forage.ts';
+import {
+  FORAGE_CROPS,
+  FORAGE_STORAGE,
+  forageCutWindow,
+  forageFor,
+} from './forage.ts';
+import { FORAGE_EARLY_PREMIUM, foragePriceFactor } from './harvest.ts';
+import { activeAdviceReads } from './info-state.ts';
+import {
+  activeSubscriptions,
+  SUBSCRIPTION_CATALOG,
+  subscriptionNoiseMultiplier,
+} from './info-subscriptions.ts';
+import type { WorkerInjuryState } from './labor.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
 import { landEnterpriseStatusView } from './land-enterprises.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
+import {
+  dieselQuoteCentsPerL,
+  lowFuelReserveObservation,
+} from './machinery.ts';
 import type { ProfitOpportunity } from './profit-opportunities.ts';
+import { dailyWeather } from './weather.ts';
 import { WILDLIFE_CONTROLS } from './wildlife.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
@@ -79,7 +108,7 @@ function sortedDistinct(values: readonly string[]): string[] {
  * standard-run observations stay comparable. No caller-supplied quantity or
  * identity is trusted here.
  */
-function v6ObservationViews(state: FarmState) {
+function v6ObservationViews(state: FarmState, seed?: string) {
   const clock = state.clock;
   const forecasts = (state.forecasts ??
     []) as unknown as readonly V6ForecastRow[];
@@ -124,24 +153,32 @@ function v6ObservationViews(state: FarmState) {
     coverageLost: wornCameras.length > 0,
     enablingTool: 'service_automation',
   };
-  const fuelReserveByMachine = state.machinery.machines.map((machine) => {
-    const view = machine as unknown as {
-      readonly fuelL?: number;
-      readonly reserveL?: number;
-    };
-    return {
-      machineId: machine.machineId,
-      fuelL: view.fuelL ?? 0,
-      reserveL: view.reserveL ?? 0,
-    };
-  });
+  const fuelReserveByMachine = state.machinery.machines
+    .filter((machine) => machine.fuelTankL !== undefined)
+    .map((machine) => {
+      const reserve = lowFuelReserveObservation(machine);
+      return {
+        machineId: machine.machineId,
+        fuelL: reserve.fuelTankL,
+        reserveL: reserve.reserveL,
+        usableFuelL: reserve.usableL,
+        lowReserve: reserve.lowReserve,
+        alertCode: reserve.alertCode,
+      };
+    });
   const fuel = {
-    yardDieselL:
-      (state as unknown as { readonly yardDieselL?: number }).yardDieselL ?? 0,
+    yardDieselL: state.inventory
+      .filter((lot) => lot.productId === 'diesel')
+      .reduce((sum, lot) => sum + lot.quantity, 0),
     machines: fuelReserveByMachine,
-    lowReserveCount: fuelReserveByMachine.filter(
-      (row) => row.fuelL <= row.reserveL,
-    ).length,
+    lowReserveCount: fuelReserveByMachine.filter((row) => row.lowReserve)
+      .length,
+    quoteCentsPerL: dieselQuoteCentsPerL({
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+      supplyShocks: state.supplyShocks,
+      market: state.market,
+    }),
     enablingTool: 'refuel',
   };
   const rotation = {
@@ -250,12 +287,48 @@ function v6ObservationViews(state: FarmState) {
           protectionProductLabel(productId, label),
           conditions,
         );
+  // The same four hard-gate inputs the spray checker derives from state are
+  // published here so an agent can compute legality before booking. No value
+  // is fabricated: absent stamps stay null instead of inventing a ceiling.
+  const pendingHarvest = state.workOrders.find(
+    (order) =>
+      labelField !== undefined &&
+      order.fieldId === labelField.id &&
+      order.operation === 'harvest' &&
+      order.status !== 'complete' &&
+      order.dueDay !== null &&
+      (order.dueYearIndex === undefined ||
+        order.dueYearIndex === state.clock.yearIndex),
+  );
+  const remainingReiTicks =
+    labelField?.rei?.untilTick === undefined
+      ? undefined
+      : Math.max(0, labelField.rei.untilTick - clock.ticks);
+  // The settlement path stamps REI from the same published 12-hour interval,
+  // so a field-level stamp stays interpretable even before a crop stand exists.
+  const reiHours =
+    label === undefined
+      ? 12
+      : protectionProductLabel(productId, label).reiHours;
   const labelGateInputs = {
     stage: stage ?? null,
+    productId: productId.length === 0 ? null : productId,
     rateLbPerAcre: conditions.rateLbPerAcre,
     annualAppliedLbPerAcre: conditions.annualAppliedLbPerAcre,
     distanceToSensitiveM: conditions.distanceToSensitiveM ?? null,
     bufferM: label?.bufferM ?? 0,
+    harvestDay: pendingHarvest?.dueDay ?? null,
+    hoursSinceApplication:
+      remainingReiTicks === undefined || reiHours === undefined
+        ? null
+        : Math.max(0, reiHours - remainingReiTicks * 6),
+    plantBackElapsedDays:
+      labelField?.plantBackAppliedDay === undefined ||
+      labelField.plantBackAppliedYear === undefined
+        ? null
+        : (state.clock.yearIndex - labelField.plantBackAppliedYear) * 365 +
+          (clock.day - labelField.plantBackAppliedDay),
+    plantBackRequiredDays: labelField?.plantBackRequiredDays ?? null,
     modeOfAction: labelSeam.effectData?.modeOfAction ?? null,
     strict: state.runConfig?.rulesetId === 'realism_v1',
     reasons: labelCheck.allowed ? [] : [labelCheck.reason ?? 'LABEL'],
@@ -267,6 +340,80 @@ function v6ObservationViews(state: FarmState) {
       return enabling.ok ? [{ ...alert, enablingTool: enabling.tool }] : [];
     },
   );
+  // BDL-007: publish the persisted root-lot quality a clamp was booked with,
+  // plus its live clamp age, so sugar/tare/grade/frost protection stay visible
+  // after `store_root_crop` returns. Grain and quality-less lots add no fields.
+  const coopTool = validateRegisteredToolReference('deliver_to_coop');
+  const rootLotQuality = state.inventory.flatMap((lot) => {
+    const quality = lot.storageQuality;
+    if (
+      quality === undefined ||
+      (quality.handlingClass !== 'root' &&
+        quality.cropId !== 'sugar_beet' &&
+        quality.cropId !== 'potato')
+    ) {
+      return [];
+    }
+    const storedYear = quality.storedYearIndex ?? clock.yearIndex;
+    const storedDay = quality.storedDay ?? clock.day;
+    const clampDays = Math.max(
+      0,
+      (clock.yearIndex - storedYear) * 365 + clock.day - storedDay,
+    );
+    return [
+      {
+        id: lot.id,
+        cropId: lot.productId,
+        ...(quality.sugarContentPct === undefined
+          ? {}
+          : { sugarPct: quality.sugarContentPct * 100 }),
+        ...(quality.tarePct === undefined
+          ? {}
+          : { tarePct: quality.tarePct * 100 }),
+        ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+        clampDays,
+        ...(quality.clampHoldDays === undefined
+          ? {}
+          : { clampHoldDays: quality.clampHoldDays }),
+        frostProtected: quality.clampCondition === 'protected',
+        storageLossPct: (quality.storageLossPct ?? 0) * 100,
+        ...(coopTool.ok ? { enablingTool: coopTool.tool } : {}),
+      },
+    ];
+  });
+  const clampOverrun = rootLotQuality
+    .filter((row) => row.clampDays > 30)
+    .map((row) => ({
+      id: `clamp-overrun:${row.id}`,
+      kind: 'alert' as const,
+      severity: 'medium' as const,
+      message:
+        `${row.cropId} lot ${row.id} has been in the clamp ${row.clampDays}d ` +
+        'with no sale booked; deliver to the coop before quality decays further',
+      code: 'CLAMP_HOLD_EXCEEDED',
+      clampDays: row.clampDays,
+      ...(coopTool.ok ? { enablingTool: coopTool.tool } : {}),
+    }));
+  const contractTool = validateRegisteredToolReference(
+    'sign_marketing_contract',
+  );
+  const contractFallback = state.inventory.flatMap((lot) => {
+    const report = lot.harvestReport;
+    if (report?.contractSettlementMode !== 'spot_fallback') return [];
+    return [
+      {
+        id: `contract-fallback:${lot.id}`,
+        kind: 'alert' as const,
+        severity: 'medium' as const,
+        message:
+          `${lot.productId} lot ${lot.id} was harvested without an open contract and booked at ` +
+          `${report.contractFactor ?? 0.8}x; a signed coop contract restores full value`,
+        code: 'CONTRACT_FALLBACK_APPLIED',
+        contractFactor: report.contractFactor ?? 0.8,
+        ...(contractTool.ok ? { enablingTool: contractTool.tool } : {}),
+      },
+    ];
+  });
   const quarantinedLotIds = state.inventory
     .filter(
       (lot) =>
@@ -307,6 +454,9 @@ function v6ObservationViews(state: FarmState) {
       procedureSaleMultiplier: procedureSaleMultiplier(procedures, clock.day),
     };
   });
+  const forageForecast = [0, 1, 2].map((offset) =>
+    dailyWeather(seed ?? 'farmbench', clock.day + offset),
+  );
   const forage = {
     eligibleCrops: Object.keys(FORAGE_CROPS),
     storageBands: Object.entries(FORAGE_STORAGE).map(([id, band]) => ({
@@ -315,6 +465,12 @@ function v6ObservationViews(state: FarmState) {
       monthlyLossPct: band.monthlyLossPct,
     })),
     activeFields: forageFor(state)?.fields.length ?? 0,
+    earlyCutPremium: FORAGE_EARLY_PREMIUM,
+    priceFactorNow: foragePriceFactor({
+      daysDelayed: 0,
+      rainedOn: false,
+    }),
+    cutWindow: forageCutWindow(forageForecast),
     enablingTool: 'manage_forage',
   };
   const landEnterprise = landEnterpriseStatusView(state);
@@ -402,6 +558,9 @@ function v6ObservationViews(state: FarmState) {
     catalogues,
     labelGateInputs,
     rootHolding,
+    rootLotQuality,
+    clampOverrun,
+    contractFallback,
     feedHazard,
     procedure,
     forage,
@@ -495,14 +654,20 @@ export function cachedObservation(
   return observation;
 }
 
+import { orgChart } from './delegation.ts';
+import { ownerHoursForState } from './scheduler/capacity.ts';
 import type {
   WorkOrderOperation,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
 import { isBankrupt } from './scoring.ts';
+import type { TaskKind } from './state/foundation-seams.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type { EventState, FarmState, HerdState } from './state/types.ts';
-import { ownerRecoveryGuidance } from './wellbeing-system.ts';
+import {
+  ownerRecoveryGuidance,
+  ownerStatusPayload,
+} from './wellbeing-system.ts';
 import type { PerformanceTier } from './worker-performance.ts';
 
 /** Structured field observation exchanged between observe callers. */
@@ -517,6 +682,24 @@ export interface FieldObservation {
     readonly id: string;
     readonly stage: string;
   };
+  readonly standAgeYears?: number;
+  readonly standAgeFactor?: number;
+  readonly expectedCutsPerYear?: number | null;
+  readonly standLifeYears?: number | null;
+  readonly cutIndex?: number;
+  readonly forageStage?: string;
+  /** Cover-mix stand truth used for termination timing (biomass/N/deadline). */
+  readonly coverMix?: {
+    readonly forageKgHa: number;
+    readonly stage: string;
+    readonly nextTool: string;
+    readonly serviceCreditCents: number;
+    readonly terminationWindow: {
+      readonly season: string;
+      readonly startDay: number;
+      readonly endDay: number;
+    };
+  };
   readonly tillageSystem?: string;
   readonly compaction?: number;
   readonly soilNitrateKgHa?: number;
@@ -525,18 +708,34 @@ export interface FieldObservation {
   readonly intercropCompanion?: string;
   readonly soilClass?: string;
   readonly stoneLoad?: number;
+  readonly stoneCeiling?: number;
+  readonly stoneBruiseRiskPct?: number;
+  readonly stoneAfterPick?: number;
+  readonly stoneBruiseRiskAfterPickPct?: number;
   readonly waterFilledPoreSpace?: number;
   readonly pondDepthMm?: number;
   readonly runoffPKgHa?: number;
   readonly runoffKKgHa?: number;
   readonly soilLostKgHa?: number;
   readonly trafficabilityReason?: string;
+  /** Stage band and bounded pressure for the weed decision (no hidden seedbank). */
+  readonly weedStage?: string;
+  readonly weedPressure?: number;
+  readonly rowCrop?: boolean;
+  readonly rowSpacingM?: number;
+  readonly hoeInjuryRisk?: number;
+  readonly weedControl?: {
+    readonly nextEnablingTool: string;
+    readonly activationTool: string;
+  };
   readonly limeStatus?: string;
   readonly tileInstalled?: boolean;
   readonly tileBlowout?: boolean;
   readonly tileConditionPct?: number;
   readonly effectiveDrainageMmPerDay?: number;
   readonly waterwayConditionPct?: number;
+  readonly outletBlocked?: boolean;
+  readonly outletControl?: 'free' | 'controlled';
   readonly rainMmLast24h?: number;
   readonly rainMmLast48h?: number;
   readonly seasonPrecipMm?: number;
@@ -558,6 +757,14 @@ export interface FieldObservation {
   readonly frostDamagePct?: number;
   readonly floweringHotDays?: number;
   readonly predictedFloweringDay?: number;
+  /** Light pollination dependence at flowering (SB-04): realized factor and hive need. */
+  readonly pollination?: {
+    readonly factor: number;
+    readonly shortfallPct: number;
+    readonly requiredHivesPerAcre: number;
+    readonly bloomSprayHiveRisk: boolean;
+    readonly enablingTool: string;
+  };
   readonly waterStressKyStage?: string;
   readonly etDeficitFactor?: number;
   readonly ph?: number;
@@ -593,6 +800,12 @@ export interface FieldObservation {
     readonly humidityPct: number;
     readonly mode: string;
     readonly setpointC: number;
+    readonly targetHumidityPct?: number;
+    readonly degreeHours?: number;
+    readonly stickyCount?: number;
+    readonly beneficialReleases?: number;
+    readonly diseaseFactor?: number;
+    readonly enablingTool?: string;
   };
   readonly sprayStop?: {
     readonly workWindowStatus: string;
@@ -736,6 +949,9 @@ export interface CrewReadinessObservation {
   readonly skill: number;
   readonly fatigue: number;
   readonly certifications: readonly string[];
+  /** Paid exam attempts and the earliest retry day after a failure. */
+  readonly certAttempts: number;
+  readonly nextAttemptDay: number | null;
   readonly spendLimitCents: number | null;
   readonly qualifiedOperations: readonly WorkOrderOperation[];
   /** Standing manager from the org tree; the owner supervises by default. */
@@ -747,8 +963,73 @@ export interface CrewReadinessObservation {
     readonly tier: PerformanceTier;
   } | null;
   readonly payAccruedCents?: number;
+  /** Pay escrowed on failed critical work, reported separately from accrued pay. */
+  readonly withheldPayCents?: number;
+  /** Published production specialty from the worker seam; null when unassigned. */
+  readonly specialty?: string | null;
+  /** Stock chores the worker's earned specialty qualifies them to bind. */
+  readonly stockChoresQualified: readonly TaskKind[];
+  /** Standing duties assigned to this hand and the overdue subset. */
+  readonly dutyCount: number;
+  readonly overdueDutyIds: readonly string[];
+  /** Hours already booked to this hand's chores on the current crop-year day. */
+  readonly lastHoursWorked: number;
+  /** Night-work chores completed by this hired hand; owner exposure stays separate. */
+  readonly nightExposureCount: number;
+  /** Outstanding worker-side night-work exposure charged at assignment time. */
+  readonly nightWorkExposure?: number;
+  /** Today's duty-rotation outcome for this hand, or `none` when not rostered. */
+  readonly dutyStatus?: 'present' | 'late' | 'no_show' | 'none';
+  /** Detailed standing duties this hand is rostered to. */
+  readonly standingDuties?: readonly {
+    readonly id: string;
+    readonly task: string;
+    readonly intervalDays: number;
+  }[];
+  /** True when the worker is qualified to bind a parlor milking operation. */
+  readonly parlorQualified?: boolean;
+  readonly hourlyWageCents?: number;
+  readonly noShowProb?: number;
+  /** Hours already booked to this operator on the current day's work orders. */
+  readonly hoursUsedToday?: number;
+  readonly shiftHours?: number;
+  /** Active injury that currently removes this hand from the schedule. */
+  readonly injury?: WorkerInjuryState;
+  /** Published road-exemption radius (catalog authority, in air miles). */
+  readonly cdlExemptMiles?: number;
+  /** This operator's active haul load, with state-derived weight and fuel. */
+  readonly activeLoad?: {
+    readonly orderId: string;
+    readonly bushels: number;
+    readonly weightLb: number;
+    readonly dest: string;
+    readonly usableFuelL?: number;
+  } | null;
+  /** Queued/proposed haul orders bound to this operator. */
+  readonly queuedHauls?: readonly {
+    readonly orderId: string;
+    readonly bushels: number;
+    readonly dest: string;
+    readonly status: string;
+  }[];
+  /** Paused hauls bound to this operator with their gate reason and next tool. */
+  readonly blockedHauls?: readonly {
+    readonly orderId: string;
+    readonly code: string;
+    readonly reasons: readonly string[];
+    readonly enablingTool: string;
+  }[];
   readonly payrollOverdueDays?: number;
   readonly rampDaysRemaining?: number;
+  /** Standing span usage and limit, so a full supervisor is visible before assignment. */
+  readonly directReports: readonly string[];
+  readonly spanUsed: number;
+  readonly spanLimit: number;
+  /** Autonomy policy governing this manager's reviews; neutral when unset. */
+  readonly reviewThreshold: number | null;
+  readonly autoVerify: boolean;
+  /** Review score of this manager's earliest critical unreviewed task. */
+  readonly taskReviewScore: number | null;
 }
 
 /** Grain-storage capacity and assigned-lot view for the active storage domain. */
@@ -764,6 +1045,17 @@ export interface StorageObservation {
     readonly free: number;
     readonly condition: number;
     readonly binBaited?: boolean;
+    readonly usedCwt?: number;
+    readonly freeCwt?: number;
+    readonly capacityCwt?: number;
+    readonly prepFreshDaysRemaining?: number;
+    readonly stormDamagePct?: number;
+    readonly floodProtected?: boolean;
+    readonly riskSummary?: {
+      readonly heating: boolean;
+      readonly sampleGradeSuspected: boolean;
+      readonly wetHolding: boolean;
+    };
     readonly enablingTool: string;
   }[];
   readonly lots: readonly {
@@ -774,6 +1066,26 @@ export interface StorageObservation {
     readonly storageStructureId: string;
     readonly moisturePct?: number | null;
     readonly grade?: string | null;
+    readonly storability?: number;
+    readonly curingDays?: number;
+    readonly storageLossPct?: number;
+    readonly holdingTempC?: number;
+    readonly holdingRhPct?: number;
+    readonly ventilationOn?: boolean;
+    readonly elapsedHoldingDays?: number;
+    readonly holdingWindowDays?: number;
+    readonly holdingWindowExceeded?: boolean;
+    readonly wetHoldingHours?: number;
+    readonly mycotoxinRiskIndex?: number;
+    readonly sampleGradeSuspected?: boolean;
+    readonly siloHeatingRisk?: boolean;
+    readonly enablingTool?: string;
+  }[];
+  readonly alerts?: readonly {
+    readonly id: string;
+    readonly code: string;
+    readonly message: string;
+    readonly enablingTool: string;
   }[];
   /** Present when the storage domain is absent, so absence is explicit. */
   readonly note?: string;
@@ -791,6 +1103,8 @@ export interface HerdCareObservation {
     readonly quarantined: boolean;
   };
   readonly housingHeadroom: number | null;
+  /** Days since bedding was last replaced; null when never recorded. */
+  readonly beddingAgeDays?: number | null;
 }
 
 /** Named work order observation variant used across observe. */
@@ -846,6 +1160,8 @@ export interface AlertObservation {
   readonly requires?: string;
   /** Read/action tool that explains or resolves this alert, when one applies. */
   readonly enablingTool?: string;
+  /** Structured ids/kinds an enabling tool needs, without message parsing. */
+  readonly data?: Record<string, unknown>;
   /** Incident playbook actions still outstanding. */
   readonly remainingActions?: readonly string[];
   /** Crop-year day by which the incident should be contained. */
@@ -854,6 +1170,18 @@ export interface AlertObservation {
   readonly lossPerDayCents?: number;
   /** Incident response effectiveness score, when one applies. */
   readonly responseScore?: number;
+  /** Paid-consult reply timing and published quality, when one applies. */
+  readonly arrivalDay?: number;
+  readonly arrivalYearIndex?: number;
+  readonly briefQuality?: number;
+  readonly conflictOfInterest?: boolean;
+  readonly costCents?: number;
+  readonly used?: number;
+  readonly max?: number;
+  readonly perSpecialist?: number;
+  readonly maxPerSpecialist?: number;
+  readonly suggestion?: string;
+  readonly confidence?: number;
 }
 
 /** Structured notice observation exchanged between observe callers. */
@@ -1016,6 +1344,14 @@ export interface SaleableLotObservation {
   readonly projectedMoisturePct: number | null;
   readonly spotQuoteCentsPerUnit: number;
   readonly spotQuoteSource: 'lot-value' | 'market-grade';
+  /** Pre-delivery cracked-grain share (0..1) the elevator ticket will dock. */
+  readonly crackedGrainPct?: number | null;
+  /** Mixing dockage share (0..1) from the lot's storage-provenance spread. */
+  readonly binMixingDockagePct?: number;
+  /** Combined cracked + mixing dockage share preview (0..1). */
+  readonly dockagePct?: number;
+  /** True when mycotoxin, cracked-grain or mixing risk warrants inspection. */
+  readonly inspectionRecommended?: boolean;
   readonly traceable: boolean;
   readonly provenanceLotId: string;
   readonly enablingTool: string;
@@ -1244,11 +1580,17 @@ export interface SalesObservation {
       readonly day: number;
       readonly capacityUnits: number;
       readonly bookedUnits: number;
+      readonly farmBookedUnits?: number;
+      readonly availableUnits?: number;
       readonly ownerId: string | null;
     }[];
     readonly capacityUnits: number;
     readonly bookedUnits: number;
     readonly queueDays: number;
+    /** Published receiving hours and catalog delivery slots for spot grain. */
+    readonly operatingHoursPerDay?: number;
+    readonly deliverySlots?: readonly string[];
+    readonly handlingCentsPerBu?: number;
     readonly freightCentsPerKm: number;
     readonly queueCostCentsPerHour: number;
     readonly enablingTool: string;
@@ -1262,6 +1604,12 @@ export interface SalesObservation {
       readonly accuracy: number;
       readonly bias: number;
       readonly conflictOfInterest: boolean;
+      readonly topic: string;
+      readonly value: number;
+      readonly errorBand: number;
+      readonly observedDay: number;
+      readonly expiresDay: number;
+      readonly signalRef: string;
     } | null;
     readonly forecasts: readonly {
       readonly id: string;
@@ -1326,6 +1674,24 @@ export interface Observation {
   readonly actionableNotices?: number;
   /** Grain-storage capacity and lots; explicit `active:false` when absent. */
   readonly storage?: StorageObservation;
+  /** Wagon-mixed ration seam: pad/feed condition and setting read from the lot, never a caller label. */
+  readonly tmrMixing?: {
+    readonly lotCount: number;
+    readonly frozenFeedCount: number;
+    readonly untrafficablePadCount: number;
+    readonly lots: readonly {
+      readonly lotId: string;
+      readonly components: readonly string[];
+      readonly grainSharePct: number;
+      readonly calibrationDebitPct: number;
+      readonly frozenSilage: boolean;
+      readonly soakedHay: boolean;
+      readonly waterFraction: number | null;
+      readonly temperatureC: number | null;
+      readonly trafficOverride: boolean;
+    }[];
+    readonly enablingTool: string;
+  };
   readonly workOrderIds: readonly string[];
   /** Near-term payable wall computed from the same items as `get_upcoming_obligations`. */
   readonly cashFlow?: {
@@ -1363,9 +1729,20 @@ export interface Observation {
   /** Co-op equity/terms view; present only when a co-op seam exists. */
   readonly coop?: {
     readonly equityCents: number;
+    readonly valueCents: number;
     readonly membershipShares: number;
     readonly capitalCallCents: number;
     readonly cashPatronageCents?: number;
+    /** Resolved co-op buyer standing, never a caller-supplied score. */
+    readonly standing: number;
+    readonly band: string;
+    /** Next public action and the concrete prerequisite that unlocks it. */
+    readonly enablingTool: string;
+    readonly prerequisite: string;
+    /** Advisory helpers made visible rather than silently dropped. */
+    readonly communityTermsMultiplier: number;
+    readonly retainedMarginCents: number;
+    readonly cooldownDaysRemaining: number;
   };
   /** Counterparty reputation scores and bands; present only with a seam. */
   readonly reputation?: readonly {
@@ -1373,6 +1750,26 @@ export interface Observation {
     readonly score: number;
     readonly band: string;
   }[];
+  /** Purchased information services and retained advice reads, when the seam exists. */
+  readonly info?: {
+    readonly subscriptionIds: readonly string[];
+    readonly noiseMultiplier: number;
+    readonly coveredSourceIds: readonly string[];
+    readonly availableSubscriptions: readonly {
+      readonly id: string;
+      readonly costCents: number;
+      readonly noiseMultiplier: number;
+      readonly durationDays: number;
+      readonly coveredSourceIds: readonly string[];
+    }[];
+    readonly adviceReads: readonly {
+      readonly id: string;
+      readonly sourceId: string;
+      readonly topic: string;
+      readonly expiresAt: { readonly yearIndex: number; readonly day: number };
+    }[];
+    readonly enablingTool: string;
+  };
   /** Market-report opt-in state; present only when the seam is enabled. */
   readonly marketReport?: {
     readonly enabled: boolean;
@@ -1438,11 +1835,21 @@ export interface Observation {
       readonly laidUp: boolean;
       readonly freezing: boolean;
       readonly mudWorkHours: number;
+      readonly condition: number;
+      readonly grounded: boolean;
+      readonly available: boolean;
+      readonly layUpStructureId: string | null;
+      readonly readyTick?: number | undefined;
+      readonly enablingTool?: string | undefined;
     }[];
     readonly structures: readonly {
       readonly id: string;
       readonly condition: number;
       readonly resaleValueCents: number;
+      readonly stormDamagePct: number;
+      readonly floodProtected: boolean;
+      readonly cause: string | null;
+      readonly enablingTool?: string | undefined;
     }[];
     readonly power: {
       readonly gridUp: boolean;
@@ -1475,16 +1882,42 @@ export interface Observation {
       readonly totalCents: number;
     };
     readonly communityConduct: number;
+    /**
+     * Community observation block sourced from `communityObservationBlock`.
+     * Purpose: exposes the persisted complaint chain (neighbour, kind, day,
+     * standing delta) alongside the conduct channel without duplicating alerts.
+     */
+    readonly community?: {
+      readonly averageStanding: number;
+      readonly band: string;
+      readonly neighbourCount: number;
+      readonly donationCount?: number;
+      readonly intakeRemainingUnits?: number | null;
+      readonly complaintChain: readonly {
+        readonly id: string;
+        readonly code: string;
+        readonly kind: string;
+        readonly source: string;
+        readonly neighbourId?: string;
+        readonly day: number;
+        readonly yearIndex: number;
+        readonly standingDelta: number;
+      }[];
+    };
     readonly ecosystemCredits: number;
     readonly compoundFactor?: number;
     readonly activeHazardCount: number;
     readonly campaignId?: string;
     readonly neighbours: readonly {
       readonly id: string;
+      readonly name?: string;
+      readonly kind?: string;
       readonly distanceKm?: number;
       readonly bearing?: string;
       readonly sensitiveCrop?: boolean;
       readonly standing?: number;
+      readonly lastInteractionDay?: number | undefined;
+      readonly donations?: number;
     }[];
     readonly incidents: readonly {
       readonly id: string;
@@ -1500,7 +1933,7 @@ export interface Observation {
       readonly structures: number;
     };
   };
-  /** Contractor bookings and shared NPC capacity. */
+  /** Contractor bookings, standing and shared NPC capacity. */
   readonly contractor: {
     readonly bookings: readonly {
       readonly id: string;
@@ -1508,7 +1941,65 @@ export interface Observation {
       readonly dueDay: number;
       readonly dueYearIndex: number;
       readonly amountCents: number | null;
+      readonly service?: string | null;
+      readonly fieldId?: string | null;
+      readonly weekIndex?: number;
+      readonly crewDays?: number;
+      readonly lockedCostCents?: number;
+      readonly ratePerAcre?: number | null;
+      readonly quotedRatePerAcre?: number | null;
+      readonly status?: string;
+      readonly standStage?: string | null;
+      readonly enablingTool?: string | null;
+      readonly nextEnablingTool?: string | null;
+      readonly remainingCapacityPct?: number;
+      readonly recordedOnly?: boolean;
+      readonly cancellationPenaltyCents?: number;
+      readonly enablingApplied?: boolean;
     }[];
+    readonly quotes?: {
+      readonly spraying: {
+        readonly firstWeek: number;
+        readonly weeks: readonly {
+          readonly remainingCapacityPct: number;
+          readonly quotedRateCents: number;
+        }[];
+        readonly nextAction: string;
+      };
+      readonly combineHarvest?: {
+        readonly firstWeek: number;
+        readonly weeks: readonly {
+          readonly poolCrewDays: number;
+          readonly bookedCrewDays: number;
+          readonly remainingCapacityPct: number;
+          readonly quotedRateCents: number;
+        }[];
+        readonly nextWeekWithCapacity: number | null;
+        readonly nextAction: string;
+      };
+      readonly till?: {
+        readonly firstWeek: number;
+        readonly weeks: readonly {
+          readonly remainingCapacityPct: number;
+          readonly quotedRateCents: number;
+          readonly availableCrewDays: number;
+        }[];
+        readonly nextAvailableWeek: number | null;
+        readonly nextAction: string;
+      };
+      readonly drill?: {
+        readonly firstWeek: number;
+        readonly weeks: readonly {
+          readonly weekIndex: number;
+          readonly remainingCapacityPct: number;
+          readonly quotedRateCents: number;
+        }[];
+        readonly nextAction: string;
+      };
+    };
+    readonly contractorScore?: number;
+    readonly contractorBand?: string;
+    readonly bookingsRemainingCapacityPct?: number;
     readonly npcContractorCapacityPct: number;
   };
   /** Compact crew and herd-care readiness for delegation and daily chores. */
@@ -1516,12 +2007,16 @@ export interface Observation {
     readonly crew: readonly CrewReadinessObservation[];
     readonly herdCare: readonly HerdCareObservation[];
   };
+  /** Delegation gates disclosed before an agent names a chore or work order. */
+  readonly foremanAllowlist?: readonly string[];
+  readonly foremanBlockedOperations?: readonly string[];
+  readonly taskKindMinSkill?: Readonly<Record<string, number>>;
   /** Critical delegated work still awaiting a manager review. */
   readonly reviewBacklog?: {
     readonly criticalUnreviewed: number;
     readonly taskIds: readonly string[];
   };
-  /** Present when an owner-injury seam records blocked work capabilities. */
+  /** Owner capacity and hours, always derived from state; seam extras when present. */
   readonly owner?: {
     readonly status: string;
     readonly unavailable: boolean;
@@ -1533,6 +2028,12 @@ export interface Observation {
     readonly condition?: string;
     readonly capacityMultiplier?: number;
     readonly expectedRecoveryDay?: number;
+    readonly fatigue?: number;
+    readonly stress?: number;
+    readonly sleepDebt?: number;
+    readonly ownerHoursUsed?: number;
+    readonly ownerHoursBudget?: number;
+    readonly directReports?: number;
   };
   /** Present when value-added processing state exists; never synthesized. */
   readonly valueAdded?: {
@@ -1673,7 +2174,34 @@ export function buildObservation(
   const { clock } = state;
   const context = buildObservationContext(state, options);
   const tail = buildObservationTail(state, options, context);
-  const v6 = v6ObservationViews(state);
+  const v6 = v6ObservationViews(state, options.seed);
+  const tmrMixLots = state.inventory.filter(
+    (lot) => lot.productId === 'tmr-ration' && lot.tmrMix !== undefined,
+  );
+  const tmrMixing = {
+    lotCount: tmrMixLots.length,
+    frozenFeedCount: tmrMixLots.filter(
+      (lot) =>
+        lot.tmrMix?.frozenSilage === true || lot.tmrMix?.soakedHay === true,
+    ).length,
+    untrafficablePadCount: tmrMixLots.filter(
+      (lot) =>
+        (lot.tmrMix?.pad?.waterFraction ?? 0) >= 0.85 ||
+        (lot.tmrMix?.pad?.temperatureC ?? 99) < 2,
+    ).length,
+    lots: tmrMixLots.map((lot) => ({
+      lotId: lot.id,
+      components: lot.components ?? [],
+      grainSharePct: lot.grainSharePct ?? lot.tmrMix?.grainSharePct ?? 0,
+      calibrationDebitPct: lot.tmrMix?.calibrationDebitPct ?? 0,
+      frozenSilage: lot.tmrMix?.frozenSilage === true,
+      soakedHay: lot.tmrMix?.soakedHay === true,
+      waterFraction: lot.tmrMix?.pad?.waterFraction ?? null,
+      temperatureC: lot.tmrMix?.pad?.temperatureC ?? null,
+      trafficOverride: lot.tmrMix?.pad?.trafficOverride === true,
+    })),
+    enablingTool: 'mix_tmr',
+  };
   const {
     externalities,
     weatherView,
@@ -1687,6 +2215,9 @@ export function buildObservation(
     crewReadiness,
     herdCare,
     workOrders,
+    foremanAllowlist,
+    foremanBlockedOperations,
+    taskKindMinSkill,
   } = context;
   const {
     cashFlow,
@@ -1721,6 +2252,44 @@ export function buildObservation(
   const workerById = new Map(
     (state.labour?.workers ?? []).map((w) => [w.id, w]),
   );
+  const infoNetwork = state.extendedSystems?.infoNetwork;
+  const infoView =
+    infoNetwork === undefined
+      ? undefined
+      : (() => {
+          const current = { yearIndex: clock.yearIndex, day: clock.day };
+          const active = activeSubscriptions(
+            infoNetwork.subscriptionRecords,
+            current,
+          );
+          return {
+            subscriptionIds: active.map((item) => item.subscriptionId),
+            noiseMultiplier: subscriptionNoiseMultiplier(
+              infoNetwork.subscriptionRecords,
+              current,
+            ),
+            coveredSourceIds: [
+              ...new Set(active.flatMap((item) => item.coveredSourceIds)),
+            ].sort(compareCodeUnits),
+            availableSubscriptions: SUBSCRIPTION_CATALOG.map((offer) => ({
+              id: offer.id,
+              costCents: offer.costCents,
+              noiseMultiplier: offer.noiseMultiplier,
+              durationDays: offer.durationDays,
+              coveredSourceIds: offer.coveredSourceIds,
+            })),
+            adviceReads: activeAdviceReads(
+              infoNetwork.adviceReads,
+              current,
+            ).map((read) => ({
+              id: read.id,
+              sourceId: read.sourceId,
+              topic: read.topic,
+              expiresAt: read.expiresAt,
+            })),
+            enablingTool: 'get_advice',
+          };
+        })();
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -1738,12 +2307,13 @@ export function buildObservation(
             tool: tool.tool,
             label: item.label,
             requires: item.requires,
-            enablingTool: tool.tool,
+            enablingTool: item.enablingTool ?? tool.tool,
           },
         ];
       },
     ),
     ...(salesView === undefined ? {} : { sales: salesView }),
+    ...(infoView === undefined ? {} : { info: infoView }),
     domains: activeDomains(state),
     capacity,
     allowExternalLabor: externalLaborAllowed(state),
@@ -1757,6 +2327,7 @@ export function buildObservation(
     ...(noticesDropped === 0 ? {} : { noticesDropped }),
     ...(actionableNotices === 0 ? {} : { actionableNotices }),
     storage: storageView,
+    ...(tmrMixLots.length > 0 ? { tmrMixing } : {}),
     workOrderIds: workOrders.map((order) => order.id),
     cashFlow,
     pendingInputs,
@@ -1788,16 +2359,57 @@ export function buildObservation(
     ...(ponds === undefined ? {} : { ponds }),
     ...(coop === undefined
       ? {}
-      : {
-          coop: {
-            equityCents: coop.equityCents,
-            membershipShares: coop.membershipShares ?? 0,
-            capitalCallCents: coop.capitalCallCents ?? 0,
-            ...(coop.cashPatronageCents === undefined
-              ? {}
-              : { cashPatronageCents: coop.cashPatronageCents }),
-          },
-        }),
+      : (() => {
+          const coopStanding = getBuyerStanding(state, COOP_DELIVERY_BUYER_ID);
+          const sinceDeparture = coopDaysSinceDeparture(state);
+          const cooldownDaysRemaining =
+            sinceDeparture === null
+              ? 0
+              : Math.max(0, COOP_REJOIN_COOLDOWN_DAYS - sinceDeparture);
+          const defaulted = (state.programsState?.applications ?? []).some(
+            (entry) => entry.startsWith('coop_call_default:'),
+          );
+          const dueCall = state.scheduled.some(
+            (item) => item.kind === 'coop_capital_call',
+          );
+          const preferredTool = defaulted
+            ? 'pay_coop_call'
+            : cooldownDaysRemaining > 0
+              ? 'join_coop'
+              : dueCall
+                ? 'schedule_coop_capital_call'
+                : 'deliver_to_coop';
+          const enabling = validateRegisteredToolReference(preferredTool);
+          const fallback = validateRegisteredToolReference('deliver_to_coop');
+          const prerequisite = defaulted
+            ? 'pay the defaulted co-op call with pay_coop_call'
+            : cooldownDaysRemaining > 0
+              ? `wait ${cooldownDaysRemaining} day(s) before join_coop`
+              : dueCall
+                ? 'post the scheduled co-op capital call before its due day'
+                : 'hold a bushel lot and deliver it with deliver_to_coop';
+          return {
+            coop: {
+              equityCents: coop.equityCents,
+              valueCents: coopEquityValueCents(coop.equityCents),
+              membershipShares: coop.membershipShares ?? 0,
+              capitalCallCents: coop.capitalCallCents ?? 0,
+              ...(coop.cashPatronageCents === undefined
+                ? {}
+                : { cashPatronageCents: coop.cashPatronageCents }),
+              standing: coopStanding.score,
+              band: coopStanding.band,
+              enablingTool: enabling.ok ? enabling.tool : fallback.tool,
+              prerequisite,
+              communityTermsMultiplier: communityStandingNavHint(state),
+              retainedMarginCents: retainedMarginCents(
+                coop.deliveredBushels ?? 0,
+                COOP_PATRONAGE_CENTS_PER_BU,
+              ),
+              cooldownDaysRemaining,
+            },
+          };
+        })()),
     ...(reputation === undefined ? {} : { reputation }),
     ...(marketRhythm === undefined
       ? {}
@@ -1835,6 +2447,9 @@ export function buildObservation(
       }),
       herdCare,
     },
+    foremanAllowlist,
+    foremanBlockedOperations,
+    taskKindMinSkill,
     ...(criticalUnreviewed.length === 0
       ? {}
       : {
@@ -1843,41 +2458,44 @@ export function buildObservation(
             taskIds: criticalUnreviewed.map((task) => task.id),
           },
         }),
-    ...(state.extendedSystems?.ownerInjury === undefined &&
-    state.extendedSystems?.ownerLifecycle === undefined
-      ? {}
-      : (() => {
-          const injury = state.extendedSystems.ownerInjury;
-          const lifecycle = state.extendedSystems.ownerLifecycle;
-          const blocked = injury?.blockedCapabilities ?? [];
-          const status = lifecycle?.status ?? 'active';
-          const unavailable = injury?.unavailable === true || status === 'ill';
-          const laborFactor =
-            unavailable || status === 'retired' || status === 'deceased'
-              ? 0
-              : 1;
-          const coverage = 1 - laborFactor;
-          const guidance = ownerRecoveryGuidance(state);
-          return {
-            owner: {
-              status,
-              unavailable,
-              recoveryDaysRemaining: injury?.recoveryDaysRemaining ?? 0,
-              laborFactor,
-              ...(coverage > 0
-                ? {
-                    coverageHint: `owner labor reduced; cover ${Math.round(coverage * 100)}% with hired hands`,
-                  }
-                : {}),
-              blockedCapabilities: [...blocked],
-              alternatives:
-                blocked.length > 0 ? [...guidance.alternatives] : [],
-              condition: guidance.owner.condition,
-              capacityMultiplier: guidance.owner.capacityMultiplier,
-              expectedRecoveryDay: guidance.expectedRecoveryDay,
-            },
-          };
-        })()),
+    owner: (() => {
+      const injury = state.extendedSystems?.ownerInjury;
+      const lifecycle = state.extendedSystems?.ownerLifecycle;
+      const blocked = injury?.blockedCapabilities ?? [];
+      const status = lifecycle?.status ?? 'active';
+      const unavailable = injury?.unavailable === true || status === 'ill';
+      const laborFactor =
+        unavailable || status === 'retired' || status === 'deceased' ? 0 : 1;
+      const coverage = 1 - laborFactor;
+      const guidance = ownerRecoveryGuidance(state);
+      const ownerStatus = ownerStatusPayload({
+        wellbeing: state.extendedSystems?.wellbeing,
+        ownerInjury: injury,
+      });
+      const hours = ownerHoursForState(state);
+      return {
+        status,
+        unavailable,
+        recoveryDaysRemaining: injury?.recoveryDaysRemaining ?? 0,
+        laborFactor,
+        ...(coverage > 0
+          ? {
+              coverageHint: `owner labor reduced; cover ${Math.round(coverage * 100)}% with hired hands`,
+            }
+          : {}),
+        blockedCapabilities: [...blocked],
+        alternatives: blocked.length > 0 ? [...guidance.alternatives] : [],
+        condition: guidance.owner.condition,
+        capacityMultiplier: guidance.owner.capacityMultiplier,
+        expectedRecoveryDay: guidance.expectedRecoveryDay,
+        fatigue: ownerStatus.fatigue,
+        stress: ownerStatus.stress,
+        sleepDebt: ownerStatus.sleepDebt,
+        ownerHoursUsed: hours.ownerHoursUsed,
+        ownerHoursBudget: hours.ownerHoursBudget,
+        directReports: orgChart(state)[0]?.directReports.length ?? 0,
+      };
+    })(),
     ...(state.extendedSystems?.valueAdded === undefined
       ? {}
       : {
@@ -1891,7 +2509,7 @@ export function buildObservation(
     alerts: [
       ...allAlerts,
       ...cashFlowAlerts,
-      ...domainObservationAlerts(state),
+      ...domainObservationAlerts(state, options.seed),
     ],
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),

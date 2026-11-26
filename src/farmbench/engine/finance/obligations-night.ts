@@ -6,6 +6,7 @@
  * Owner: engine/finance/. Sync: lease rent ninth, machinery leases sixteenth,
  * property tax seventeenth, upkeep eighteenth in the Night order.
  */
+import { uniqueNoticeId } from '../../core/ids.ts';
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
 import { insuranceSubsidyCents } from '../insurance-engine.ts';
@@ -18,6 +19,7 @@ import {
   renewalPremiumCents,
 } from '../non-crop-insurance.ts';
 import { applyPropertyTax } from '../property-tax.ts';
+import { adjustReputation, landlordReputationKey } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
 import { postUpkeepTimeWeightedAccrual, upkeepReserve } from '../upkeep.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -295,14 +297,36 @@ export function leaseRentNight(
         continue;
       }
       const shortfallCents = paymentShortfallCents(next, amount);
-      if (shortfallCents > 0 && ctx.paymentFailureCandidate === undefined) {
-        ctx.paymentFailureCandidate = {
-          kind: 'lease_rent',
-          yearIndex: clock.yearIndex,
-          day: clock.day,
-          amountCents: amount,
-          shortfallCents,
-        };
+      if (shortfallCents > 0) {
+        if (ctx.paymentFailureCandidate === undefined) {
+          ctx.paymentFailureCandidate = {
+            kind: 'lease_rent',
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+            amountCents: amount,
+            shortfallCents,
+          };
+        }
+        // A late installment docks the resolved landlord once per lease and
+        // due day; the application key makes a repeated Night pass idempotent.
+        const applicationKey = `lease:${agreement.leaseId}:late:${clock.yearIndex}:${clock.day}`;
+        const applications = next.programsState?.applications ?? [];
+        if (!applications.includes(applicationKey)) {
+          const standingKey = landlordReputationKey(next, agreement.leaseId);
+          next = {
+            ...adjustReputation(
+              next,
+              standingKey,
+              -4,
+              'lease rent late',
+              clock,
+            ),
+            programsState: {
+              ...(next.programsState ?? { applications: [], funds: {} }),
+              applications: [...applications, applicationKey],
+            },
+          };
+        }
       }
       next = applyEffects(
         next,
@@ -377,6 +401,46 @@ export function machineryLeaseNight(
       scheduled: next.scheduled.filter(
         (scheduledItem) => scheduledItem.id !== item.id,
       ),
+    };
+  }
+  for (const machine of next.machinery.machines) {
+    if (machine.leased !== true) continue;
+    const expiryYear = machine.leaseExpiryYearIndex;
+    const expiryDay = machine.leaseExpiryDay;
+    if (expiryYear === undefined || expiryDay === undefined) continue;
+    const expired =
+      expiryYear < clock.yearIndex ||
+      (expiryYear === clock.yearIndex && expiryDay <= clock.day);
+    if (!expired) continue;
+    const machineId = machine.machineId;
+    next = {
+      ...next,
+      machinery: {
+        ...next.machinery,
+        machines: next.machinery.machines.filter(
+          (item) => item.machineId !== machineId,
+        ),
+      },
+      scheduled: next.scheduled.filter(
+        (item) =>
+          !(item.kind === 'lease_payment' && item.productId === machineId),
+      ),
+      // Explicit lease-return effect: the asset leaves the fleet and the
+      // operator is told why, instead of a silent disappearance at expiry.
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-LEASE-RETURN-${machineId}-${clock.ticks}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'LEASE_RETURN',
+          message: `Lease term ended for ${machineId}; the machine was returned`,
+        },
+      ],
     };
   }
   return next;

@@ -52,6 +52,76 @@ export const CORN_MRTN_BANDS = {
 export const CALIBRATED_AGRONOMY_EDITION =
   'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025' as const;
 
+/** Small-grain nitrogen guidance derived from the catalog reference rate. */
+export interface SmallGrainNitrogenRecommendation {
+  readonly cropId: string;
+  readonly referenceRateLbNPerAcre: number;
+  readonly recommendedRateLbNPerAcre: number;
+  readonly minimumRateLbNPerAcre: number;
+  readonly maximumRateLbNPerAcre: number;
+  readonly split: readonly {
+    readonly label: string;
+    readonly share: number;
+    readonly stage: string;
+  }[];
+  readonly source: 'catalog nitrogen reference';
+  readonly evidenceStatus: 'provisional';
+}
+
+/**
+ * Crops whose N advice is keyed to the catalog's published reference rate.
+ * Sorghum is included: its 100 lb/ac reference is the agent-facing advice even
+ * though the engine models a higher 145 kg N/ha biological demand, so an order
+ * at the reference matches and an over-application is disclosed as ignored.
+ */
+export const SMALL_GRAIN_N_CROPS: ReadonlySet<string> = new Set([
+  'oats',
+  'barley',
+  'winter_wheat',
+  'sorghum',
+]);
+
+/**
+ * Small-grain N recommendation from the crop definition's published reference.
+ * Purpose: publishes the catalog `nitrogen_reference_lb_ac` band and split-N
+ * timing instead of silently substituting the corn MRTN curve.
+ * Owner: nutrient recommendations; rates stay provisional and advisory.
+ * Sync: the reference must come from the crop catalog, never a caller rate.
+ */
+export function smallGrainNitrogenRecommendation(input: {
+  readonly cropId: string;
+  readonly nitrogenReferenceLbAc: number | null | undefined;
+  readonly soilNSupplyLbAc?: number;
+}): SmallGrainNitrogenRecommendation | null {
+  if (!SMALL_GRAIN_N_CROPS.has(input.cropId)) return null;
+  const reference = input.nitrogenReferenceLbAc;
+  if (
+    typeof reference !== 'number' ||
+    !Number.isFinite(reference) ||
+    reference < 0
+  ) {
+    return null;
+  }
+  const soilN = input.soilNSupplyLbAc ?? 0;
+  if (!Number.isFinite(soilN) || soilN < 0) {
+    throw new RangeError('soil N supply must be finite and non-negative');
+  }
+  const recommended = Math.max(0, Math.round((reference - soilN) * 100) / 100);
+  return {
+    cropId: input.cropId,
+    referenceRateLbNPerAcre: reference,
+    recommendedRateLbNPerAcre: recommended,
+    minimumRateLbNPerAcre: Math.round(recommended * 0.9 * 100) / 100,
+    maximumRateLbNPerAcre: Math.round(recommended * 1.1 * 100) / 100,
+    split: [
+      { label: 'pre_plant', share: 0.6, stage: 'pre_plant' },
+      { label: 'boot_top_dress', share: 0.4, stage: 'top_dress' },
+    ],
+    source: 'catalog nitrogen reference',
+    evidenceStatus: 'provisional',
+  };
+}
+
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
 /** Returns soybean no-routine nitrogen guidance without implying a calibrated zero rate. */
 export function soybeanNitrogenGuidance(): SoybeanNitrogenGuidance {

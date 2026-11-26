@@ -269,12 +269,24 @@ describe('machine calibration and parts', () => {
       'sprayer',
       'combine',
       'tyres',
+      'cultivator_depth',
+      'irrigation',
+      'tmr_mixer',
+      'thermostat',
+      'milking_parlor',
+      'mower',
     ]);
     expect(CALIBRATION_WORKER_HOURS).toEqual({
       planter: 1,
       sprayer: 1,
       combine: 2,
       tyres: 0.5,
+      cultivator_depth: 1,
+      irrigation: 1,
+      tmr_mixer: 1,
+      thermostat: 1,
+      milking_parlor: 1.5,
+      mower: 1,
     });
     expect(calibrationDue('sprayer', 0, 180)).toBe(true);
     expect(calibrationDue('sprayer', 0, 181)).toBe(true);

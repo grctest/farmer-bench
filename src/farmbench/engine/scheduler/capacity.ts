@@ -1,15 +1,28 @@
 /** Calculates daily and phase-specific work capacity from crews, machines, and daylight. */
 import { daylightHoursForRunDay } from '../../core/calendar.ts';
+import { assetForRule } from '../automation-assets.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
-import { machineDelivered, machineGrounded } from '../machinery.ts';
+import { ORG_OWNER_ID } from '../delegation.ts';
+import { HOURS_PER_ORDER_PHASE_TICK, OWNER_OPERATOR_BANDS } from '../labor.ts';
+import { onboardingHoursFactorForWorker } from '../labour-ramp.ts';
+import {
+  machineDelivered,
+  machineGrounded,
+  machineLaidUpForYear,
+  parlorMilkingHours,
+} from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
+import { onboardingPhaseForDay } from '../task-assignments.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 import {
   ownerCapacityMultiplier,
   SUSTAINABLE_DAILY_HOURS,
 } from '../wellbeing-system.ts';
-import { crewHoursAfterReserve } from '../workforce.ts';
+import {
+  crewHoursAfterReserve,
+  dutyHoursReservedForState,
+} from '../workforce.ts';
 
 // @lat: [[scheduler#Work scheduling#Capacity]]
 /**
@@ -30,6 +43,14 @@ export interface CapacityResources {
   /** Owner productive-capacity factor (0 immobile, 1 fit). */
   readonly ownerCapacityMultiplier?: number;
   /**
+   * State-derived multiplier on hired-hand crew hours: 1 when everyone is
+   * ramped, below 1 while a new hand is slower. Owner: scheduler/capacity;
+   * Sync: reciprocal of the shared onboarding hours factor in labour-ramp,
+   * never a caller-supplied economics value; defaults to 1 for callers with
+   * no derived crew state.
+   */
+  readonly effectiveCrewHoursFactor?: number;
+  /**
    * Daily overhead reserve hours held back before scheduling. When undefined
    * the published upkeep reserve is computed from the farm and clamped to a
    * positive minimum; it is never zero by default. Set explicitly to 0 only
@@ -44,6 +65,48 @@ export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
   machines: 1,
   trucks: 1,
 };
+
+/**
+ * Published hand-harvest labour per acre. Purpose: a crop whose harvest is a
+ * hand-picking job must bind crew, hours and cash instead of settling free
+ * through the generic machine work order. Owner: scheduler capacity;
+ * Sync: provisional (estimate/low) pending a calibrated labour register.
+ */
+export interface HandHarvestLabourRequirement {
+  readonly cropId: string;
+  readonly crewSize: number;
+  readonly hoursPerAcre: number;
+  readonly costCentsPerAcre: number;
+  readonly basis: string;
+}
+
+/** Provisional hand-picking requirements; machine-harvested crops are absent. */
+export const HAND_HARVEST_LABOUR: Readonly<
+  Record<string, HandHarvestLabourRequirement>
+> = {
+  pumpkin: {
+    cropId: 'pumpkin',
+    crewSize: 3,
+    hoursPerAcre: 8,
+    costCentsPerAcre: 12_000,
+    basis: 'provisional hand-picking estimate (estimate/low)',
+  },
+};
+
+/**
+ * Resolves a crop's hand-harvest requirement, or null when the crop has no
+ * published hand-labour seam. `acres` is informational for the readout; the
+ * per-acre rates stay state-derived and are never taken from a caller's price.
+ */
+export function handHarvestLabourRequirementForCrop(
+  cropId: string,
+  acres = 1,
+): HandHarvestLabourRequirement | null {
+  const requirement = HAND_HARVEST_LABOUR[cropId];
+  if (requirement === undefined) return null;
+  if (!Number.isFinite(acres) || acres <= 0) return null;
+  return requirement;
+}
 
 /**
  * Equipment ids that occupy the published truck fleet. The catalogue marks
@@ -67,6 +130,35 @@ export function isTruckMachine(
   );
 }
 
+/** Minimal catalog view needed to tell a field machine from a yard specialist. */
+export interface CapacityMachineCatalog {
+  readonly machines: readonly {
+    readonly id: string;
+    readonly capabilities: readonly string[];
+  }[];
+}
+
+/**
+ * True for a catalog machine whose only operation is yard construction (for
+ * example the TMR wagon). Purpose: such an implement must not add a generic
+ * field-work slot simply by being bought. Owner: engine/scheduler/capacity;
+ * Sync: derived from the catalog row's capabilities, never a caller label; a
+ * missing catalog row stays neutral for legacy direct callers.
+ */
+export function isYardOnlyMachine(
+  machine: MachineState,
+  catalog: CapacityMachineCatalog,
+): boolean {
+  const row = catalog.machines.find(
+    (entry) => entry.id === machine.equipmentId,
+  );
+  return (
+    row !== undefined &&
+    row.capabilities.length === 1 &&
+    row.capabilities[0] === 'construct'
+  );
+}
+
 /**
  * Derives live field capacity from farm state and a base resource set.
  *
@@ -75,20 +167,34 @@ export function isTruckMachine(
  * actually raises the slots both reporting and dispatch see. `base` is kept
  * as a floor and as the fallback when a session supplies no resources of its
  * own; with the published default a farm with no delivered machines still
- * gets one slot.
+ * gets one slot. A supplied catalog excludes yard-only specialists from the
+ * generic field-machine count.
  */
 export function capacityResourcesForState(
   state: FarmState,
   base: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
+  catalog?: CapacityMachineCatalog,
 ): CapacityResources {
-  const employed = (state.labour?.workers ?? []).filter(
+  const hired = (state.labour?.workers ?? []).filter(
     (worker) => worker.employed,
-  ).length;
+  );
+  const employed = hired.length;
+  const onboardingPhase = onboardingPhaseForDay(state.clock.day);
+  const effectiveWorkerCrew = hired.reduce(
+    (total, worker) =>
+      total +
+      1 / onboardingHoursFactorForWorker(worker, onboardingPhase, state.clock),
+    0,
+  );
+  const effectiveCrewHoursFactor =
+    employed === 0 ? 1 : effectiveWorkerCrew / employed;
   const serviceable = state.machinery.machines.filter(
     (machine) =>
+      (catalog === undefined || !isYardOnlyMachine(machine, catalog)) &&
       machine.condition > 0 &&
       !machine.outOfService &&
       !machineGrounded(machine) &&
+      !machineLaidUpForYear(machine, state.clock.yearIndex) &&
       machineDelivered(machine, state.clock.yearIndex, state.clock.day),
   );
   const serviceableTrucks = serviceable.filter((machine) =>
@@ -99,14 +205,47 @@ export function capacityResourcesForState(
     // Crew is derived from the people actually on payroll. `base.crew` is a
     // fallback for callers with no state, never a phantom-slot floor.
     crew: 1 + employed,
+    ...(base.effectiveCrewHoursFactor === undefined
+      ? { effectiveCrewHoursFactor }
+      : {}),
     machines: Math.max(base.machines, serviceable.length),
-    // An explicit zero is a deliberate "no truck slots" override, not a
-    // missing base; only a positive base acts as a floor.
-    trucks: base.trucks === 0 ? 0 : Math.max(base.trucks, serviceableTrucks),
+    // Truck slots follow the serviceable truck fleet only. A phantom-slot
+    // floor would keep the gate inert when the owned truck is out of service;
+    // `base.trucks` is a fallback for callers with no state, never a floor.
+    trucks: serviceableTrucks,
     ownerCapacityMultiplier:
       base.ownerCapacityMultiplier ??
       ownerCapacityMultiplier(state.extendedSystems?.ownerInjury),
   };
+}
+
+/**
+ * Crew hours the parlor needs today, derived only from persisted herd head,
+ * cadence and a serviceable parlor or robotic milker. No caller argument can
+ * change this reserve; a herd with no working milking machine needs no hours.
+ */
+export function parlorHoursForState(state: FarmState): number {
+  let hours = 0;
+  for (const herd of state.livestock) {
+    if (herd.speciesId !== 'dairy_cow') continue;
+    const parlor = state.machinery.machines.find(
+      (machine) =>
+        machine.equipmentId === 'milking_parlor' &&
+        machine.condition > 0 &&
+        !machine.outOfService &&
+        !machineGrounded(machine) &&
+        !machineLaidUpForYear(machine, state.clock.yearIndex) &&
+        machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+    );
+    if (
+      parlor === undefined &&
+      assetForRule(state, 'set_milking', herd.id) === undefined
+    ) {
+      continue;
+    }
+    hours += parlorMilkingHours(herd.head, herd.milkingsPerDay ?? 2);
+  }
+  return Math.round(hours * 100) / 100;
 }
 
 /** Structured phase capacity exchanged between capacity callers. */
@@ -139,6 +278,10 @@ export function phaseCapacity(
   if (!Number.isFinite(multiplier) || multiplier < 0 || multiplier > 1) {
     throw new RangeError('owner capacity multiplier must be within [0, 1]');
   }
+  const workerFactor = resources.effectiveCrewHoursFactor ?? 1;
+  if (!Number.isFinite(workerFactor) || workerFactor < 0 || workerFactor > 1) {
+    throw new RangeError('effective crew hours factor must be within [0, 1]');
+  }
   const window = phaseWindow(clock.phase);
   const windowHours = (window.endHour - window.startHour + 24) % 24;
   const daylightHours = daylightHoursForRunDay(clock.day);
@@ -154,7 +297,8 @@ export function phaseCapacity(
     fieldHours,
     crewHours:
       windowHours *
-      (resources.crew === 0 ? 0 : resources.crew - 1 + multiplier),
+      ((resources.crew === 0 ? 0 : resources.crew - 1) * workerFactor +
+        multiplier),
     machineHours: windowHours * resources.machines,
     truckHours: windowHours * resources.trucks,
   };
@@ -165,8 +309,8 @@ export const MIN_OVERHEAD_RESERVE_HOURS_PER_DAY = 0.5;
 
 /**
  * Published daily overhead reserve for a farm. Rises with headcount, fleet
- * and livestock and is clamped to a
- * positive minimum so booking at 100% of nominal is never free.
+ * and livestock, adds the hours committed to rostered standing duties, and is
+ * clamped to a positive minimum so booking at 100% of nominal is never free.
  */
 export function overheadReserveHoursForState(
   state: FarmState,
@@ -189,22 +333,44 @@ export function overheadReserveHoursForState(
   });
   return Math.max(
     MIN_OVERHEAD_RESERVE_HOURS_PER_DAY,
-    Math.round(computed * 1000) / 1000,
+    Math.round((computed + dutyHoursReservedForState(state)) * 1000) / 1000,
   );
 }
 
-/** Owner daily-hours readout derived from wellbeing, never from caller input. */
+/** Owner daily-hours readout derived from wellbeing and the catalog band, never caller input. */
 export function ownerHoursForState(state: FarmState): {
   readonly ownerHoursBudget: number;
   readonly ownerHoursUsed: number;
+  readonly ownerHoursCap: number;
+  readonly ownerOvertimeMultiplier: number;
+  readonly ownerOvertimeHours: number;
 } {
+  const used = Math.max(
+    0,
+    Math.min(24, state.extendedSystems?.wellbeing?.workedHoursToday ?? 0),
+  );
   return {
     ownerHoursBudget: SUSTAINABLE_DAILY_HOURS,
-    ownerHoursUsed: Math.max(
-      0,
-      Math.min(24, state.extendedSystems?.wellbeing?.workedHoursToday ?? 0),
-    ),
+    ownerHoursUsed: used,
+    ownerHoursCap: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+    ownerOvertimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
+    ownerOvertimeHours: Math.max(0, used - OWNER_OPERATOR_BANDS.maxHoursPerDay),
   };
+}
+
+/** Projects owner hours after binding one more active order, state-derived. */
+export function ownerHoursAfterBinding(state: FarmState): number {
+  const ownerOrders = state.workOrders.filter(
+    (order) =>
+      (order.status === 'active' ||
+        order.status === 'paused_weather' ||
+        order.status === 'paused_operator') &&
+      order.operatorId === ORG_OWNER_ID,
+  ).length;
+  return (
+    ownerHoursForState(state).ownerHoursUsed +
+    HOURS_PER_ORDER_PHASE_TICK * (ownerOrders + 1)
+  );
 }
 
 /** Daily reserve apportioned to one phase window. */
@@ -246,12 +412,16 @@ export function crewHoursAfterReserves(
   capacity: PhaseCapacity,
   reserveHoursPerDay: number,
 ): number {
-  return availableCrewHours(
+  const afterRoster = availableCrewHours(
     {
       ...capacity,
       crewHours: crewHoursAfterReserve(state, capacity.crewHours),
     },
     reserveHoursPerDay,
+  );
+  return Math.max(
+    0,
+    Math.round((afterRoster - parlorHoursForState(state)) * 1000) / 1000,
   );
 }
 

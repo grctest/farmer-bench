@@ -133,6 +133,106 @@ export function epdValue(
   return epds[trait] ?? 0;
 }
 
+/** Pounds-to-kilograms factor for catalog EPDs published in imperial units. */
+const KG_PER_LB = 0.453_592_37;
+
+/** Maximum share of a published body weight an EPD may move. */
+export const EPD_WEIGHT_EFFECT_CAP_SHARE = 0.1;
+
+/**
+ * Converts a published EPD to kilograms using the catalog's declared unit.
+ * Purpose: the genetics catalog records beef growth traits in pounds while the
+ * growth curve is metric; every consumer must share this one conversion.
+ * Owner: livestock genetics. Sync: `*_lb` trait suffixes in genetics.json.
+ */
+export function epdKg(
+  value: number | undefined,
+  unit: 'kg' | 'lb' = 'kg',
+): number {
+  if (value === undefined || !Number.isFinite(value)) return 0;
+  return unit === 'lb' ? value * KG_PER_LB : value;
+}
+
+/**
+ * Resolves a sire's growth EPD from the catalog by id, converting published
+ * pound traits to kilograms. Purpose: sire choice must reach production, not
+ * only the genetics ledger. Owner: livestock genetics.
+ * Sync: trait keys and units must match catalog/data/genetics/genetics.json.
+ */
+export function sireGrowthEpdKg(
+  referenceAnimals: readonly {
+    readonly id: string;
+    readonly role: string;
+    readonly species_id: string;
+    readonly epds: Readonly<Record<string, number>>;
+  }[],
+  sireId: string | undefined,
+  speciesId: string,
+  trait: 'birth_weight' | 'weaning_weight' | 'yearling_weight' | 'marbling',
+): number {
+  const animal = referenceAnimals.find(
+    (candidate) =>
+      candidate.id === sireId &&
+      candidate.role === 'sire' &&
+      candidate.species_id === speciesId,
+  );
+  if (animal === undefined) return 0;
+  const metric = animal.epds[trait];
+  if (typeof metric === 'number' && Number.isFinite(metric)) return metric;
+  const imperial = animal.epds[`${trait}_lb`];
+  return trait === 'marbling'
+    ? 0
+    : epdKg(typeof imperial === 'number' ? imperial : undefined, 'lb');
+}
+
+/**
+ * Newborn weight shifted by the sire's birth-weight EPD, bounded to a share of
+ * the published species birth weight. Purpose: gives EPDs a production effect.
+ * Owner: livestock genetics. Sync: EPD is kg; keep the cap inside the published
+ * curve's uncertainty so no sire can mint an arbitrarily heavy calf.
+ */
+export function epdAdjustedBirthWeightKg(
+  baseBirthWeightKg: number,
+  birthWeightEpdKg: number,
+): number {
+  if (!Number.isFinite(baseBirthWeightKg) || baseBirthWeightKg <= 0) {
+    return baseBirthWeightKg;
+  }
+  if (!Number.isFinite(birthWeightEpdKg)) return baseBirthWeightKg;
+  const cap = baseBirthWeightKg * EPD_WEIGHT_EFFECT_CAP_SHARE;
+  const delta = Math.max(-cap, Math.min(cap, birthWeightEpdKg));
+  return Math.round((baseBirthWeightKg + delta) * 100) / 100;
+}
+
+/**
+ * Bounded growth multiplier from weaning/yearling EPDs on the published curve.
+ * Purpose: frame genetics changes gain without escaping the curve ceiling.
+ * Owner: livestock genetics. Sync: weights are kg; the +/-10% band is the
+ * published-curve tolerance, not a new production calibration.
+ */
+export function epdGrowthMultiplier(
+  curve: { readonly weanWeightKg: number; readonly marketWeightKg: number },
+  epds: ExpectedProgenyDifferences,
+): number {
+  const weanTerm =
+    curve.weanWeightKg > 0
+      ? epdValue(epds, 'weaning_weight') / curve.weanWeightKg
+      : 0;
+  const yearlingTerm =
+    curve.marketWeightKg > 0
+      ? epdValue(epds, 'yearling_weight') / curve.marketWeightKg
+      : 0;
+  const raw = 1 + (weanTerm + yearlingTerm) / 2;
+  return (
+    Math.round(
+      Math.max(
+        1 - EPD_WEIGHT_EFFECT_CAP_SHARE,
+        Math.min(1 + EPD_WEIGHT_EFFECT_CAP_SHARE, raw),
+      ) * 1000,
+    ) / 1000
+  );
+}
+
 /** Weighted selection index; weights are normalised to sum to one. */
 export function selectionIndex(
   epds: ExpectedProgenyDifferences,
@@ -585,6 +685,91 @@ export function geneticsBookValueAdjustment(
         )
       : 0;
   return { premiumPct, discountPct };
+}
+
+/**
+ * Catalog milk-EPD reference (lb) used to normalise dairy genetic merit.
+ * Purpose: gives the tick a state-derived production authority without an
+ * engine -> tools/catalog-loader dependency; the value is the midpoint of the
+ * catalog's dairy reference animals (sire 1200 lb, dam 900 lb).
+ * Owner: livestock genetics. Sync: keep in step with genetics.json
+ * `reference_animals` for `dairy_cow`; callers with the loaded catalog pass it
+ * explicitly so a catalog edit wins over this fallback.
+ */
+export const DAIRY_MILK_EPD_REFERENCE_LB = 1050;
+
+/**
+ * Maximum share of calibrated peak yield a milk EPD may move.
+ * Purpose: keeps genetically superior herds inside the published Wood-curve
+ * uncertainty so no forged EPD can mint unbounded milk. Owner: livestock
+ * genetics. Sync: mirrors the +/-10% band used by `epdGrowthMultiplier`.
+ */
+export const DAIRY_MILK_EPD_YIELD_CAP_SHARE = 0.1;
+
+/** Reads a milk EPD in pounds from either the metric or imperial catalog key. */
+export function dairyMilkEpdLb(
+  epds: Readonly<Record<string, number>> | undefined,
+): number {
+  if (epds === undefined) return 0;
+  const metric = epds['milk'];
+  if (typeof metric === 'number' && Number.isFinite(metric))
+    return metric / KG_PER_LB;
+  const imperial = epds['milk_lb'];
+  return typeof imperial === 'number' && Number.isFinite(imperial)
+    ? imperial
+    : 0;
+}
+
+/**
+ * Resolves the catalog milk-EPD reference for dairy, falling back to the
+ * published value when the tick has no loaded genetics catalog.
+ */
+export function dairyMilkEpdReferenceLb(
+  catalog?: Pick<GeneticsCatalog, 'reference_animals'>,
+): number {
+  const dairy = (catalog?.reference_animals ?? []).filter(
+    (animal) => animal.species_id === 'dairy_cow',
+  );
+  if (dairy.length === 0) return DAIRY_MILK_EPD_REFERENCE_LB;
+  const total = dairy.reduce(
+    (sum, animal) => sum + dairyMilkEpdLb(animal.epds),
+    0,
+  );
+  return total > 0 ? total / dairy.length : DAIRY_MILK_EPD_REFERENCE_LB;
+}
+
+/**
+ * Per-herd peak lactation yield from active dairy genetics EPDs.
+ * Purpose: genetic merit must reach production, not only book value; the tick
+ * passes this in place of the fixed calibrated peak so a purchased high-merit
+ * herd actually yields more milk. Owner: livestock genetics. Sync: the
+ * multiplier is bounded by `DAIRY_MILK_EPD_YIELD_CAP_SHARE` and derives only
+ * from persisted ledger state (never from a caller argument).
+ */
+export function dairyPeakYieldKgForHerd(input: {
+  readonly records: readonly GeneticsRecordState[];
+  readonly basePeakYieldKg: number;
+  readonly catalog?: Pick<GeneticsCatalog, 'reference_animals'>;
+}): number {
+  const base = Number.isFinite(input.basePeakYieldKg)
+    ? Math.max(0, input.basePeakYieldKg)
+    : 0;
+  const active = input.records.filter(
+    (record) => record.status === 'active' && record.speciesId === 'dairy_cow',
+  );
+  if (active.length === 0 || base === 0) return base;
+  const herdEpd =
+    active.reduce((sum, record) => sum + dairyMilkEpdLb(record.epds), 0) /
+    active.length;
+  if (herdEpd <= 0) return base;
+  const reference = dairyMilkEpdReferenceLb(input.catalog);
+  if (reference <= 0) return base;
+  const cap = DAIRY_MILK_EPD_YIELD_CAP_SHARE;
+  const factor = Math.min(
+    1 + cap,
+    Math.max(1 - cap, 1 + cap * (herdEpd / reference - 1)),
+  );
+  return Math.round(base * factor * 10000) / 10000;
 }
 
 export function syncProtocolSireSelection(input: {

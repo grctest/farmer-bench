@@ -1,9 +1,11 @@
 /** Machinery logistics tools: fuel logistics and calibration ritual (09 gaps). */
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATION_INTERVAL_DAYS,
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
+  type CalibrationKind,
 } from '../../engine/calibration.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
@@ -11,6 +13,10 @@ import {
   fuelBulkDiscountRate,
   fuelDeliveryCostCents,
 } from '../../engine/fuel-pricing.ts';
+import {
+  SHED_SQ_FT_PER_IMPLEMENT,
+  structureProvidesService,
+} from '../../engine/infrastructure-assets.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -20,14 +26,25 @@ import {
   dieselQuoteCentsPerL,
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_TANK_RESERVE_L,
+  isFreezingSeason,
   refuelTank,
-  withRecomputedResale,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
 import {
+  fuelCapacityFor,
   MACHINE_LAY_UP_COST_CENTS,
   MACHINE_LAY_UP_NOTICE,
 } from '../../engine/machinery-system.ts';
+import {
+  drainSprayerForLayUp,
+  hygieneFor,
+} from '../../engine/sprayer-hygiene.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  storageCapacityAvailable,
+  storedQuantityInStructure,
+} from '../../engine/storage-logistics.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -35,6 +52,53 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+
+/**
+ * Calibration routines a catalog machine actually publishes.
+ * Purpose: stops an implement from carrying a routine it does not have, so a
+ * roller cannot accrue a phantom tyre overdue notice or fuel uplift. Owner:
+ * machinery logistics; the catalog row is the authority, never the caller's
+ * `kind` label. Sync: add a kind here when a catalog machine gains that
+ * routine; a missing catalog row is neutral for direct engine callers.
+ */
+function calibrationKindsForMachine(
+  machine: { readonly equipmentId?: string },
+  context:
+    | {
+        readonly catalog?: {
+          readonly equipment: {
+            readonly machines: readonly {
+              readonly id: string;
+              readonly kind: string;
+            }[];
+          };
+        };
+      }
+    | undefined,
+): readonly CalibrationKind[] | undefined {
+  const entry = context?.catalog?.equipment.machines.find(
+    (item) => item.id === machine.equipmentId,
+  );
+  if (entry === undefined) return undefined;
+  const byId: Readonly<Record<string, readonly CalibrationKind[]>> = {
+    bulk_tank: ['thermostat'],
+    tmr_mixer: ['tmr_mixer'],
+    milking_parlor: ['milking_parlor'],
+    irrigation_pivot: ['irrigation'],
+  };
+  const byKind: Readonly<Record<string, readonly CalibrationKind[]>> = {
+    tractor: ['tyres'],
+    mower: ['mower', 'tyres'],
+    combine: ['combine', 'tyres'],
+    sprayer: ['sprayer', 'tyres'],
+    truck: ['tyres'],
+    loader: ['tyres'],
+    planter: ['planter'],
+    tillage: ['cultivator_depth'],
+    irrigation: ['irrigation'],
+  };
+  return byId[entry.id] ?? byKind[entry.kind] ?? [];
+}
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Shared calibrate tool entry constant used across machinery logistics calculations. */
@@ -46,8 +110,8 @@ export const calibrateToolEntry: OrderedToolDefinition = {
     action: 'calibrate',
     phase: 'M/A/E',
     description:
-      'Calibrate equipment. Pass kind (planter/sprayer/combine/tyres) for the season-start ritual: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner); without a kind the legacy +1 condition touch-up applies.',
-    invoke: (state, args) => {
+      'Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality.',
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
       const kindRaw = stringArg(input, 'kind');
@@ -60,18 +124,6 @@ export const calibrateToolEntry: OrderedToolDefinition = {
       const machine = state.machinery.machines[index];
       if (machine === undefined) {
         return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
-      }
-      if (kindRaw.length === 0) {
-        const machines = state.machinery.machines.map((candidate) =>
-          candidate.machineId === machineId
-            ? withRecomputedResale(candidate, candidate.condition + 1)
-            : candidate,
-        );
-        return {
-          state: { ...state, machinery: { machines } },
-          code: 'OK',
-          data: { machineId },
-        };
       }
       if (
         !CALIBRATION_KINDS.includes(
@@ -89,6 +141,62 @@ export const calibrateToolEntry: OrderedToolDefinition = {
         };
       }
       const kind = kindRaw as (typeof CALIBRATION_KINDS)[number];
+      const applicableKinds = calibrationKindsForMachine(machine, context);
+      if (applicableKinds !== undefined && !applicableKinds.includes(kind)) {
+        return {
+          state,
+          code: 'CALIBRATION_NOT_APPLICABLE',
+          data: {
+            machineId,
+            equipmentId: machine.equipmentId ?? null,
+            kind,
+            validKinds: [...applicableKinds],
+            ...(applicableKinds.length === 0
+              ? { reason: 'this implement has no calibration routine' }
+              : {}),
+          },
+        };
+      }
+      // Lay-up and frozen ground are real gates, not hidden state: both
+      // reject before any worker hours or calibration stamp are written.
+      if (
+        machine.laidUp === true &&
+        machine.layUpYearIndex === state.clock.yearIndex
+      ) {
+        return {
+          state,
+          code: 'MACHINE_LAID_UP',
+          data: {
+            machineId,
+            layUpYearIndex: machine.layUpYearIndex,
+            hint: 'calibration resumes after the next season unlay',
+          },
+        };
+      }
+      let temperatureC: number | undefined;
+      try {
+        const weather = weatherForRunDay({
+          seed: context?.seed ?? 'farmbench',
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
+        temperatureC = (weather.tMinC + weather.tMaxC) / 2;
+      } catch {
+        temperatureC = undefined;
+      }
+      if (isFreezingSeason(state.clock.day, temperatureC)) {
+        return {
+          state,
+          code: 'FROZEN_GROUND',
+          data: {
+            machineId,
+            day: state.clock.day,
+            ...(temperatureC === undefined ? {} : { temperatureC }),
+            hint: `retry after thaw (day ${state.clock.day + 1})`,
+          },
+        };
+      }
       // Worker hours through the existing labour path: a named
       // hired hand accrues pay + fatigue for the ritual; the owner default
       // is unpriced but recorded. Unknown or unavailable hands fail closed.
@@ -140,12 +248,27 @@ export const calibrateToolEntry: OrderedToolDefinition = {
           };
         }
       }
+      if (
+        kind === 'milking_parlor' &&
+        machine.equipmentId !== 'milking_parlor'
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'kind',
+            machineId,
+            reason: 'milking_parlor calibration needs a milking parlor',
+          },
+        };
+      }
       const stamped = {
         ...machine,
         calibrationDays: {
           ...(machine.calibrationDays ?? {}),
           [kind]: dayOrdinal(state.clock.yearIndex, state.clock.day),
         },
+        ...(kind === 'milking_parlor' ? { vacuumKpa: 42, linerHours: 0 } : {}),
       };
       const machines = [...state.machinery.machines];
       machines[index] = stamped;
@@ -172,6 +295,183 @@ export const calibrateToolEntry: OrderedToolDefinition = {
           calibratedYearIndex: state.clock.yearIndex,
           nextDueDay: ((nextDueOrdinal - 1) % 365) + 1,
           nextDueYearIndex: Math.floor((nextDueOrdinal - 1) / 365),
+        },
+      };
+    },
+  },
+};
+
+/**
+ * Unloads a combine's onboard grain tank into a bushel bin. Purpose: gives the
+ * catalog grain-tank capacity an actionable recovery step so a `GRAIN_TANK_FULL`
+ * gate can be cleared without minting phantom grain. Owner: machinery logistics;
+ * the graded lots minted by committed harvests are bound to the destination bin,
+ * so no lot exists unless a harvest actually ran. Sync: bushels moved cannot
+ * exceed the tank hold or the bin's free capacity, and a rejected unload leaves
+ * tank, inventory and ledger untouched.
+ */
+export const unloadGrainToolEntry: OrderedToolDefinition = {
+  order: 71.5,
+  tool: {
+    name: 'unload_grain',
+    domain: 'machinery',
+    action: 'unload_grain',
+    phase: 'M/A/E',
+    description:
+      'Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const machineId = stringArg(input, 'machineId');
+      const structureId =
+        stringArg(input, 'structureId') ||
+        stringArgAny(input, 'binId', 'bin_id');
+      const index = state.machinery.machines.findIndex(
+        (machine) => machine.machineId === machineId,
+      );
+      if (index < 0) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      const machine = state.machinery.machines[index];
+      if (machine === undefined) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      if (machine.grainTankCapacityBu === undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { machineId, reason: 'machine has no grain tank' },
+        };
+      }
+      const destination = state.structures.find(
+        (candidate) => candidate.id === structureId,
+      );
+      if (destination === undefined || destination.capacityUnit !== 'bu') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            structureId,
+            reason: 'a bushel-capacity storage structure must exist',
+          },
+        };
+      }
+      const held = Math.max(0, machine.grainTankBu ?? 0);
+      const requestedRaw = input['bushels'] ?? input['bushels_bu'];
+      if (
+        requestedRaw !== undefined &&
+        (typeof requestedRaw !== 'number' ||
+          !Number.isSafeInteger(requestedRaw) ||
+          requestedRaw <= 0)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'bushels',
+            reason: 'bushels must be a positive integer',
+          },
+        };
+      }
+      const requested = typeof requestedRaw === 'number' ? requestedRaw : held;
+      if (held <= 0 || requested > held) {
+        return {
+          state,
+          code: 'GRAIN_TANK_EMPTY',
+          data: { machineId, grainTankBu: held, requested },
+        };
+      }
+      const occupiedBu = storedQuantityInStructure(
+        state.inventory,
+        structureId,
+      );
+      const availableBu = storageCapacityAvailable(
+        occupiedBu,
+        destination.capacity,
+      );
+      if (requested > availableBu) {
+        return {
+          state,
+          code: 'TANK_CAPACITY',
+          data: {
+            structureId,
+            requested,
+            availableBu,
+          },
+        };
+      }
+      const onboardLotIds = new Set(
+        state.workOrders
+          .filter(
+            (order) =>
+              order.machineId === machineId && order.operation === 'harvest',
+          )
+          .map((order) => `L-${order.id}`),
+      );
+      const onboardLots = state.inventory.filter(
+        (lot) =>
+          onboardLotIds.has(lot.id) &&
+          lot.storageStructureId === undefined &&
+          lot.unit === 'bu',
+      );
+      if (onboardLots.length === 0) {
+        return {
+          state,
+          code: 'NO_GRAIN_TO_UNLOAD',
+          data: { machineId, grainTankBu: held },
+        };
+      }
+      const unloadedIds = new Set<string>();
+      let movedBu = 0;
+      for (const lot of onboardLots) {
+        if (movedBu >= requested) break;
+        unloadedIds.add(lot.id);
+        movedBu += lot.quantity;
+      }
+      if (movedBu > availableBu) {
+        return {
+          state,
+          code: 'TANK_CAPACITY',
+          data: { structureId, requested: movedBu, availableBu },
+        };
+      }
+      const inventory = state.inventory.map((lot) =>
+        unloadedIds.has(lot.id)
+          ? { ...lot, storageStructureId: structureId }
+          : lot,
+      );
+      const machines = [...state.machinery.machines];
+      machines[index] = {
+        ...machine,
+        grainTankBu: Math.max(0, held - Math.min(movedBu, requested)),
+      };
+      const noticeId = uniqueNoticeId(
+        `NOTICE-GRAIN-UNLOADED-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
+        state.notices,
+      );
+      return {
+        state: {
+          ...state,
+          machinery: { machines },
+          inventory,
+          notices: [
+            ...state.notices,
+            {
+              id: noticeId,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'GRAIN_TANK_UNLOADED',
+              message: `Unloaded ${Math.min(movedBu, requested)} bu from ${machineId} into ${structureId}`,
+            },
+          ],
+        },
+        code: 'OK',
+        data: {
+          machineId,
+          structureId,
+          bushels: Math.min(movedBu, requested),
+          grainTankBu: machines[index]?.grainTankBu ?? 0,
+          lotIds: [...unloadedIds],
         },
       };
     },
@@ -237,10 +537,33 @@ export const refuelToolEntry: OrderedToolDefinition = {
       if (machine === undefined) {
         return { state, code: 'UNKNOWN_ID', data: { machineId } };
       }
+      // Implements burn through their tractor and publish a null catalog
+      // capacity. Refusing them here keeps them out of the on-board fuel and
+      // cold-exposure regime; a machine with a stamped capacity (or a legacy
+      // caller with no catalog) keeps its previous tank behaviour.
+      const catalogCapacity = catalogFuelCapacity(context, machine.equipmentId);
+      const catalogEntry = context?.catalog?.equipment.machines.find(
+        (item) => item.id === machine.equipmentId,
+      );
+      if (
+        machine.fuelCapacityL === undefined &&
+        catalogEntry !== undefined &&
+        catalogEntry.fuel_capacity_l === null
+      ) {
+        return {
+          state,
+          code: 'POWER_UNIT_REQUIRED',
+          data: {
+            machineId,
+            equipmentId: machine.equipmentId ?? null,
+            reason:
+              'this implement has no on-board fuel tank; refuel its tractor power unit',
+            enablingTool: 'refuel',
+          },
+        };
+      }
       const capacity =
-        machine.fuelCapacityL ??
-        catalogFuelCapacity(context, machine.equipmentId) ??
-        defaultFuelCapacityL();
+        machine.fuelCapacityL ?? catalogCapacity ?? defaultFuelCapacityL();
       const tankBefore = machine.fuelTankL ?? 0;
       const space = capacity - tankBefore;
       // A winter-grade request may swap the existing load even when the tank
@@ -423,6 +746,17 @@ export const refuelToolEntry: OrderedToolDefinition = {
         readonly costCents: number;
       } | null = null;
       if (shortfall > 0) {
+        if (deliveryOutsideHorizon(state.clock)) {
+          return {
+            state,
+            code: 'LIMIT_REACHED',
+            data: {
+              reason: 'next-morning delivery falls outside the session horizon',
+              ...nextMorning(state.clock.yearIndex, state.clock.day),
+              shortfallL: shortfall,
+            },
+          };
+        }
         const order = scheduleFuelDelivery(
           next,
           shortfall,
@@ -498,11 +832,33 @@ function nextMorning(
   yearIndex: number,
   day: number,
 ): { readonly dueYearIndex: number; readonly dueDay: number } {
-  if (day >= 365) return { dueYearIndex: yearIndex + 1, dueDay: 1 };
+  if (day >= DAYS_PER_CROP_YEAR) {
+    return { dueYearIndex: yearIndex + 1, dueDay: 1 };
+  }
   return { dueYearIndex: yearIndex, dueDay: day + 1 };
 }
 
-/** Catalog tank size for an equipment id, if the catalog is available. */
+/**
+ * A prepaid delivery is claimable only inside the current session year.
+ * Purpose: a day-365 order would come due in year 2 and never settle inside a
+ * one-year run, leaving cash in `prepaid_expenses` with no diesel lot. Owner:
+ * machinery logistics. Sync: uses the same `nextMorning` ordinal as scheduling.
+ */
+function deliveryOutsideHorizon(clock: {
+  readonly yearIndex: number;
+  readonly day: number;
+}): boolean {
+  return nextMorning(clock.yearIndex, clock.day).dueYearIndex > clock.yearIndex;
+}
+
+/**
+ * Catalog tank size for an equipment id, if the catalog is available.
+ * Purpose: tells `refuel` whether a machine actually has an on-board tank.
+ * Owner: catalog equipment data — implements burn through their tractor and
+ * publish `fuel_capacity_l: null`, which must never be turned into a kind-based
+ * default. Sync: engine authority is `fuelCapacityFor`; a null here means "no
+ * tank", not "unknown capacity", so callers must fail closed.
+ */
 function catalogFuelCapacity(
   context:
     | {
@@ -511,6 +867,9 @@ function catalogFuelCapacity(
             readonly machines: readonly {
               readonly id: string;
               readonly kind: string;
+              readonly tier: string;
+              readonly fuel_l_per_hour: number | null;
+              readonly fuel_l_per_km: number | null;
               readonly fuel_capacity_l: number | null;
             }[];
           };
@@ -519,12 +878,8 @@ function catalogFuelCapacity(
     | undefined,
   equipmentId: string | undefined,
 ): number | null {
-  if (equipmentId === undefined) return null;
-  const entry = context?.catalog?.equipment.machines.find(
-    (item) => item.id === equipmentId,
-  );
-  if (entry === undefined) return null;
-  return entry.fuel_capacity_l ?? defaultFuelCapacityL(entry.kind);
+  if (equipmentId === undefined || context?.catalog === undefined) return null;
+  return fuelCapacityFor(equipmentId, context.catalog.equipment);
 }
 
 /** Schedules a prepaid next-morning yard delivery, returning the new state. */
@@ -619,6 +974,17 @@ function orderYardFuel(
   readonly code: string;
   readonly data: unknown;
 } {
+  if (deliveryOutsideHorizon(state.clock)) {
+    const due = nextMorning(state.clock.yearIndex, state.clock.day);
+    return {
+      state,
+      code: 'LIMIT_REACHED',
+      data: {
+        reason: 'next-morning delivery falls outside the session horizon',
+        ...due,
+      },
+    };
+  }
   const onHand = yardDieselLitres(state);
   const incoming = pendingFuelLitres(state);
   if (onHand + incoming + litres > YARD_TANK_CAPACITY_L + 1e-9) {
@@ -630,6 +996,13 @@ function orderYardFuel(
         onHandL: onHand,
         incomingL: incoming,
         requestedL: litres,
+        structureId: 'fuel_tank',
+        structureCondition:
+          state.structures.find((item) => item.id === 'fuel_tank')?.condition ??
+          null,
+        structureCapacityL:
+          state.structures.find((item) => item.id === 'fuel_tank')?.capacity ??
+          null,
       },
     };
   }
@@ -701,6 +1074,40 @@ function consumeDiesel(
   return { inventory: next, consumedValueCents };
 }
 
+/**
+ * Finds a covered shed for lay-up and reports its free floor area. Purpose:
+ * winter cover is a service of a real `machine_shed`, not a bare machine flag.
+ * Owner: machinery logistics. Sync: footprint comes from the shed's sq_ft
+ * capacity and the published per-implement constant, never from caller input.
+ */
+function coveredShedForLayUp(
+  state: FarmState,
+  requestedId: string,
+): {
+  readonly shed: FarmState['structures'][number];
+  readonly freeSqFt: number;
+  readonly failed: boolean;
+} | null {
+  const sheds = state.structures.filter(
+    (structure) =>
+      structure.id === 'machine_shed' && structure.capacityUnit === 'sq_ft',
+  );
+  const shed =
+    requestedId.length > 0
+      ? sheds.find((candidate) => candidate.id === requestedId)
+      : sheds[0];
+  if (shed === undefined) return null;
+  const occupied = state.machinery.machines.filter(
+    (machine) =>
+      machine.layUpStructureId === shed.id && machine.laidUp === true,
+  ).length;
+  return {
+    shed,
+    freeSqFt: shed.capacity - occupied * SHED_SQ_FT_PER_IMPLEMENT,
+    failed: !structureProvidesService(shed),
+  };
+}
+
 /** Authoritative winter lay-up setter: posts the storage cost and stamps the protective seam. */
 export const layUpToolEntry: OrderedToolDefinition = {
   order: 72.8,
@@ -710,15 +1117,21 @@ export const layUpToolEntry: OrderedToolDefinition = {
     action: 'lay_up_machine',
     phase: 'M/A/E',
     description:
-      'Fog and store one machine for the winter. Posts the storage-prep cost and stamps laidUp for this crop year so overnight cold-soak cannot damage it.',
+      'Fog and store one machine for the winter. Posts the storage-prep cost and stamps laidUp for this crop year so overnight cold-soak cannot damage it; for a sprayer the storage seam also records a drained tank and segregated chemicals (sprayerLayUp), and the existing laid-up gate blocks spraying for that year.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         machineId: { type: 'string' },
+        machine_id: { type: 'string' },
+        structureId: { type: 'string' },
+        structure_id: { type: 'string' },
+        daysUntilFreeze: { type: 'number' },
+        fuelLitres: { type: 'number' },
+        dry_run: { type: 'boolean' },
       },
     },
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArgAny(input, 'machineId', 'machine_id');
       const index = state.machinery.machines.findIndex(
@@ -741,11 +1154,73 @@ export const layUpToolEntry: OrderedToolDefinition = {
           data: { machineId, layUpYearIndex: machine.layUpYearIndex },
         };
       }
+      const requestedShedId = stringArgAny(
+        input,
+        'structureId',
+        'structure_id',
+      );
+      const covered = coveredShedForLayUp(state, requestedShedId);
+      if (covered === null) {
+        return {
+          state,
+          code: 'NO_COVERED_STORAGE',
+          data: { machineId, structureId: requestedShedId || null },
+        };
+      }
+      if (covered.failed) {
+        return {
+          state,
+          code: 'SHED_FAILED',
+          data: {
+            machineId,
+            structureId: covered.shed.id,
+            condition: covered.shed.condition,
+          },
+        };
+      }
+      if (covered.freeSqFt < SHED_SQ_FT_PER_IMPLEMENT) {
+        return {
+          state,
+          code: 'SHED_FULL',
+          data: {
+            machineId,
+            structureId: covered.shed.id,
+            freeSqFt: covered.freeSqFt,
+            requiredSqFt: SHED_SQ_FT_PER_IMPLEMENT,
+          },
+        };
+      }
+      if (
+        context?.catalog !== undefined &&
+        machine.equipmentId !== undefined &&
+        !context.catalog.equipment.machines.some(
+          (entry) => entry.id === machine.equipmentId,
+        )
+      ) {
+        return {
+          state,
+          code: 'UNKNOWN_IMPLEMENT',
+          data: { machineId, equipmentId: machine.equipmentId },
+        };
+      }
       if (state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS) {
         return {
           state,
           code: 'INSUFFICIENT_FUNDS',
           data: { requiredCents: MACHINE_LAY_UP_COST_CENTS },
+        };
+      }
+      if (input['dry_run'] === true) {
+        return {
+          state,
+          code: 'PREVIEW_ONLY',
+          data: {
+            machineId,
+            costCents: MACHINE_LAY_UP_COST_CENTS,
+            layUpDay: state.clock.day,
+            daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
+            dryRun: true,
+          },
         };
       }
       const ledger = postLedgerEntry(
@@ -769,10 +1244,190 @@ export const layUpToolEntry: OrderedToolDefinition = {
       machines[index] = {
         ...machine,
         laidUp: true,
-        layUpRequested: true,
+        // The tool posts the single annual charge; the Night pass must not
+        // post it again next year. Protection still runs through the following
+        // spring via the stored through-year stamp.
+        layUpRequested: false,
+        layUpStructureId: covered.shed.id,
         layUpYearIndex: state.clock.yearIndex,
+        layUpThroughYearIndex: state.clock.yearIndex + 1,
         layUpDay: state.clock.day,
+        ...(machine.equipmentId?.includes('sprayer') === true
+          ? {
+              sprayerLayUp: {
+                tankDrained: true,
+                chemicalSegregated: true,
+                layUpYearIndex: state.clock.yearIndex,
+              },
+            }
+          : {}),
       };
+      const stored = {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        machinery: { machines },
+        notices: [
+          ...state.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-LAY-UP-TOOL-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
+              state.notices,
+            ),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: MACHINE_LAY_UP_NOTICE,
+            message: `Machine ${machineId} stored for winter (${MACHINE_LAY_UP_COST_CENTS} cents)`,
+          },
+        ],
+      };
+      const hadResidue = (hygieneFor(stored)?.machines ?? []).some(
+        (record) =>
+          record.machineId === machineId &&
+          record.residueProductId !== undefined,
+      );
+      const drained = hadResidue
+        ? drainSprayerForLayUp(stored, machineId, state.clock)
+        : stored;
+      return {
+        state: hadResidue
+          ? {
+              ...drained,
+              notices: [
+                ...drained.notices,
+                {
+                  id: uniqueNoticeId(
+                    `NOTICE-SPRAYER-DRAIN-TOOL-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
+                    drained.notices,
+                  ),
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  phase: state.clock.phase,
+                  code: 'SPRAYER_BOOM_DRAINED',
+                  message:
+                    `Boom residue on ${machineId} was drained at lay-up; ` +
+                    'manage_sprayer clean is available for a separate cleanout',
+                },
+              ],
+            }
+          : drained,
+        code: 'OK',
+        data: {
+          machineId,
+          structureId: covered.shed.id,
+          costCents: MACHINE_LAY_UP_COST_CENTS,
+          layUpDay: state.clock.day,
+          daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
+        },
+      };
+    },
+  },
+};
+
+/**
+ * Priced reversal of a winter lay-up. Purpose: a laid-up machine is gated out
+ * of dispatch, so the agent needs a recovery step that clears the stamp rather
+ * than waiting for a year rollover. Owner: machinery logistics; the same
+ * storage-prep price funds the reversal, and the ledger is the only cash
+ * authority. Sync: clear every lay-up stamp the gate reads, and leave an
+ * unlaid machine completely untouched on rejection.
+ */
+export const unLayUpToolEntry: OrderedToolDefinition = {
+  order: 72.85,
+  tool: {
+    name: 'unlay_machine',
+    domain: 'machinery',
+    action: 'unlay_machine',
+    phase: 'M/A/E',
+    description:
+      'Bring a laid-up machine back into service at the published storage-prep price. Clears the laidUp stamp and its year for this machine only, so a winter roll order can be dispatched again; a machine that is not laid up is refused without a charge.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        machineId: { type: 'string' },
+        machine_id: { type: 'string' },
+        dry_run: { type: 'boolean' },
+      },
+    },
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const machineId = stringArgAny(input, 'machineId', 'machine_id');
+      const index = state.machinery.machines.findIndex(
+        (machine) => machine.machineId === machineId,
+      );
+      if (index < 0) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      const machine = state.machinery.machines[index];
+      if (machine === undefined) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      if (machine.laidUp !== true) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { machineId, reason: 'machine is not laid up' },
+        };
+      }
+      if (state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: MACHINE_LAY_UP_COST_CENTS },
+        };
+      }
+      if (input['dry_run'] === true) {
+        return {
+          state,
+          code: 'PREVIEW_ONLY',
+          data: {
+            machineId,
+            costCents: MACHINE_LAY_UP_COST_CENTS,
+            dryRun: true,
+          },
+        };
+      }
+      const ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Return laid-up machine ${machineId} to service`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: MACHINE_LAY_UP_COST_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: MACHINE_LAY_UP_COST_CENTS,
+          },
+        ],
+      );
+      const {
+        laidUp: _laidUp,
+        layUpRequested: _layUpRequested,
+        layUpStructureId: _layUpStructureId,
+        layUpYearIndex: _layUpYearIndex,
+        layUpThroughYearIndex: _layUpThroughYearIndex,
+        layUpDay: _layUpDay,
+        sprayerLayUp: _sprayerLayUp,
+        ...unstored
+      } = machine;
+      void _laidUp;
+      void _layUpRequested;
+      void _layUpStructureId;
+      void _layUpYearIndex;
+      void _layUpThroughYearIndex;
+      void _layUpDay;
+      void _sprayerLayUp;
+      const machines = [...state.machinery.machines];
+      machines[index] = unstored;
       return {
         state: {
           ...state,
@@ -786,23 +1441,109 @@ export const layUpToolEntry: OrderedToolDefinition = {
             ...state.notices,
             {
               id: uniqueNoticeId(
-                `NOTICE-LAY-UP-TOOL-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
+                `NOTICE-UNLAY-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
                 state.notices,
               ),
               day: state.clock.day,
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
-              code: MACHINE_LAY_UP_NOTICE,
-              message: `Machine ${machineId} stored for winter (${MACHINE_LAY_UP_COST_CENTS} cents)`,
+              code: 'MACHINE_UNLAID_UP',
+              message: `Machine ${machineId} returned to service (${MACHINE_LAY_UP_COST_CENTS} cents)`,
+            },
+          ],
+        },
+        code: 'OK',
+        data: { machineId, costCents: MACHINE_LAY_UP_COST_CENTS },
+      };
+    },
+  },
+};
+
+/**
+ * Free draw-out of a laid-up machine. Purpose: the agent needs a recovery step
+ * that restores field availability without a second storage charge or a
+ * condition change. Owner: machinery logistics. Sync: clears every stamp read
+ * by lay-up, cold-exposure and work-order gates and leaves all economics
+ * fields untouched.
+ */
+export const drawMachineFromLayupToolEntry: OrderedToolDefinition = {
+  order: 72.86,
+  tool: {
+    name: 'draw_machine_from_layup',
+    domain: 'machinery',
+    action: 'draw_machine_from_layup',
+    phase: 'M/A/E',
+    description:
+      'Draw a laid-up machine back out of covered storage without a second storage charge. Clears laidUp, its year stamps and the shed reference; condition and resale are untouched.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        machineId: { type: 'string' },
+        machine_id: { type: 'string' },
+      },
+    },
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const machineId = stringArgAny(input, 'machineId', 'machine_id');
+      const index = state.machinery.machines.findIndex(
+        (machine) => machine.machineId === machineId,
+      );
+      const machine = state.machinery.machines[index];
+      if (machine === undefined) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      if (machine.laidUp !== true) {
+        return {
+          state,
+          code: 'ALREADY_DRAWN_OUT',
+          data: { machineId, reason: 'machine is not laid up' },
+        };
+      }
+      const {
+        laidUp: _laidUp,
+        layUpRequested: _layUpRequested,
+        layUpStructureId: _layUpStructureId,
+        layUpYearIndex: _layUpYearIndex,
+        layUpThroughYearIndex: _layUpThroughYearIndex,
+        layUpDay: _layUpDay,
+        sprayerLayUp: _sprayerLayUp,
+        ...drawn
+      } = machine;
+      void _laidUp;
+      void _layUpRequested;
+      void _layUpStructureId;
+      void _layUpYearIndex;
+      void _layUpThroughYearIndex;
+      void _layUpDay;
+      void _sprayerLayUp;
+      const machines = [...state.machinery.machines];
+      machines[index] = drawn;
+      return {
+        state: {
+          ...state,
+          machinery: { machines },
+          notices: [
+            ...state.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-DRAW-FROM-LAYUP-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
+                state.notices,
+              ),
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'MACHINE_UNLAID_UP',
+              message: `Machine ${machineId} drawn out of covered storage`,
             },
           ],
         },
         code: 'OK',
         data: {
           machineId,
-          costCents: MACHINE_LAY_UP_COST_CENTS,
-          layUpDay: state.clock.day,
-          daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
+          condition: machine.condition,
+          resaleValueCents: machine.resaleValueCents,
+          costCents: 0,
         },
       };
     },

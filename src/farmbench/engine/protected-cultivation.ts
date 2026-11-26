@@ -135,6 +135,71 @@ function hasProtectedStructure(field: FieldState): boolean {
   return field.protectedStructure !== undefined;
 }
 
+/**
+ * Monotonic protected-structure id for one build. Purpose: a sale followed by
+ * a rebuild must not reuse an id that still appears in ledger memos. Owner:
+ * engine protected cultivation. Sync: checks live structures, installed seam
+ * records and every `PROTECTED-<year>-<seq>` token already in the ledger.
+ */
+export function nextProtectedStructureId(
+  state: FarmState,
+  clock: SimClock,
+): string {
+  const taken = new Set<string>();
+  for (const structure of state.extendedSystems?.protectedStructures ?? []) {
+    taken.add(structure.id);
+  }
+  for (const structure of state.structures) taken.add(structure.id);
+  for (const posting of state.ledger.postings) {
+    for (const match of posting.memo.matchAll(/PROTECTED-\d+-\d+/g)) {
+      if (match[0] !== undefined) taken.add(match[0]);
+    }
+  }
+  let sequence = 1;
+  while (taken.has(`PROTECTED-${clock.yearIndex}-${sequence}`)) {
+    sequence += 1;
+  }
+  return `PROTECTED-${clock.yearIndex}-${sequence}`;
+}
+
+/**
+ * Clears every state representation of one sold protected structure.
+ * Purpose: a sale must not leave a protected yield/frost benefit, a live
+ * climate seam or a nightly energy charge behind. Owner: engine protected
+ * cultivation. Sync: matches by the shared structure id written by
+ * `buildProtectedStructure`; the field's cover and climate are removed together.
+ */
+export function clearProtectedStructureSeams(
+  state: FarmState,
+  structureId: string,
+): FarmState {
+  const installed = (state.extendedSystems?.protectedStructures ?? []).find(
+    (structure) => structure.id === structureId,
+  );
+  if (installed === undefined) return state;
+  const fields = state.fields.map((field) => {
+    if (field.id !== installed.fieldId) return field;
+    const {
+      protectedStructure: _cover,
+      greenhouseClimate: _climate,
+      ...rest
+    } = field;
+    void _cover;
+    void _climate;
+    return rest;
+  });
+  return {
+    ...state,
+    fields,
+    extendedSystems: {
+      ...state.extendedSystems,
+      protectedStructures: (
+        state.extendedSystems?.protectedStructures ?? []
+      ).filter((structure) => structure.id !== structureId),
+    },
+  };
+}
+
 /** Result of a protected-structure action. */
 export type ProtectedResult =
   | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
@@ -163,7 +228,7 @@ export function buildProtectedStructure(
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const structure: ProtectedStructureState = {
-    id: `PROTECTED-${clock.yearIndex}-${(state.extendedSystems?.protectedStructures ?? []).length + 1}`,
+    id: nextProtectedStructureId(state, clock),
     fieldId,
     kind,
     installedYearIndex: clock.yearIndex,

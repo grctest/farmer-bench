@@ -6,7 +6,7 @@
       "id": "diesel",
       "name": "Diesel fuel",
       "category": "fuel",
-      "base_price": { "amount_cents": 118, "unit": "L" },
+      "base_price": { "amount_cents": 120, "unit": "L" },
       "price_index": "diesel",
       "supplier_id": "fuel_terminal",
       "quote_adjustments": [

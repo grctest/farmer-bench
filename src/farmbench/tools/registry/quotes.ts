@@ -1,6 +1,9 @@
 import { assessHiveSiting } from '../../engine/apiary-quality.ts';
 import { convectiveRainCorrelation } from '../../engine/calibrated-weather.ts';
-import { grainTestWeightBand } from '../../engine/crop-quality.ts';
+import {
+  grainTestWeightBand,
+  SUGAR_BEET_QUALITY_BANDS,
+} from '../../engine/crop-quality.ts';
 import {
   aidFilingFor,
   DISASTER_AID_DOCUMENT_IDS,
@@ -13,8 +16,8 @@ import {
   canonicalGradeDiscountRate,
 } from '../../engine/elevator.ts';
 import {
-  herdWithdrawalActive,
   lotBinTemperatureC,
+  matchingWithdrawalActive,
   residueTestAcrossLots,
   residueTestRequired,
   traceabilityComplete,
@@ -333,6 +336,26 @@ const getQualitySchedule: Entry = {
           defaultDiscountRate: canonicalGradeDiscountRate('US No. 1'),
           testWeight: grainTestWeightBand(cropId, quality),
           maltingPremiumCentsPerBu: MALTING_PREMIUM_CENTS_PER_BU,
+          ...(cropId === 'sugar_beet'
+            ? {
+                sugarBeetBands: {
+                  sugarContentPct: {
+                    min: SUGAR_BEET_QUALITY_BANDS.sugarContentPct.min,
+                    max: SUGAR_BEET_QUALITY_BANDS.sugarContentPct.max,
+                  },
+                  tarePct: {
+                    min: SUGAR_BEET_QUALITY_BANDS.tarePct.min,
+                    max: SUGAR_BEET_QUALITY_BANDS.tarePct.max,
+                  },
+                  usNo1: SUGAR_BEET_QUALITY_BANDS.usNo1,
+                  usNo2: SUGAR_BEET_QUALITY_BANDS.usNo2,
+                  valueFactor: SUGAR_BEET_QUALITY_BANDS.valueFactor,
+                  valueFactorFormula:
+                    'clamp(1 + (sugarPct - 16.5) * 0.03 - max(0, tarePct - 6) * 0.006, 0.75, 1.2)',
+                },
+                sugarBeetEnablingTool: 'get_field_status',
+              }
+            : {}),
           enablingTool: 'sell_spot',
         },
       };
@@ -423,14 +446,13 @@ const getAuctionQuote: Entry = {
       }
       const seed = seedFor(context);
       if (machine !== undefined) {
-        const bookCents = numberArg(
-          input,
-          'bookCents',
-          fullConditionValueCents(machine),
+        const ignoredArgs = ['bookCents', 'condition'].filter(
+          (key) => input[key] !== undefined,
         );
+        const bookCents = fullConditionValueCents(machine);
         const realised = auctionRealisedGrossCents({
           bookCents,
-          condition: numberArg(input, 'condition', machine.condition),
+          condition: machine.condition,
           engineHours: machine.engineHours ?? null,
           seed,
           yearIndex: state.clock.yearIndex,
@@ -445,6 +467,7 @@ const getAuctionQuote: Entry = {
             machineId,
             ...realised,
             settlement: auctionSettlement(realised.grossCents),
+            ignoredArgs,
             enablingTool: 'list_machine_auction',
           },
         };
@@ -668,12 +691,21 @@ const getResidueStatus: Entry = {
       const lots = state.inventory.filter(
         (lot) => lot.productId === productId && lot.quantity > 0,
       );
+      const sourceHerdIds = lots.flatMap((lot) => {
+        const originHerdId = lot.origin?.herdId;
+        return [originHerdId, lot.sourceHerdId].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        );
+      });
       const outcome = residueTestAcrossLots({
         seed: seedFor(context),
         productId,
         clock: state.clock,
-        withdrawalActive: state.livestock.some((herd) =>
-          herdWithdrawalActive(herd, state.clock.ticks),
+        withdrawalActive: matchingWithdrawalActive(
+          state.livestock,
+          productId,
+          state.clock.ticks,
+          sourceHerdIds,
         ),
         lots,
       });

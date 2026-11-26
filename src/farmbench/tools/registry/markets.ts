@@ -5,21 +5,30 @@ import {
   buyerStandingBlock,
   recordBuyerSale,
 } from '../../engine/buyer-standing.ts';
-import { contractorRate } from '../../engine/commercial-helpers.ts';
+import {
+  CONTRACTOR_SERVICE_IDS,
+  type ContractorService,
+  contractorWeekQuote,
+} from '../../engine/contractor-capacity.ts';
 import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import {
   apiarySaleBlocked,
+  honeyResidueViolationActive,
   matchingWithdrawalActive,
   residueTestAcrossLots,
   withPersistedResidueResults,
 } from '../../engine/food-safety.ts';
+import { forageLotSaleBlockReason } from '../../engine/forage.ts';
 import { commodityReferenceMovePct } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { cullClassForHerd } from '../../engine/livestock-cohorts.ts';
+import { COHORT_MARKET_WEIGHT_KG } from '../../engine/livestock-health.ts';
 import {
+  beefCarcassGradeForHerd,
   processorCapacityForState,
   processorDeliveryAcceptance,
   processorDeliverySlots,
@@ -32,6 +41,10 @@ import {
   herdWelfare,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
+import {
+  gradeMultiplier,
+  settledLotPriceCents,
+} from '../../engine/market-sale-paths.ts';
 import { futuresSettlementEntries } from '../../engine/market-system.ts';
 import {
   priceHtaContract,
@@ -199,15 +212,51 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'get_contractor_rate',
       phase: '*',
-      description: 'Return contractor rate.',
-      invoke: (state, args) => {
+      description:
+        'Return the state-derived published contractor rate for a service and week; caller-supplied prices are ignored.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
+        const service =
+          stringArg(input, 'service') || stringArg(input, 'operation');
+        if (!CONTRACTOR_SERVICE_IDS.includes(service as ContractorService)) {
+          return { state, code: 'UNKNOWN_SERVICE', data: { service } };
+        }
+        const weekRaw = input['weekIndex'];
+        const weekIndex =
+          weekRaw === undefined
+            ? Math.floor((state.clock.day - 1) / 7)
+            : weekRaw;
+        if (
+          typeof weekIndex !== 'number' ||
+          !Number.isSafeInteger(weekIndex) ||
+          weekIndex < 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'weekIndex' },
+          };
+        }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
         try {
-          const rate = contractorRate(
-            numberArg(input, 'baseCents', 0),
-            numberArg(input, 'remainingCapacityPct', 0),
+          const quote = contractorWeekQuote(
+            seed,
+            service as ContractorService,
+            weekIndex,
+            state.clock.yearIndex,
           );
-          return { state, code: 'OK', data: { rateCents: rate } };
+          return {
+            state,
+            code: 'OK',
+            data: {
+              service,
+              weekIndex,
+              rateCents: quote.quotedRateCents,
+              quotedRatePerAcre: quote.quotedRateCents,
+              baseRateCents: quote.baseRateCents,
+            },
+          };
         } catch (error) {
           return {
             state,
@@ -498,6 +547,14 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { product, lotId: lot.id, reason: lien.reason },
           };
         }
+        const wetBaleReason = forageLotSaleBlockReason(state, lot.id);
+        if (wetBaleReason !== null) {
+          return {
+            state,
+            code: 'WET_BALING_COMBUSTION_RISK',
+            data: { product, lotId: lot.id, reason: wetBaleReason },
+          };
+        }
         const catalogPrice = context?.catalog?.products.products.find(
           (candidate) => candidate.id === product,
         )?.base_price.amount_cents;
@@ -505,10 +562,25 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'NOT_FOUND', data: { product } };
         }
         const rfv = (lot as { testedRfv?: number }).testedRfv ?? 100;
-        const pricePerKg = Math.max(
-          1,
-          Math.round(catalogPrice * Math.max(0.6, Math.min(1.2, rfv / 100))),
+        const spoilageShare = Math.min(
+          0.95,
+          Math.max(0, lot.storageQuality?.storageLossPct ?? 0),
         );
+        const settled = settledLotPriceCents({
+          quantity,
+          valueCents: lot.valueCents,
+          valueCentsPerUnit: lot.valueCents / Math.max(1, lot.quantity),
+          grade: lot.grade,
+          marketPriceCentsPerUnit: Math.max(
+            1,
+            Math.round(
+              catalogPrice *
+                Math.max(0.6, Math.min(1.2, rfv / 100)) *
+                (1 - spoilageShare),
+            ),
+          ),
+        });
+        const pricePerKg = settled.priceCentsPerUnit;
         const sold = sellSpotLot(
           state,
           lot.id,
@@ -611,10 +683,18 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'VALIDATION_ERROR', data: redirect };
         }
         if (apiarySaleBlocked(state, product)) {
+          const residueViolation = honeyResidueViolationActive(state);
           return {
             state,
-            code: 'HONEY_WITHDRAWAL_ACTIVE',
-            data: { product, enablingTool: 'extract_honey' },
+            code: residueViolation
+              ? 'HONEY_RESIDUE_VIOLATION'
+              : 'HONEY_WITHDRAWAL_ACTIVE',
+            data: {
+              product,
+              enablingTool: residueViolation
+                ? 'clear_honey_residue'
+                : 'extract_honey',
+            },
           };
         }
         const lien = lienSaleGuard(
@@ -1021,6 +1101,23 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (species === 'feedlot') {
+          const readiness = cullClassForHerd(herd);
+          if (readiness.cullClass === 'not_ready') {
+            return {
+              state,
+              code: 'NOT_READY',
+              data: {
+                species,
+                herdId: herd.id,
+                headCount,
+                cullClass: readiness.cullClass,
+                reason: readiness.reason,
+                enablingTool: 'manage_livestock action:feed',
+              },
+            };
+          }
+        }
         const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
         const capacity = processorCapacityForState(state);
         const usedToday = capacity.usedToday;
@@ -1068,14 +1165,41 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             }
           | undefined;
         const avgWeightKg = herd.avgWeightKg ?? animalSpec?.weight_kg ?? 0;
+        // A carcass delivery must rest on a weighed pen. Without this gate an
+        // unweighed bought herd settles a zero-value receivable and still
+        // loses head; a caller `avgWeightKg` never supplies the missing weight.
+        if (
+          !(avgWeightKg > 0) &&
+          (species === 'swine' ||
+            species === 'feedlot' ||
+            species === 'broiler')
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              species,
+              herdId: herd.id,
+              reason: 'carcass weight is unknown for this herd',
+              enablingTool: 'manage_herd_work action:run_weigh_session',
+            },
+          };
+        }
         const weightLb = avgWeightKg * 2.20462;
+        // Carcass grade is derived from the persisted pen (weight, ration,
+        // health, disease); a caller `grade` argument is ignored below.
+        const carcassGrade =
+          species === 'feedlot' ? beefCarcassGradeForHerd(herd) : 'A';
         let payoutPerHead: number;
         let payoutBasis: string;
         if (species === 'feedlot') {
           payoutPerHead = Math.round(
-            weightLb * 0.62 * priceFor('graded-carcass'),
+            weightLb *
+              0.62 *
+              priceFor('graded-carcass') *
+              gradeMultiplier(carcassGrade),
           );
-          payoutBasis = 'graded carcass at 62% dressing per head';
+          payoutBasis = `graded carcass at 62% dressing per head (${carcassGrade})`;
         } else if (species === 'swine') {
           payoutPerHead = Math.round(weightLb * 0.74 * priceFor('pork'));
           payoutBasis = 'pork at 74% dressing per head';
@@ -1105,9 +1229,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'weightKg',
           'minWeightKg',
           'maxWeightKg',
+          'grade',
+          'gradeMultiplier',
         ].filter((key) => input[key] !== undefined);
         const welfare = herdWelfare(state, herd);
-        const weightBounds = processorWeightBounds(animalSpec, avgWeightKg);
+        const weightBounds = processorWeightBounds(
+          animalSpec,
+          avgWeightKg,
+          COHORT_MARKET_WEIGHT_KG[herd.speciesId],
+        );
         const deliveryAcceptance = processorDeliveryAcceptance({
           head: headCount,
           avgWeightKg,
@@ -1116,6 +1246,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           welfareScore: welfare.score,
           slotDay: slot.slotDay,
           day: state.clock.day,
+          carcassGrade,
         });
         if (!deliveryAcceptance.accepted) {
           return {
@@ -1236,6 +1367,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             payoutCents: welfareAdjustedPayoutCents,
             basePayoutCents: payoutCents,
             payoutBasis,
+            carcassGrade: deliveryAcceptance.grade,
+            gradeMultiplier: gradeMultiplier(carcassGrade),
             welfareScore: welfare.score,
             welfareMultiplier: deliveryAcceptance.priceMultiplier,
             publishedWelfareMultiplier: welfarePremiumMultiplier(welfare.score),

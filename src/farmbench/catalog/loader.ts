@@ -693,7 +693,9 @@ function assertGeneticsReferences(
   animals: AnimalCatalog,
 ): void {
   if (genetics === undefined) return;
-  const speciesIds = new Set(animals.animals.map((animal) => animal.id));
+  const speciesIds = new Set<string>(
+    animals.animals.map((animal) => animal.id),
+  );
   for (const [index, animal] of genetics.reference_animals.entries()) {
     if (!speciesIds.has(animal.species_id)) {
       throw new TypeError(

@@ -14,6 +14,7 @@ import {
   apiarySaleBlocked,
   type HoneyLotHoldState,
   honeyLotHoldUntilTick,
+  honeyResidueViolationActive,
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
@@ -39,13 +40,20 @@ export function honeyTradeBlocked(
   if (productId !== 'honey_extracted' || !apiarySaleBlocked(state, productId)) {
     return null;
   }
+  const residueViolation = honeyResidueViolationActive(state);
   return {
     state,
-    code: 'HONEY_WITHDRAWAL_ACTIVE',
+    code: residueViolation
+      ? 'HONEY_RESIDUE_VIOLATION'
+      : 'HONEY_WITHDRAWAL_ACTIVE',
     data: {
       productId,
-      reason: 'honey lot is inside an apiary treatment withdrawal hold',
-      enablingTool: 'manage_bees action:harvest honey after withdrawal',
+      reason: residueViolation
+        ? 'honey colony has an unresolved chemical-residue violation'
+        : 'honey lot is inside an apiary treatment withdrawal hold',
+      enablingTool: residueViolation
+        ? 'clear_honey_residue (dispose contaminated honey or pass a verified re-sample)'
+        : 'manage_bees action:harvest honey after withdrawal',
     },
   };
 }
@@ -169,10 +177,18 @@ export function harvestApiaryHoney(
       },
     };
   }
+  const crewSize = Math.max(
+    1,
+    Math.min(10, Math.floor(numberArg(input, 'crewSize', 1))),
+  );
+  const hourlyWageCents = Math.max(
+    0,
+    Math.min(10_000, numberArg(input, 'hourlyWageCents', 1_800)),
+  );
   const labour = extractionLabour({
     honeyKg: harvestableKg,
-    crewSize: numberArg(input, 'crewSize', 1),
-    hourlyWageCents: numberArg(input, 'hourlyWageCents', 1_800),
+    crewSize,
+    hourlyWageCents,
   });
   if (state.finance.cashCents < labour.costCents) {
     return {
@@ -188,51 +204,31 @@ export function harvestApiaryHoney(
     (entry) =>
       !rentedColonyIds.has(entry.colony.id) && entry.colony.population > 0,
   );
-  const crystallized = input['crystallized'] === true;
-  const gradeForEntry = (entry: FarmState['apiary'][number]) =>
-    honeyGrade({
-      moisturePct: numberArg(
-        input,
-        'moisturePct',
-        entry.honeyMoisturePct ?? 17.5,
-      ),
-      floralPurityPct: numberArg(
-        input,
-        'floralPurityPct',
-        entry.honeyFloralPurityPct ?? 92,
-      ),
-      crystallized,
-      residueViolation: entry.colony.chemicalResidueViolation === true,
-      smokeTaintPct: numberArg(
-        input,
-        'smokeTaintPct',
-        entry.smokeTaintPct ?? 0,
-      ),
-    });
+  const ignoredGradeArgs = [
+    'moisturePct',
+    'floralPurityPct',
+    'smokeTaintPct',
+    'tempC',
+    'humidityPct',
+    'days',
+    'crystallized',
+  ].filter((key) => input[key] !== undefined);
   const storageQualityForEntry = (entry: FarmState['apiary'][number]) =>
     apiaryStorageQuality({
-      moisturePct: numberArg(
-        input,
-        'moisturePct',
-        entry.honeyMoisturePct ?? 17.5,
-      ),
-      floralPurityPct: numberArg(
-        input,
-        'floralPurityPct',
-        entry.honeyFloralPurityPct ?? 92,
-      ),
-      smokeTaintPct: numberArg(
-        input,
-        'smokeTaintPct',
-        entry.smokeTaintPct ?? 0,
-      ),
-      tempC: numberArg(input, 'tempC', entry.storageTempC ?? 15),
-      humidityPct: numberArg(
-        input,
-        'humidityPct',
-        entry.storageHumidityPct ?? 55,
-      ),
-      days: numberArg(input, 'days', entry.storageDays ?? 0),
+      moisturePct: entry.honeyMoisturePct ?? 17.5,
+      floralPurityPct: entry.honeyFloralPurityPct ?? 92,
+      smokeTaintPct: entry.smokeTaintPct ?? 0,
+      tempC: entry.storageTempC ?? 15,
+      humidityPct: entry.storageHumidityPct ?? 55,
+      days: entry.storageDays ?? 0,
+    });
+  const gradeForEntry = (entry: FarmState['apiary'][number]) =>
+    honeyGrade({
+      moisturePct: entry.honeyMoisturePct ?? 17.5,
+      floralPurityPct: entry.honeyFloralPurityPct ?? 92,
+      crystallized: storageQualityForEntry(entry).crystallized,
+      residueViolation: entry.colony.chemicalResidueViolation === true,
+      smokeTaintPct: entry.smokeTaintPct ?? 0,
     });
   const harvestedGrades = harvestedEntries.map(
     (entry) => gradeForEntry(entry).grade,
@@ -382,6 +378,11 @@ export function harvestApiaryHoney(
       ...(lotHoldTick === undefined ? {} : { lotHoldUntilTick: lotHoldTick }),
       extractionLabourHours: labour.workerHours,
       extractionLabourCents: labour.costCents,
+      crewSize,
+      hourlyWageCents,
+      ...(ignoredGradeArgs.length === 0
+        ? {}
+        : { ignoredArgs: ignoredGradeArgs }),
       extractionCapacityKg: gates.extractionCapacityKg,
       storageCapacityKg: gates.storageCapacityKg,
       capacityBound: gates.extractionBinding || gates.storageBinding,

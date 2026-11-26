@@ -537,6 +537,60 @@ export function geographyForageFactor(input: {
   );
 }
 
+/** Landscape-derived siting basis; caller-supplied labels are never a source. */
+export interface ApiaryGeographyBasis {
+  readonly distanceToBloomKm: number;
+  readonly waterDistanceKm: number;
+  readonly shadePct: number;
+  readonly windbreak: boolean;
+  readonly source: 'landscape_seam' | 'catalog_default';
+}
+
+/**
+ * Documented neutral geography used when no linked seam provides landscape
+ * truth. Purpose: an unsited colony keeps the legacy neutral multiplier instead
+ * of being penalised for a missing field link. Sync with geographyForageFactor.
+ */
+export const DEFAULT_APIARY_GEOGRAPHY: ApiaryGeographyBasis = {
+  distanceToBloomKm: 0,
+  waterDistanceKm: 0,
+  shadePct: 0,
+  windbreak: false,
+  source: 'catalog_default',
+};
+
+/**
+ * Derives siting geography from persisted landscape seams. Purpose: placement
+ * must reflect a linked field, on-farm water and a sheltered stand rather than
+ * caller labels. Owner: engine/apiary-quality.ts; sync with apiary seam fields
+ * and geographyForageFactor.
+ */
+export function apiaryGeographyFromLandscape(input: {
+  readonly seam?:
+    | {
+        readonly fieldId?: string;
+        readonly siteKind?: string;
+        readonly waterCheckPassed?: boolean;
+        readonly standId?: string;
+        readonly standPlanId?: string;
+      }
+    | undefined;
+  readonly bloomField?: boolean | undefined;
+}): ApiaryGeographyBasis {
+  const seam = input.seam;
+  if (seam === undefined) return DEFAULT_APIARY_GEOGRAPHY;
+  const sheltered =
+    seam.standId !== undefined || seam.standPlanId !== undefined;
+  return {
+    distanceToBloomKm: input.bloomField === true ? 0 : 3,
+    waterDistanceKm:
+      seam.waterCheckPassed === true || seam.siteKind === 'water_point' ? 0 : 1,
+    shadePct: sheltered ? 20 : 0,
+    windbreak: sheltered,
+    source: 'landscape_seam',
+  };
+}
+
 /** Cost and time to reposition colonies to a new site. */
 export function repositionCost(input: {
   readonly colonies: number;
@@ -714,9 +768,9 @@ export function bloomBonusForField(input: {
     input.clockOrdinal - input.cutOrdinal <= FORAGE_CUT_NECTAR_WINDOW_DAYS
   ) {
     return {
-      nectarMultiplier: 0.7,
+      nectarMultiplier: FORAGE_DEARTH_FLOOR,
       blooming: false,
-      note: 'flower strip mown with the forage: nectar cut until regrowth',
+      note: 'flower strip mown with the forage: dearth rations until regrowth',
     };
   }
   if (

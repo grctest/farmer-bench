@@ -110,6 +110,7 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'marketing', name: 'Marketing', type: 'expense' },
   { id: 'storage', name: 'Storage', type: 'expense' },
   { id: 'professional_fees', name: 'Professional fees', type: 'expense' },
+  { id: 'charity', name: 'Charitable donations', type: 'expense' },
 ];
 
 const ACCOUNT_BY_ID = new Map(
@@ -127,6 +128,14 @@ export function createLedgerState(): LedgerState {
     postings: [],
   };
 }
+
+/**
+ * Memo prefix for the one-time cover-mix soil-service posting.
+ * Purpose: lets scoring read the credit from the ledger instead of a caller
+ * label. Owner: engine ledger. Sync: termination posts `${prefix}: ...` and
+ * scoring sums postings with this prefix; changing it changes both.
+ */
+export const SOIL_SERVICE_CREDIT_MEMO = 'cover_mix soil service credit';
 
 /** Appends one balanced double-entry posting to the ledger journal. */
 export function postLedgerEntry(

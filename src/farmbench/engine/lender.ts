@@ -206,14 +206,30 @@ export interface LineLimit {
   readonly packageComplete: boolean;
 }
 
+/** Published standing-band haircuts and spread adders for the operating line. */
+export const LENDER_BAND_TERMS: Readonly<
+  Record<
+    LenderStandingBand,
+    { readonly limitPct: number; readonly spreadPts: number }
+  >
+> = {
+  STRONG: { limitPct: 1, spreadPts: 0 },
+  STABLE: { limitPct: 1, spreadPts: 0 },
+  WATCH: { limitPct: 1, spreadPts: 0 },
+  RESTRICTED: { limitPct: 0.8, spreadPts: 1 },
+};
+
 /**
  * The operating-line limit is the lesser of the tier cap and the borrowing
- * base; an incomplete package shrinks the limit and widens the spread.
+ * base; an incomplete package shrinks the limit and widens the spread, and a
+ * RESTRICTED standing band tightens both further. Callers that price an actual
+ * filing should pass the band; read-only what-if callers may omit it.
  */
 export function operatingLineLimit(
   tierCapCents: number,
   borrowingBase: number,
   packageStatus: LenderPackageStatus,
+  band?: LenderStandingBand,
 ): LineLimit {
   if (!Number.isFinite(tierCapCents) || tierCapCents < 0) {
     throw new RangeError('tier cap must be finite and non-negative');
@@ -222,14 +238,50 @@ export function operatingLineLimit(
     throw new RangeError('borrowing base must be finite and non-negative');
   }
   const base = Math.min(tierCapCents, borrowingBase);
-  const limitCents = packageStatus.complete
-    ? Math.round(base)
-    : Math.round(base * INCOMPLETE_PACKAGE_LIMIT_PCT);
+  const bandTerms = band === undefined ? undefined : LENDER_BAND_TERMS[band];
+  const limitPct =
+    (packageStatus.complete ? 1 : INCOMPLETE_PACKAGE_LIMIT_PCT) *
+    (bandTerms?.limitPct ?? 1);
+  const spreadPts =
+    (packageStatus.complete ? 0 : INCOMPLETE_PACKAGE_SPREAD_PTS) +
+    (bandTerms?.spreadPts ?? 0);
   return {
-    limitCents,
-    spreadPts: packageStatus.complete ? 0 : INCOMPLETE_PACKAGE_SPREAD_PTS,
+    limitCents: Math.round(base * limitPct),
+    spreadPts,
     packageComplete: packageStatus.complete,
   };
+}
+
+/** Funds key holding the filed operating-line draw ceiling for one year. */
+export function lenderLineLimitFundKey(yearIndex: number): string {
+  return `lender_line_limit:${yearIndex}:cents`;
+}
+
+/** Funds key holding the filed package/band spread for one year. */
+export function lenderLineSpreadFundKey(yearIndex: number): string {
+  return `lender_line_spread:${yearIndex}:pts`;
+}
+
+/** Reads a persisted ceiling; absent or malformed values impose no lender cap. */
+export function lenderLineLimitCents(
+  funds: Readonly<Record<string, number>>,
+  yearIndex: number,
+): number | null {
+  const value = funds[lenderLineLimitFundKey(yearIndex)];
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+/** Reads a persisted spread in points; absent or malformed values mean zero. */
+export function lenderLineSpreadPts(
+  funds: Readonly<Record<string, number>>,
+  yearIndex: number,
+): number {
+  const value = funds[lenderLineSpreadFundKey(yearIndex)];
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : 0;
 }
 
 /** Checks whether current farm finances violate a lender covenant. */
@@ -382,14 +434,48 @@ export const LENDER_CURE_BY_PREFIX = 'lender_cure_by:';
 /** Prefix marking a recorded covenant default in programsState.applications. */
 export const COVENANT_DEFAULT_PREFIX = 'covenant_default:';
 
-/** Filed lender review documents named by their `lender_doc:` application keys. */
+/**
+ * Filed lender review documents for one crop year.
+ * Purpose: feeds package completeness, so a caller-named projection cannot pass
+ * and a prior year's filing cannot satisfy this year's package. Owner: lender
+ * domain. Sync: reads year-stamped `lender_doc:<year>:<doc>` keys and legacy
+ * `lender_doc:<doc>` keys; live callers must pass `yearIndex`, while omitting it
+ * keeps the all-years view used by read-only diagnostics.
+ */
 export function lenderFiledDocuments(
   applications: readonly string[],
+  yearIndex?: number,
 ): string[] {
-  return applications
-    .filter((entry) => entry.startsWith(LENDER_FILED_DOC_PREFIX))
-    .map((entry) => entry.slice(LENDER_FILED_DOC_PREFIX.length))
-    .filter((document) => document.length > 0);
+  const entries: string[] = [];
+  for (const entry of applications) {
+    if (!entry.startsWith(LENDER_FILED_DOC_PREFIX)) continue;
+    const rest = entry.slice(LENDER_FILED_DOC_PREFIX.length);
+    if (rest.length === 0) continue;
+    const separator = rest.indexOf(':');
+    const head = separator < 0 ? rest : rest.slice(0, separator);
+    if (head.length > 0 && /^\d+$/.test(head)) {
+      if (yearIndex !== undefined && Number(head) !== yearIndex) continue;
+      entries.push(rest.slice(separator + 1));
+    } else {
+      entries.push(rest);
+    }
+  }
+  const projectionPrefix = 'cash_flow_projection:';
+  const verifiedProjection = entries.some(
+    (entry) =>
+      entry.startsWith(projectionPrefix) &&
+      entry.slice(projectionPrefix.length).length > 0,
+  );
+  const documents = entries
+    .map((entry) =>
+      entry.startsWith(projectionPrefix) ? 'cash_flow_projection' : entry,
+    )
+    .filter(
+      (document) => document !== 'cash_flow_projection' || verifiedProjection,
+    );
+  return documents.filter(
+    (document, index) => documents.indexOf(document) === index,
+  );
 }
 
 /** Reports whether a collateral id carries a recorded pledge. */
@@ -556,8 +642,10 @@ export function openCovenantBreaches(
 /**
  * Sale guard for grain/equipment/livestock sell tools: pledged collateral
  * without a recorded lien release is refused with SALE_REQUIRES_LIEN_RELEASE.
- * Nothing pledges collateral in the current catalogue, so the guard is a
- * no-op until a pledge writer exists.
+ * Purpose: keep pledged assets from being realised before the lender is paid.
+ * Owner: lender domain; the live writer is `pledge_collateral` in the
+ * finance-credit tool registry (and Night pending-pledge settlement). Sync:
+ * every sale outlet must call this guard so the marker set stays authoritative.
  */
 export function lienSaleGuard(
   applications: readonly string[],
@@ -656,20 +744,23 @@ export function covenantInputsFromState(
 ): CovenantInputs {
   const applications = state.programsState?.applications ?? [];
   const cashCents = state.finance.cashCents;
+  const currentAssetsCents =
+    cashCents +
+    accountBalanceCents(state.ledger, 'receivables') +
+    accountBalanceCents(state.ledger, 'inventory') +
+    accountBalanceCents(state.ledger, 'prepaid_expenses');
+  const currentLiabilitiesCents =
+    state.finance.debtCents +
+    accountBalanceCents(state.ledger, 'accounts_payable') +
+    accountBalanceCents(state.ledger, 'taxes_payable');
   return {
-    // Immediately available working capital (documented proxy).
-    workingCapitalCents: cashCents,
+    // Working capital is current assets less current liabilities, not a
+    // cash-only proxy, so receivables and inventory count and payables bite.
+    workingCapitalCents: currentAssetsCents - currentLiabilitiesCents,
     debtCents: state.finance.debtCents,
     navCents,
-    currentAssetsCents:
-      cashCents +
-      accountBalanceCents(state.ledger, 'receivables') +
-      accountBalanceCents(state.ledger, 'inventory') +
-      accountBalanceCents(state.ledger, 'prepaid_expenses'),
-    currentLiabilitiesCents:
-      state.finance.debtCents +
-      accountBalanceCents(state.ledger, 'accounts_payable') +
-      accountBalanceCents(state.ledger, 'taxes_payable'),
+    currentAssetsCents,
+    currentLiabilitiesCents,
     capexCents: state.programsState?.funds?.['capex_cents'] ?? 0,
     newDebtWithoutConsent: applications.includes('new_debt_without_consent'),
     insuranceMaintained: (state.insurance?.policies?.length ?? 0) > 0,
@@ -680,11 +771,12 @@ export function covenantInputsFromState(
 }
 
 /**
- * Covenant Night check (day >= 306 with a filed lender package): evaluates
+ * Covenant Night check from COVENANT_CHECK_DAY onward: evaluates
  * covenantResults, posts the waiver-request fee on first breach (bumping the
  * line spread per BREACH step-up), cures by COVENANT_CHECK_DAY (306), and
- * defaults an uncured breach past the deadline. covenantBreached stays the
- * read-only surface for get_lender_status.
+ * defaults an uncured breach past the deadline. An unfiled package is a
+ * deliberately incomplete one, so skipping filing can never skip the check;
+ * prior-year breach markers are dropped and a verified cure clears the step-up.
  */
 export function checkLenderCovenants(
   state: FarmState,
@@ -693,7 +785,6 @@ export function checkLenderCovenants(
 ): FarmState {
   if (clock.day < COVENANT_CHECK_DAY) return state;
   const applications = state.programsState?.applications ?? [];
-  if (lenderFiledDocuments(applications).length === 0) return state;
   const results = covenantResults(covenantInputsFromState(state, navCents));
   const breaches = results.filter((result) => result.breached);
   const yearBreaches = breaches.map(
@@ -701,13 +792,19 @@ export function checkLenderCovenants(
       `${COVENANT_BREACH_PREFIX}${clock.yearIndex}:${result.covenant}`,
   );
   const kept = applications.filter(
-    (entry) =>
-      !entry.startsWith(`${COVENANT_BREACH_PREFIX}${clock.yearIndex}:`),
+    (entry) => !entry.startsWith(COVENANT_BREACH_PREFIX),
   );
   if (breaches.length === 0) {
-    return kept.length === applications.length
-      ? state
-      : withApplications(state, kept);
+    const cured = withApplications(state, kept);
+    const funds = state.programsState?.funds ?? {};
+    if ((funds['lender_spread_step_up_pts'] ?? 0) === 0) return cured;
+    return {
+      ...cured,
+      programsState: {
+        applications: cured.programsState?.applications ?? [],
+        funds: { ...funds, lender_spread_step_up_pts: 0 },
+      },
+    };
   }
   const waiverKey = `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}`;
   let next =
@@ -804,9 +901,10 @@ export function checkLenderCovenants(
 }
 
 /**
- * Day-275 rollover: packages the filed-docs status with open breaches; when
- * the line does not roll forward the operating line freezes at current debt
- * so the farm repays from sales.
+ * Day-275 rollover: packages the current year's filed-docs status with that
+ * year's open breaches; when the line does not roll forward it freezes at
+ * current debt so the farm repays from sales. An unfiled package is treated as
+ * incomplete instead of skipping rollover entirely.
  */
 export function rolloverOperatingLine(
   state: FarmState,
@@ -814,12 +912,11 @@ export function rolloverOperatingLine(
 ): FarmState {
   if (clock.day !== OPERATING_LINE_DUE_DAY) return state;
   const applications = state.programsState?.applications ?? [];
-  const filed = lenderFiledDocuments(applications);
-  if (filed.length === 0) return state;
+  const filed = lenderFiledDocuments(applications, clock.yearIndex);
   const decision = operatingLineRollover({
     day: clock.day,
     packageStatus: lenderPackageStatus(filed),
-    openBreaches: openCovenantBreaches(applications).length,
+    openBreaches: openCovenantBreaches(applications, clock.yearIndex).length,
   });
   if (decision.rollsForward) return state;
   const frozen = Math.min(
@@ -920,6 +1017,36 @@ export function guaranteePricingCents(
 
 /** Provisional flat fee posted on a returned payment. */
 export const RETURNED_PAYMENT_FEE_CENTS = 3_500;
+
+/** Published fee charged to reinstate a supplier after a returned payment. */
+export const SUPPLIER_REINSTATEMENT_FEE_CENTS = 3_500;
+
+/** Prefix marking a paid supplier reinstatement that authorizes hold clearing. */
+export const SUPPLIER_REINSTATEMENT_PREFIX = 'supplier_payment_reinstated:';
+
+/** Builds the reinstatement marker key for a supplier (or the all-holds key). */
+export function supplierReinstatementKey(supplierId?: string): string {
+  return `${SUPPLIER_REINSTATEMENT_PREFIX}${supplierId ?? 'all'}`;
+}
+
+/** True when a paid reinstatement authorizes clearing this supplier's hold. */
+export function hasSupplierReinstatement(
+  applications: readonly string[],
+  supplierId?: string,
+): boolean {
+  return applications.includes(supplierReinstatementKey(supplierId));
+}
+
+/** Records a reinstatement marker; idempotent once the fee has been posted. */
+export function recordSupplierReinstatement(
+  applications: readonly string[],
+  supplierId?: string,
+): string[] {
+  const key = supplierReinstatementKey(supplierId);
+  return applications.includes(key)
+    ? [...applications]
+    : [...applications, key];
+}
 
 /** Structured lender readout extras for get_lender_status. */
 export interface LenderReadoutExtras {

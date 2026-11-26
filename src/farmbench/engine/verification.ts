@@ -8,12 +8,15 @@
  * passes, a vague one is caught in the first hours instead of at season end.
  */
 
-import type { CalibrationKind } from './calibration.ts';
+import { type CalibrationKind, calibrationOverdue } from './calibration.ts';
 import { chainAuditReport } from './chain-audit.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { dayOrdinal } from './machinery.ts';
 import { loggedActionsFor, operationsLogCoverage } from './operations-log.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderOperation,
+  WorkOrderState,
 } from './scheduler/work-orders.ts';
 import {
   COMBINE_BOUNDS,
@@ -106,29 +109,133 @@ export const BIN_PROBE_MOISTURE_LIMIT_PCT = 15;
 /** Ration shortfall that counts as an incomplete feeding (components). */
 export const FEED_AUDIT_SHORTFALL_COMPONENTS = 1;
 
+/**
+ * Standalone readings come from persisted inventory and ration records, never
+ * from the caller: a wet lot or a short ration cannot be reported away.
+ */
+export function verificationReadingsForOrder(
+  state: FarmState,
+  checkKind: VerifyCheckKind,
+  order: WorkOrderState | undefined,
+): VerifyAuditReadings {
+  if (checkKind === 'bin_probe') {
+    const cropId =
+      order?.effectData?.kind === 'harvest_crop'
+        ? order.effectData.cropId
+        : undefined;
+    const lot = state.inventory.find(
+      (candidate) =>
+        candidate.productId === cropId &&
+        typeof candidate.moisturePct === 'number',
+    );
+    const moisture = lot?.moisturePct;
+    return typeof moisture === 'number' && Number.isFinite(moisture)
+      ? { grainMoisturePct: moisture }
+      : {};
+  }
+  if (checkKind === 'feed_audit') {
+    const herd = state.livestock.find(
+      (candidate: (typeof state.livestock)[number]) =>
+        candidate.feedLot?.components !== undefined ||
+        candidate.feedLot?.rationId !== undefined,
+    );
+    const components = herd?.feedLot?.components;
+    const spec =
+      state.rationSpecs?.find(
+        (candidate) => candidate.rationId === herd?.feedLot?.rationId,
+      ) ?? state.rationSpecs?.[0];
+    const expected = spec?.components?.length;
+    return {
+      ...(components === undefined
+        ? {}
+        : { rationComponentsFed: components.length }),
+      ...(expected === undefined ? {} : { rationComponentsExpected: expected }),
+    };
+  }
+  return {};
+}
+
+/**
+ * Grades the work's own resources when the order still carries its bindings;
+ * completed orders release them, so callers retain the fallback in that case.
+ */
+export function verificationResourcesForOrder(
+  state: FarmState,
+  checkKind: VerifyCheckKind,
+  order: WorkOrderState | undefined,
+): {
+  readonly machineCondition?: number;
+  readonly workerSkill?: number;
+  readonly calibrationOverdue?: boolean;
+} {
+  const machine =
+    order?.machineId === null || order?.machineId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === order.machineId,
+        );
+  const operatorId = order?.operatorId ?? undefined;
+  const workerSkill =
+    operatorId === undefined
+      ? undefined
+      : operatorId === 'W-owner'
+        ? 1.5
+        : state.labour?.workers.find(
+            (worker) => worker.id === operatorId && worker.employed,
+          )?.skill;
+  const calibrationKind = calibrationKindForCheck(checkKind);
+  const lastCalibrated =
+    calibrationKind === null
+      ? undefined
+      : machine?.calibrationDays?.[calibrationKind];
+  return {
+    ...(machine === undefined ? {} : { machineCondition: machine.condition }),
+    ...(workerSkill === undefined ? {} : { workerSkill }),
+    ...(calibrationKind === null ||
+    machine === undefined ||
+    lastCalibrated === undefined
+      ? {}
+      : {
+          calibrationOverdue: calibrationOverdue(
+            calibrationKind,
+            lastCalibrated,
+            dayOrdinal(state.clock.yearIndex, state.clock.day),
+          ),
+        }),
+  };
+}
+
 /** State-derived evidence for one check: no caller-supplied action labels. */
 export function verificationEvidenceForState(
   state: FarmState,
   checkKind: VerifyCheckKind,
+  order?: WorkOrderState | undefined,
 ): {
   readonly loggedActions: readonly string[];
   readonly effectData: WorkOrderEffectData | undefined;
   readonly workerSkill: number | undefined;
+  readonly auditReadings: VerifyAuditReadings;
 } {
   const operation = VERIFY_CHECK_OPERATIONS[checkKind];
-  const matching = [...state.workOrders]
-    .reverse()
-    .find(
-      (order) =>
-        order.status === 'complete' &&
-        (operation === undefined || order.operation === operation),
-    );
+  const matching =
+    order ??
+    [...state.workOrders]
+      .reverse()
+      .find(
+        (candidate) =>
+          candidate.status === 'complete' &&
+          (operation === undefined || candidate.operation === operation),
+      );
   return {
     loggedActions: loggedActionsFor(state),
     effectData: matching?.effectData,
-    workerSkill: state.labour?.workers.find(
-      (worker) => worker.id === matching?.operatorId,
-    )?.skill,
+    workerSkill:
+      matching?.operatorId === 'W-owner'
+        ? 1.5
+        : state.labour?.workers.find(
+            (worker) => worker.id === matching?.operatorId,
+          )?.skill,
+    auditReadings: verificationReadingsForOrder(state, checkKind, matching),
   };
 }
 
@@ -158,6 +265,7 @@ export function evaluateVerificationCheck(input: {
     input.state === undefined
       ? undefined
       : verificationEvidenceForState(input.state, input.checkKind);
+  const auditReadings = input.auditReadings ?? derived?.auditReadings;
   const loggedActions = input.loggedActions ?? derived?.loggedActions ?? [];
   const effectData = input.effectData ?? derived?.effectData;
   const workerSkill = input.workerSkill ?? derived?.workerSkill;
@@ -260,7 +368,7 @@ export function evaluateVerificationCheck(input: {
       // A feed audit counts what is in the bunk against the spec: fewer
       // components than the ration calls for is an incomplete feeding and
       // the ration correction follows. No field operation is named.
-      const readings = input.auditReadings;
+      const readings = auditReadings;
       if (
         readings?.rationComponentsExpected !== undefined &&
         readings?.rationComponentsFed !== undefined
@@ -279,7 +387,7 @@ export function evaluateVerificationCheck(input: {
           reasons.push('incomplete_ration');
         }
       } else {
-        reasons.push('no_ration_count');
+        reasons.push('NO_RATION_RECORD');
       }
       if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_feeding');
@@ -314,13 +422,13 @@ export function evaluateVerificationCheck(input: {
       ) {
         reasons.push('no_combine_settings');
       }
-      const moisture = input.auditReadings?.grainMoisturePct;
-      if (moisture !== undefined) {
-        if (!Number.isFinite(moisture) || moisture < 0 || moisture > 100) {
-          reasons.push('bad_moisture_reading');
-        } else if (moisture > BIN_PROBE_MOISTURE_LIMIT_PCT) {
-          reasons.push('high_moisture_storage');
-        }
+      const moisture = auditReadings?.grainMoisturePct;
+      if (moisture === undefined) {
+        reasons.push('NO_MOISTURE_READING');
+      } else if (!Number.isFinite(moisture) || moisture < 0 || moisture > 100) {
+        reasons.push('bad_moisture_reading');
+      } else if (moisture > BIN_PROBE_MOISTURE_LIMIT_PCT) {
+        reasons.push('high_moisture_storage');
       }
       if (input.calibrationOverdue === true) {
         const finding = calibrationFindingForCheck(input.checkKind);
@@ -513,6 +621,12 @@ function plateTokenMatchesCrop(cropId: string, token: string): boolean {
 
 /** One persisted behind-the-machine check outcome. */
 export interface VerificationRecord {
+  /** Stable execution key `(workOrderId, checkKind, yearIndex, day)`. */
+  readonly key: string;
+  /** Work order that supplied the evidence being graded. */
+  readonly workOrderId: string;
+  /** Verify work order booked for this check, when persisted by a tool caller. */
+  readonly verifyOrderId?: string;
   readonly checkKind: VerifyCheckKind;
   readonly finding: 'PASS' | 'ISSUE_FOUND';
   readonly reasons: readonly string[];
@@ -525,6 +639,8 @@ export interface VerificationRecord {
 export interface VerificationState {
   readonly outcomes: readonly VerificationRecord[];
   readonly traceabilityCreditCents?: number;
+  /** Year of the one settled clean-audit payment; prevents a second posting. */
+  readonly creditSettlementYearIndex?: number;
 }
 
 /** Augmentation: verification outcomes are optional and omitted when absent. */
@@ -539,38 +655,125 @@ export const MAX_VERIFICATION_OUTCOMES = 24;
 /** Published, deterministic credit for a clean evidence year. */
 export const CLEAN_AUDIT_CREDIT_CENTS = 5000;
 
+/** Stable identity of one check execution, used for cross-round idempotency. */
+export function verificationKey(
+  workOrderId: string,
+  checkKind: VerifyCheckKind,
+  yearIndex: number,
+  day: number,
+): string {
+  return `${workOrderId}:${checkKind}:${yearIndex}:${day}`;
+}
+
+/** Finds an already-recorded execution of one check on the current day. */
+export function verificationOutcomeFor(
+  state: FarmState,
+  workOrderId: string,
+  checkKind: VerifyCheckKind,
+): VerificationRecord | undefined {
+  const key = verificationKey(
+    workOrderId,
+    checkKind,
+    state.clock.yearIndex,
+    state.clock.day,
+  );
+  return [...(state.extendedSystems?.verification?.outcomes ?? [])]
+    .reverse()
+    .find((record) => record.key === key);
+}
+
+/** Latest outcome per `(work order, check kind)`; rework supersedes an ISSUE. */
+function currentVerificationOutcomes(
+  state: FarmState,
+): readonly VerificationRecord[] {
+  const latest = new Map<string, VerificationRecord>();
+  for (const record of state.extendedSystems?.verification?.outcomes ?? []) {
+    latest.set(`${record.workOrderId}:${record.checkKind}`, record);
+  }
+  return [...latest.values()];
+}
+
 /** Persists one check outcome so later reads can answer what a check found. */
 export function recordVerificationOutcome(
   state: FarmState,
   checkKind: VerifyCheckKind,
   outcome: VerificationOutcome,
+  workOrderId = 'unbound',
+  verifyOrderId?: string,
 ): FarmState {
+  const yearIndex = state.clock.yearIndex;
+  const day = state.clock.day;
   const record: VerificationRecord = {
+    key: verificationKey(workOrderId, checkKind, yearIndex, day),
+    workOrderId,
+    ...(verifyOrderId === undefined ? {} : { verifyOrderId }),
     checkKind,
     finding: outcome.finding,
     reasons: outcome.reasons,
     reworkHours: outcome.reworkHours,
-    yearIndex: state.clock.yearIndex,
-    day: state.clock.day,
+    yearIndex,
+    day,
   };
-  const outcomes = [
-    ...(state.extendedSystems?.verification?.outcomes ?? []),
-    record,
-  ].slice(-MAX_VERIFICATION_OUTCOMES);
-  const next = {
+  const previous = state.extendedSystems?.verification;
+  if (previous?.outcomes.some((entry) => entry.key === record.key) === true) {
+    return state;
+  }
+  const outcomes = [...(previous?.outcomes ?? []), record].slice(
+    -MAX_VERIFICATION_OUTCOMES,
+  );
+  const next: FarmState = {
     ...state,
-    extendedSystems: { ...state.extendedSystems, verification: { outcomes } },
+    extendedSystems: {
+      ...state.extendedSystems,
+      verification: { ...(previous ?? {}), outcomes },
+    },
   };
   const creditCents = cleanAuditCreditCents(next);
+  const settled = previous?.creditSettlementYearIndex !== undefined;
+  const verification: VerificationState = {
+    outcomes,
+    ...(creditCents > 0 ? { traceabilityCreditCents: creditCents } : {}),
+    ...(previous?.creditSettlementYearIndex === undefined
+      ? {}
+      : { creditSettlementYearIndex: previous.creditSettlementYearIndex }),
+  };
+  if (
+    creditCents === CLEAN_AUDIT_CREDIT_CENTS &&
+    cleanAuditCreditCents(state) === 0 &&
+    !settled
+  ) {
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Clean audit credit ${record.key}`,
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: creditCents },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents: creditCents,
+        },
+      ],
+    );
+    return {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...next.extendedSystems,
+        verification: {
+          ...verification,
+          creditSettlementYearIndex: state.clock.yearIndex,
+        },
+      },
+    };
+  }
   return {
     ...next,
-    extendedSystems: {
-      ...next.extendedSystems,
-      verification: {
-        outcomes,
-        ...(creditCents > 0 ? { traceabilityCreditCents: creditCents } : {}),
-      },
-    },
+    extendedSystems: { ...next.extendedSystems, verification },
   };
 }
 
@@ -586,9 +789,9 @@ export function verificationFieldsFor(state: FarmState): {
   readonly chainDutiesTotal: number;
   readonly auditReady: boolean;
 } {
-  const outcomes = state.extendedSystems?.verification?.outcomes ?? [];
+  const outcomes = currentVerificationOutcomes(state);
   const coverage = operationsLogCoverage(state);
-  const audit = chainAuditReport(state).summary;
+  const report = chainAuditReport(state);
   const missingRecords = outcomes.reduce(
     (total, record) =>
       total +
@@ -605,16 +808,16 @@ export function verificationFieldsFor(state: FarmState): {
       (total, record) => total + record.reworkHours,
       0,
     ),
-    last: outcomes.at(-1) ?? null,
+    last: state.extendedSystems?.verification?.outcomes.at(-1) ?? null,
     operationsLogCoveragePct: coverage,
-    chainDutiesComplete: audit.complete,
-    chainDutiesTotal: audit.total,
+    chainDutiesComplete: report.summary.complete,
+    chainDutiesTotal: report.summary.total,
     auditReady:
       outcomes.length > 0 &&
       missingRecords === 0 &&
       outcomes.every((record) => record.finding === 'PASS') &&
       coverage === 100 &&
-      audit.complete === audit.total,
+      report.traceable,
   };
 }
 

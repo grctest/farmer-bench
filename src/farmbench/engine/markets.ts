@@ -1,6 +1,8 @@
 /** Generates market conditions and executes commodity pricing and sale calculations. */
+import { ToolInputError } from '../core/errors.ts';
 import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
+import { effectiveGradeForLot } from './drying.ts';
 import { postLedgerEntry } from './ledger.ts';
 import { settledLotPriceCents } from './market-sale-paths.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
@@ -244,8 +246,8 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
   },
   alfalfa: {
     basePriceCents: 15_000,
-    preHarvestPeakDay: 150,
-    harvestPeakDay: 200,
+    preHarvestPeakDay: 140,
+    harvestPeakDay: 152,
   },
   // Report-day targets for the livestock-on-feed announcement. Without real
   // quote keys the day-210 step was drawn but no price moved.
@@ -596,10 +598,7 @@ export function spotQuoteForLot(
   }
   const crop = marketCrop(lot.productId);
   const basePriceCents = marketPrice(state.market ?? createMarketState(), crop);
-  const grade =
-    typeof lot.grade === 'string' && lot.grade.length > 0
-      ? lot.grade
-      : 'US No. 1';
+  const grade = effectiveGradeForLot(lot);
   if (!(basePriceCents > 0)) {
     return {
       lotId,
@@ -695,11 +694,16 @@ export function sellSpotLot(
     throw new RangeError(`insufficient ${crop} inventory`);
   }
   const authoritativeQuote = spotQuoteForLot(farm, lotId);
-  const maxSettlementPriceCents =
-    authoritativeQuote.priceCentsPerUnit > 0
-      ? authoritativeQuote.priceCentsPerUnit * 2
-      : Number.MAX_SAFE_INTEGER;
+  if (!(authoritativeQuote.priceCentsPerUnit > 0)) {
+    throw new ToolInputError(
+      `UNPRICED_CROP: ${crop} has no authoritative quote; caller price cannot settle a sale`,
+    );
+  }
+  const maxSettlementPriceCents = authoritativeQuote.priceCentsPerUnit * 2;
+  // A mycotoxin-suspect lot cannot be upgraded by a caller price: every outlet
+  // settles it at the engine's sample-grade quote.
   const settlementPriceCents =
+    effectiveGradeForLot(lot) === 'sample' ||
     priceCentsPerUnit > maxSettlementPriceCents
       ? authoritativeQuote.priceCentsPerUnit
       : priceCentsPerUnit;

@@ -17,13 +17,27 @@ import type {
 /** Well-known counterparty keys used by the shipped tool surface. */
 export const COUNTERPARTY = {
   elevator: 'elevator',
+  /**
+   * Named buyer-staff contact at the local elevator. Purpose: gives `buyer`
+   * negotiations a concrete counterparty whose standing is the elevator's,
+   * instead of the unseeded abstract `'buyer'` key. Owner: community/reputation;
+   * Sync: must match the `buyer_contact_id` on `spot_elevator` in the market
+   * catalog and be pre-seeded through `Object.values(COUNTERPARTY)`.
+   */
+  elevatorStaff: 'elevator-staff',
   processor: 'processor',
   landlord: 'landlord',
   vet: 'vet',
+  agronomist: 'agronomist',
+  cropConsultant: 'crop_consultant',
+  nutritionist: 'nutritionist',
   contractor: 'contractor',
+  beekeeper: 'beekeeper',
   workers: 'workers',
   regulator: 'regulator',
   coop: 'coop',
+  /** Ranked co-op buyer id; the delivery standing authority for co-op sales. */
+  coopContract: 'coop_contract',
   inputSupplier: 'input_supplier',
 } as const;
 
@@ -68,6 +82,18 @@ export function reputationTermsMultiplier(score: number): number {
   return Math.round((0.9 + clampScore(score) / 500) * 1000) / 1000;
 }
 
+/**
+ * Service-fee multiplier a purchased professional service earns from standing.
+ * Purpose: mirrors the published sale-side price multiplier so better standing
+ * lowers what the farm pays, while the sale side raises what the farm receives.
+ * Owner: reputation domain; the score is always read from persisted state and
+ * callers can never supply a score, band or multiplier.
+ * Sync: neutral score 50 yields exactly 1 so catalog fees are unchanged.
+ */
+export function reputationServiceFeeMultiplier(score: number): number {
+  return Math.round((2 - reputationPriceMultiplier(score)) * 1000) / 1000;
+}
+
 /** Returns a fresh neutral record. */
 export function defaultCounterpartyReputation(): CounterpartyReputationState {
   return {
@@ -97,6 +123,25 @@ export function getReputationScore(
   counterpartyId: string,
 ): number {
   return getCounterpartyReputation(state, counterpartyId).score;
+}
+
+/**
+ * Resolves the single reputation key that governs a lease's landlord standing.
+ * Purpose: unifies the abstract `landlord` key with the legacy `lease:<id>` key
+ * so renewal, renegotiation and NAV all read the same score.
+ * Owner: reputation domain; a lease with a catalog lessor id uses that id.
+ * Sync: must match `LeaseAgreement.landlordId` and the lessor ids in
+ * catalog/data/community/landlords.json.
+ */
+export function landlordReputationKey(
+  state: FarmState,
+  leaseId?: string,
+): string {
+  if (leaseId === undefined) return COUNTERPARTY.landlord;
+  const lease = state.leases?.agreements.find(
+    (candidate) => candidate.leaseId === leaseId,
+  );
+  return lease?.landlordId ?? COUNTERPARTY.landlord;
 }
 
 /** State-backed score and the price/terms multipliers it earns a counterparty. */

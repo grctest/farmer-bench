@@ -210,12 +210,13 @@ describe('role/cert matching matrix: booking', () => {
     expect(
       book(skilled, proposed(state, 'WO-HAUL-NEAR', 'haul'), 'W-1').code,
     ).toBe('OK');
-    // A 500 km run leaves the exemption: CDL required.
+    // A caller-supplied 500 km cannot forge a long haul: the gate reads the
+    // order's persisted destination, so the short elevator run still passes.
     expect(
       book(skilled, proposed(state, 'WO-HAUL-FAR', 'haul'), 'W-1', {
         distanceKm: 500,
       }).code,
-    ).toBe('REGULATORY_BLOCK');
+    ).toBe('OK');
     const cdl = {
       ...state,
       labour: {

@@ -21,6 +21,14 @@ export interface StructureState {
   lastBinPrepYearIndex?: number;
   lastBinPrepDay?: number;
   binBaited?: boolean;
+  /**
+   * Optional link from a bushel structure to its `grain_bin`/`silo`
+   * infrastructure asset. Purpose: failed-storage spoilage and store refusals
+   * must price the bin the lot actually occupies, not every failed asset on the
+   * farm. Owner: infrastructure/storage; Sync: an absent link means no failure
+   * penalty; canonical JSON omits it so legacy openings keep their hash.
+   */
+  readonly infrastructureAssetId?: string;
 }
 
 /** Structured inventory lot state exchanged between storage state callers. */
@@ -30,6 +38,32 @@ export interface InventoryLotState {
   quantity: number;
   unit: string;
   valueCents: number;
+  /**
+   * Farm-mixed TMR ration seam. Purpose: a `tmr-ration` lot carries the
+   * components and setting it was actually mixed from, so feeding it later
+   * cannot invent completeness or erase an overdue mixer calibration.
+   * Owner: the `mix_tmr` handler; Sync: `components` uses catalog feed SKU ids,
+   * `grainSharePct` is the grain kg share written at mix time, and the nested
+   * record keeps the pad/feed condition and cost facts of that one mix.
+   */
+  readonly components?: readonly string[];
+  readonly grainSharePct?: number;
+  readonly tmrMix?: {
+    readonly mixedByMachineId: string;
+    readonly componentKg: Readonly<Record<string, number>>;
+    readonly grainSharePct: number;
+    readonly calibrationDebitPct: number;
+    readonly mixingHours: number;
+    readonly fuelBurnL: number;
+    readonly wearPoints: number;
+    readonly frozenSilage?: boolean;
+    readonly soakedHay?: boolean;
+    readonly pad?: {
+      readonly waterFraction?: number;
+      readonly temperatureC?: number;
+      readonly trafficOverride?: boolean;
+    };
+  };
   /** Foundation seam (02): seed-lot identity; undefined means ungraded bulk. */
   readonly seedLot?: SeedLotState;
   /** Foundation seam (02): named lot id minted at order time. */
@@ -39,12 +73,35 @@ export interface InventoryLotState {
   wetHoldingLimitHours?: number;
   moisturePct?: number | null;
   testWeight?: number | null;
+  /** Grain temperature and humidity captured at bin entry, used by dust-fire and spoilage gates. */
+  readonly grainTemperatureC?: number;
+  readonly grainHumidityPct?: number;
   grade?: string | null;
+  /**
+   * State-derived Fusarium/DON risk captured at harvest. Purpose: a high-pressure,
+   * unsprayed head-blight window must reject malting grade and premium at every
+   * later sale, even if paperwork still says in-spec. Owner: harvest grading;
+   * Sync: written once from disease pressure, bounded 0..100, and read by the
+   * malting quality/contract gates and inventory observations.
+   */
+  readonly donRiskPct?: number;
+  readonly fusariumRejected?: boolean;
   /** Foundation seam (06): explicit degrade ladder for settlement. */
   readonly qualityGrade?: QualityGrade;
   harvestReport?: import('../harvest.ts').CropHarvestReport;
   /** Crop-specific quality and storage state retained with the lot. */
   storageQuality?: InventoryStorageQualityState;
+  /**
+   * Heat-damage idempotency stamp. Purpose: a repeated or no-op `dry_batch`
+   * call cannot haircut the same lot twice; only a genuinely wetter batch may
+   * replace it. Owner: the drying tool; Sync: `moisturePct` is the pre-dry
+   * moisture and `share` the discount applied by that one batch.
+   */
+  readonly heatDamageApplied?: {
+    readonly tempC: number;
+    readonly share: number;
+    readonly moisturePct: number;
+  };
   readonly sourceHerdId?: string;
   readonly headAlreadyRemoved?: number;
   readonly quarantined?: boolean;
@@ -53,9 +110,41 @@ export interface InventoryLotState {
     readonly day: number;
     readonly yearIndex: number;
   };
+  /** State-derived quality captured at processing, so removing the herd cannot
+   * upgrade a meat lot by forgetting its health, weight or welfare history. */
+  readonly processingQuality?: {
+    readonly grade: string;
+    readonly welfareScore: number;
+    readonly avgWeightKg: number;
+    readonly healthPct: number;
+    readonly diseaseActive: boolean;
+  };
   readonly processedFromLotId?: string;
   readonly testedRfv?: number;
   readonly lotHoldUntilTick?: number | undefined;
+  /**
+   * Replay-stable residue outcome persisted by the lab/sale gate. Purpose: a
+   * retry reads the same result instead of re-rolling a seeded draw. Owner:
+   * food-safety; Sync: shape matches `ResidueTestResult` and is validated by
+   * `assertFoodSafetyState` so a forged label cannot enter persisted state.
+   */
+  readonly residueTestResult?: {
+    readonly tested: boolean;
+    readonly passed: boolean;
+    readonly reason: 'OK' | 'RESIDUE' | 'FOREIGN_MATTER';
+    readonly riskPct: number;
+    readonly fineCents: number;
+  };
+  /**
+   * Milk quality settled at collection. Purpose: grade and component truth
+   * ride the lot so a later herd-state change or caller label cannot reprice
+   * an already-collected shipment. Owner: livestock collection; Sync: values
+   * are written once by `collectLivestock` from the single pricing authority.
+   */
+  readonly milkFatPct?: number;
+  readonly milkProteinPct?: number;
+  readonly scc?: number;
+  readonly netPriceMultiplier?: number;
 }
 
 /** Crop-specific handling and storage state for an inventory lot. */
@@ -72,7 +161,46 @@ export interface InventoryStorageQualityState {
   readonly sugarContentPct?: number;
   /** Tare/soil share 0..1 (sugar beet). */
   readonly tarePct?: number;
+  /**
+   * Root-clamp condition at storage entry. Purpose: lets the Night pass price
+   * warm/wet/frozen holding instead of treating every clamp as ideal, and keeps
+   * a protected lot inside its catalog holding window. Owner: storage; Sync:
+   * written once by `store_root_crop` from the chosen condition/protection
+   * argument, never inferred from a later sale label.
+   */
+  readonly clampCondition?: 'protected' | 'warm' | 'wet' | 'frozen';
+  /**
+   * Published clamp-hold duration in days. Purpose: bounds a root lot's planned
+   * stay in the clamp to the catalog 10-30 day window so an out-of-band hold is
+   * refused before the lot is accepted. Owner: storage; Sync: validated by
+   * `store_root_crop` and read by the storage-status/observation view.
+   */
+  readonly clampHoldDays?: number;
   /** First day the lot entered storage. */
   readonly storedYearIndex?: number;
   readonly storedDay?: number;
+  /**
+   * Handling class of the stored lot. Purpose: lets one night pass apply the
+   * correct loss curve (root/grain shrink vs produce rot and chilling injury)
+   * without trusting a caller label. Owner: crop quality; Sync: must match the
+   * catalog grain-handling profile's `handling_class` for `cropId`.
+   */
+  readonly handlingClass?: 'grain' | 'oilseed' | 'root' | 'produce' | 'forage';
+  /** Forage bale moisture percent at storage entry. */
+  readonly moisturePct?: number;
+  /** Forage storage kind; selects the published monthly loss band. */
+  readonly storageId?: string;
+  /** True when a nightly forage pass already owns quantity shrink. */
+  readonly nightlySpoilageOwned?: boolean;
+  /** Actual holding temperature in Celsius recorded at cool store entry. */
+  readonly holdingTempC?: number;
+  /** Actual holding relative humidity in percent recorded at cool store entry. */
+  readonly holdingRhPct?: number;
+  /**
+   * Forced ventilation state of a root cellar. Purpose: the authoritative Night
+   * decay path prices an unventilated cellar above the catalog band; a later
+   * `configure_root_store` correction is visible on the same lot. Owner:
+   * storage; Sync: defaults to on at store entry and is bounded to a boolean.
+   */
+  readonly ventilationOn?: boolean;
 }

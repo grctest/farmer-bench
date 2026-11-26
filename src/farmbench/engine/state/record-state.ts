@@ -38,6 +38,25 @@ export interface NoticeState {
   phase: SimClock['phase'];
   code: string;
   message: string;
+  /** Neighbour a complaint notice was filed against; response must target this id. */
+  neighbourId?: string;
+}
+
+/**
+ * Persisted community equipment loan with a return obligation.
+ * Purpose: makes `share_equipment` a real transfer that `return_equipment` can
+ * close. Owner: community tool domain. Sync: `machineId` must resolve in
+ * `machinery.machines` while the loan is open and never appear twice.
+ */
+export interface CommunityEquipmentLoan {
+  id: string;
+  machineId: string;
+  neighbourId: string;
+  direction: 'lend' | 'borrow';
+  condition: number;
+  dueDay: number;
+  yearIndex: number;
+  status: 'on_loan' | 'returned';
 }
 
 /** Structured scheduled item state exchanged between types callers. */
@@ -48,10 +67,50 @@ export interface ScheduledItemState {
   amountCents: number | null;
   dueYearIndex?: number;
   productId?: string;
+  /**
+   * Ranked counterparty that owns this obligation. Purpose: keeps a co-op
+   * delivery's standing and penalty attributed to `coop_contract` even though
+   * the grain is physically received at the shared elevator. Owner: logistics
+   * bookings. Sync: defaults to `productId` for legacy items; Night miss sweeps
+   * and delivery-miss funds keys must read this field, not the canonical dest.
+   */
+  rankedBuyerId?: string;
   quantity?: number;
   unit?: string;
   inventoryLotId?: string;
   supplierId?: string;
+  /** Persisted contractor effect class; recorded-only bookings never move grain. */
+  readonly effectKind?: 'recorded_only' | 'field_effect';
+  /** Acres and market week locked into a contractor booking at hire time. */
+  readonly acres?: number;
+  readonly weekIndex?: number;
+  /** Locked cents per acre, persisted so observation need not re-derive it. */
+  readonly ratePerAcreCents?: number;
+  /**
+   * Written terms of a contractor booking, persisted at hire time.
+   * Purpose: Night settlement and observation read the exact boundary, grade,
+   * window, rate and crop/seed intent the agent was quoted on. Owner: tools/
+   * registry/machinery.ts writes it; engine/coop-system.ts and observe-views.ts
+   * consume it. Sync: every field is validated before the booking is stored, so
+   * never invent defaults for an older item that lacks this seam.
+   */
+  readonly contractorSpec?: {
+    readonly service: string;
+    readonly fieldId: string;
+    readonly weekIndex: number;
+    readonly crewDays: number;
+    readonly acres: number;
+    readonly endDay: number;
+    readonly ratePerAcreCents: number;
+    readonly boundaryId?: string;
+    readonly grade?: string;
+    readonly cropId?: string;
+    readonly seedUnits?: number;
+    readonly seedUnit?: string;
+    readonly seedLotId?: string;
+  };
+  /** True once a liability has been paid or forfeited and must not be counted again. */
+  readonly settled?: boolean;
   /** named seed lot minted at order time; lands on the inventory lot at delivery. */
   readonly seedLot?: SeedLotState;
 }

@@ -239,7 +239,16 @@ export function advanceHerdGestation(
     readonly day: number;
   } = { yearIndex: 0, day: 0 },
 ): Partial<
-  Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth' | 'lactationDay'>
+  Pick<
+    HerdState,
+    | 'breeding'
+    | 'head'
+    | 'daysSinceBirth'
+    | 'lactationDay'
+    | 'litterAccumulator'
+    | 'lastFarrowingYearIndex'
+    | 'lastFarrowingDay'
+  >
 > {
   if (phase !== 'night') return {};
   if (
@@ -273,18 +282,27 @@ export function advanceHerdGestation(
         rngPhaseCoordinate(context.yearIndex, 'night', 'gestation', herd.id),
         0,
       ) < lossChance;
-    const litter = loss
-      ? 0
-      : Math.max(
-          1,
-          Math.round(
-            REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1,
-          ),
-        );
+    // Carry the fractional part of a litter (ewe litters average 1.5) across
+    // calvings so repeated herd lambings converge on the published curve
+    // instead of rounding 1.5 up to 2 every time. The accumulator lives on the
+    // herd seam so it survives every breed/rebreed path.
+    const expectedLitter =
+      REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1;
+    const accumulator = herd.litterAccumulator ?? 0;
+    const running = loss ? accumulator : accumulator + expectedLitter;
+    const litter = Math.floor(running);
+    const remainder = Math.round((running - litter) * 1000) / 1000;
     return {
       breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
       head: herd.head + litter,
       daysSinceBirth: 0,
+      litterAccumulator: remainder,
+      ...(herd.speciesId === 'swine' && !loss
+        ? {
+            lastFarrowingYearIndex: context.yearIndex,
+            lastFarrowingDay: context.day,
+          }
+        : {}),
       ...(herd.speciesId === 'dairy_cow' && !loss ? { lactationDay: 0 } : {}),
     };
   }

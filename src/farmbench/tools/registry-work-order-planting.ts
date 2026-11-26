@@ -1,14 +1,21 @@
 /** Planting work-order creation (split from registry-work-orders.ts). */
 
 import type { CropDefinition } from '../catalog/schemas.ts';
-import { seedPopulationBandFor } from '../catalog/seed-populations.ts';
+import {
+  seedPopulationBandFor,
+  seedRateSeedsPerAcre,
+} from '../catalog/seed-populations.ts';
 import {
   varietyIdFromSeedProductId,
   varietySeedCostCentsPerAcre,
 } from '../catalog/varieties.ts';
-import { janDayOfYearFromRunDay } from '../core/calendar.ts';
+import {
+  janDayOfYearFromRunDay,
+  TICKS_PER_CROP_YEAR,
+} from '../core/calendar.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { effectivePlantingSeedRate } from '../engine/crop-completion.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
 import {
   diseaseIntervalInoculum,
@@ -73,6 +80,7 @@ import {
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
 import {
+  outsideCatalogWindowWarning,
   plantingFrostStandFails,
   plantingWindowsForCrop,
 } from './work-order-planning.ts';
@@ -86,6 +94,104 @@ function isBoundWorkOrder(result: ToolInvocationResult): boolean {
   if (result.code !== 'OK') return false;
   const status = asRecord(result.data)['workOrderStatus'];
   return status === 'active' || status === 'reserved';
+}
+
+/**
+ * Checks an optional contractor booking against the field and written terms
+ * before a planting work order is created. Purpose: a paid drill/plant booking
+ * is consumed only by the exact field and window it locked. Owner: field-work
+ * planting path. Sync: the id written to `effectData.bookingId` is what Night
+ * settlement matches, so a rejected or reused booking must never create an
+ * order carrying that id.
+ */
+function contractorBookingForPlanting(input: {
+  readonly state: FarmState;
+  readonly fieldId: string;
+  readonly values: Record<string, unknown>;
+}):
+  | { readonly ok: true; readonly bookingId: string }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data: Record<string, unknown>;
+    } {
+  const { state, fieldId, values } = input;
+  const bookingId =
+    stringArgAny(
+      values,
+      'contractorBookingId',
+      'contractor_booking_id',
+      'bookingId',
+      'booking_id',
+    ) || undefined;
+  if (bookingId === undefined || bookingId.length === 0) {
+    return { ok: true, bookingId: '' };
+  }
+  const item = state.scheduled.find(
+    (candidate) =>
+      candidate.id === bookingId && candidate.kind === 'contractor_booking',
+  );
+  if (
+    item === undefined ||
+    (item.productId !== 'drill' && item.productId !== 'plant') ||
+    item.supplierId !== fieldId
+  ) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_BOOKING',
+      data: { bookingId, fieldId },
+    };
+  }
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.effectData?.kind === 'plant_crop' &&
+        order.effectData.bookingId === bookingId,
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'BOOKING_ALREADY_USED',
+      data: { bookingId },
+    };
+  }
+  const spec = item.contractorSpec;
+  const yearIndex = item.dueYearIndex ?? state.clock.yearIndex;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const from = yearIndex * 365 + item.dueDay;
+  const to = yearIndex * 365 + Math.min(365, spec?.endDay ?? item.dueDay + 7);
+  if (now < from || now > to) {
+    return {
+      ok: false,
+      code: 'BOOKING_WINDOW_CLOSED',
+      data: {
+        bookingId,
+        dueDay: item.dueDay,
+        endDay: spec?.endDay ?? item.dueDay + 7,
+      },
+    };
+  }
+  const cropId = stringArgAny(values, 'cropId', 'crop_id', 'crop');
+  const seedLotId =
+    stringArgAny(values, 'seedLotId', 'seed_lot_id') || undefined;
+  const seedUnitsRaw = values['seedUnits'] ?? values['seed_units'];
+  if (
+    (spec?.cropId !== undefined && spec.cropId !== cropId) ||
+    (spec?.seedLotId !== undefined &&
+      seedLotId !== undefined &&
+      spec.seedLotId !== seedLotId) ||
+    (spec?.seedUnits !== undefined &&
+      typeof seedUnitsRaw === 'number' &&
+      Number.isFinite(seedUnitsRaw) &&
+      Math.abs(spec.seedUnits - seedUnitsRaw) > 1e-9)
+  ) {
+    return {
+      ok: false,
+      code: 'BOOKING_TERM_MISMATCH',
+      data: { bookingId },
+    };
+  }
+  return { ok: true, bookingId };
 }
 
 /** Collects non-blocking agronomic warnings and rotation facts for a planting. */
@@ -142,7 +248,7 @@ function collectPlantingWarnings(input: {
   }
   if (
     (field.stoneLoad ?? 0) > 0 &&
-    (crop.id === 'potato' || crop.id === 'sugar_beet')
+    (crop.id === 'potato' || crop.id === 'sugar_beet' || crop.id === 'dry_bean')
   ) {
     warnings.push(`stone_load:${field.stoneLoad}:pick_before_lifting`);
   }
@@ -161,7 +267,10 @@ function collectPlantingWarnings(input: {
   }
   if (
     contractId === undefined &&
-    (crop.id === 'potato' || crop.id === 'sugar_beet' || crop.id === 'pumpkin')
+    (crop.id === 'potato' ||
+      crop.id === 'sugar_beet' ||
+      crop.id === 'pumpkin' ||
+      crop.id === 'dry_bean')
   ) {
     warnings.push('no_contract:spot_price_no_premium');
   }
@@ -418,6 +527,22 @@ export function createPlantingWorkOrder(
       data: { cropId, catalogAvailable: context?.catalog !== undefined },
     };
   }
+  // An explicit interseed request is honored only for catalog crops that
+  // publish `interseed_allowed`; other crops fail closed with no state change.
+  if (
+    (input['interseed'] === true || input['interSeed'] === true) &&
+    crop.planting.interseed_allowed !== true
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        cropId,
+        reason: 'crop does not allow interseeding',
+        enablingTool: 'plant_intercrop',
+      },
+    };
+  }
   if (
     (crop.yield_ceiling === null &&
       (crop.soil_service_credit_cents_ac === undefined ||
@@ -442,6 +567,14 @@ export function createPlantingWorkOrder(
       code: 'UNPRICED_CROP',
       data: { cropId },
     };
+  }
+  const bookingGate = contractorBookingForPlanting({
+    state,
+    fieldId,
+    values: input,
+  });
+  if (!bookingGate.ok) {
+    return { state, code: bookingGate.code, data: bookingGate.data };
   }
   // REALISM (D): zoned path — whole-field verbs fan out per zone (route-and-price).
   // `standard` (no `zones` key) falls through to the legacy path untouched.
@@ -592,12 +725,23 @@ export function createPlantingWorkOrder(
     typeof input['seedUnits'] === 'number'
       ? input['seedUnits']
       : numberArg(input, 'seed_units');
-  const seedRate = crop.planting.seed_rates[0];
-  if (!Number.isFinite(seedUnits) || seedUnits <= 0 || seedRate === undefined) {
+  const seedRate = effectivePlantingSeedRate(crop);
+  if (
+    !Number.isFinite(seedUnits) ||
+    seedUnits <= 0 ||
+    !Number.isSafeInteger(seedUnits) ||
+    seedRate.quantity <= 0
+  ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { field: 'seedUnits', unit: seedRate?.unit },
+      data: {
+        field: 'seedUnits',
+        unit: seedRate.unit,
+        ...(Number.isFinite(seedUnits) && seedUnits > 0
+          ? { reason: 'seedUnits must be a whole-number quantity' }
+          : {}),
+      },
     };
   }
   const planterDepthValue =
@@ -645,9 +789,15 @@ export function createPlantingWorkOrder(
   const populationBand = seedPopulationBandFor(
     crop.id as Parameters<typeof seedPopulationBandFor>[0],
   );
-  const effectiveSeedsPerAcre = seedUnits / field.acres;
+  // The band is in seeds/ac; convert the caller's catalog-unit rate through
+  // the bushel-weight and seeds-per-pound metadata before comparing.
+  const effectiveSeedsPerAcre = seedRateSeedsPerAcre(crop.id, {
+    ...seedRate,
+    quantity: seedUnits / field.acres,
+  });
   const populationWarning =
     populationBand === undefined ||
+    effectiveSeedsPerAcre === null ||
     (effectiveSeedsPerAcre >= populationBand.minSeedsPerAcre &&
       effectiveSeedsPerAcre <= populationBand.maxSeedsPerAcre)
       ? null
@@ -890,6 +1040,15 @@ export function createPlantingWorkOrder(
     seedUnits,
     seedUnit: seedRate.unit,
     populationFactor,
+    ...(crop.planting.seed_rates.length > 1
+      ? {
+          blendSeedRates: crop.planting.seed_rates.map((rate) => ({
+            component: rate.component ?? '',
+            quantity: rate.quantity,
+            unit: rate.unit,
+          })),
+        }
+      : {}),
     ...(planterDepthValue === undefined
       ? {}
       : { planterDepthIn: planterDepthValue }),
@@ -909,9 +1068,20 @@ export function createPlantingWorkOrder(
     ...(tyreRaw === undefined ? {} : { tyrePressureKpa: tyreRaw }),
     ...(trafficLaneId === undefined ? {} : { trafficLaneId }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
+    ...(bookingGate.bookingId.length === 0
+      ? {}
+      : { bookingId: bookingGate.bookingId }),
   };
   const soilTempC = field.soil.temperatureC;
   const warnings: string[] = [];
+  const catalogWindowWarning = outsideCatalogWindowWarning({
+    catalogCrop: context?.catalog?.crops.crops.find(
+      (entry) => entry.id === crop.id,
+    ),
+    day: state.clock.day,
+    kind: 'plant',
+  });
+  if (catalogWindowWarning !== null) warnings.push(catalogWindowWarning);
   if (populationWarning !== null) warnings.push(populationWarning);
   // Best-effort agronomic warnings (non-blocking to preserve legacy drivers):
   // cold seedbed and off-window planting reduce germination/fitness downstream.
@@ -942,6 +1112,32 @@ export function createPlantingWorkOrder(
       },
     };
   }
+  // A post-root-crop plow is a hard prerequisite, not just the priced warning
+  // published by `collectPlantingWarnings`. A completed till pass in the
+  // current crop year clears the flag; legacy direct-engine callers still pay
+  // the post-hoc penalty at settlement.
+  if (
+    field.plowRequiredNext === true &&
+    !state.workOrders.some(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.operation === 'till' &&
+        order.status === 'complete' &&
+        order.createdTick >= state.clock.yearIndex * TICKS_PER_CROP_YEAR,
+    )
+  ) {
+    return {
+      state,
+      code: 'PLOW_REQUIRED',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        reason:
+          'a completed till pass is required before planting a field after a root crop',
+        enablingTool: 'till_field',
+      },
+    };
+  }
   const {
     rotationIntervalYears,
     yearsSinceHere,
@@ -963,15 +1159,18 @@ export function createPlantingWorkOrder(
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
   const forecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
-  let forecastMinC: number | undefined =
-    typeof forecastRaw === 'number' ? forecastRaw : undefined;
-  if (
-    forecastMinC === undefined &&
-    typeof context?.seed === 'string' &&
-    context.seed.length > 0
-  ) {
-    forecastMinC = dailyWeather(context.seed, state.clock.day).tMinC;
-  }
+  // The frost gate prices a physical risk, so the seeded daily weather is the
+  // only authority for the forecast minimum. A caller-supplied value is an
+  // advisory echo and must never be allowed to clear a real freeze; a
+  // disagreement is disclosed through ignoredArgs.
+  const forecastMinC: number | undefined =
+    typeof context?.seed === 'string' && context.seed.length > 0
+      ? dailyWeather(context.seed, state.clock.day).tMinC
+      : undefined;
+  const ignoredForecast =
+    typeof forecastRaw === 'number' &&
+    forecastMinC !== undefined &&
+    Math.abs(forecastRaw - forecastMinC) > 0.5;
   const bufferC = frostBufferC(field);
   const effectiveForecastMinC =
     forecastMinC === undefined
@@ -998,6 +1197,7 @@ export function createPlantingWorkOrder(
         failedStandRisk: frostGate.failedStandRisk,
         warnings: frostGate.warnings,
         requiresOverride: true,
+        ...(ignoredForecast ? { ignoredArgs: ['forecastMinC'] } : {}),
       },
     };
   }
@@ -1025,6 +1225,7 @@ export function createPlantingWorkOrder(
     'plant',
     { ...input, fieldId },
     plantEffect,
+    context?.catalog,
   );
   // Transactional: a rejected proposal must not leak the violation records
   // staged in `flagged`; only the success path below keeps them.
@@ -1041,33 +1242,38 @@ export function createPlantingWorkOrder(
       : { varietyId: requestedVarietyId }),
     seedUnit: seedRate.unit,
   };
-  let gatedProposal = proposed;
   let stateSeedConsumption: { readonly valueCents: number } | undefined;
   if (context?.catalog !== undefined) {
     const gate = requireSeedInventoryForPlantOrder(proposed.state, seedRequest);
     if (!gate.ok) return { state, code: gate.code, data: gate.data };
+  }
+  const result = maybeActivateCropWorkOrder(args, context, proposed, {
+    requireRunnable: true,
+  });
+  // Seed leaves inventory only once the order holds a real machine/operator
+  // slot. A QUEUED order keeps its seed until the scheduler binds it, so an
+  // auto-cancelled queue cannot strand a deducted lot.
+  let settledResult = result;
+  if (context?.catalog !== undefined && isBoundWorkOrder(result)) {
     const consumed = consumeSeedInventoryForPlantOrder(
-      proposed.state,
+      result.state,
       seedRequest,
     );
     if (consumed.code !== 'OK') {
       return { state, code: consumed.code, data: consumed.data };
     }
-    gatedProposal = { ...proposed, state: consumed.state };
+    settledResult = { ...result, state: consumed.state };
     stateSeedConsumption = consumed.data as { readonly valueCents: number };
   }
-  const result = maybeActivateCropWorkOrder(args, context, gatedProposal, {
-    requireRunnable: true,
-  });
   if (
     seedCostCents === 0 ||
-    (result.code !== 'OK' && result.code !== 'QUEUED') ||
-    !isBoundWorkOrder(result)
+    (settledResult.code !== 'OK' && settledResult.code !== 'QUEUED') ||
+    !isBoundWorkOrder(settledResult)
   ) {
-    return result;
+    return settledResult;
   }
   const { posted, effectiveSeedCostCents } = postPlantingSeedExpense({
-    state: result.state,
+    state: settledResult.state,
     frostGated: frostGate.gated,
     fieldId,
     seedInventoryConsumed,
@@ -1077,7 +1283,7 @@ export function createPlantingWorkOrder(
     seedCostCents,
   });
   return {
-    ...result,
+    ...settledResult,
     state: posted,
     data: {
       ...asRecord(result.data),
@@ -1098,8 +1304,18 @@ export function createPlantingWorkOrder(
       }).slice(0, 5),
       protectedBufferC: bufferC,
       effectiveForecastMinC,
+      ...(ignoredForecast ? { ignoredArgs: ['forecastMinC'] } : {}),
       predictedSeedQuality,
-      plantingWindow: plantingWindowsForCrop(crop.id),
+      plantingWindow: plantingWindowsForCrop(crop.id, crop),
+      ...(crop.planting.fs25_reference_seed_rate === null
+        ? {}
+        : {
+            seedRateAdvisory: {
+              ...crop.planting.fs25_reference_seed_rate,
+              advisoryOnly: true,
+              note: 'Catalog reference only; planting fuel is metered per operation, never charged from this rate.',
+            },
+          }),
       settlementRisk:
         predictedSeedQuality < 0.8
           ? {
@@ -1233,16 +1449,29 @@ function createZonedPlantingWorkOrder(
   ) {
     return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
   }
-  const seedRate = crop.planting.seed_rates[0];
-  if (seedRate === undefined) {
+  const seedRate = effectivePlantingSeedRate(crop);
+  if (seedRate.quantity <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { field: 'seedUnits' } };
   }
   const seedUnits =
     typeof input['seedUnits'] === 'number'
       ? input['seedUnits']
       : numberArg(input, 'seed_units');
-  if (!Number.isFinite(seedUnits) || seedUnits <= 0) {
-    return { state, code: 'VALIDATION_ERROR', data: { field: 'seedUnits' } };
+  if (
+    !Number.isFinite(seedUnits) ||
+    seedUnits <= 0 ||
+    !Number.isSafeInteger(seedUnits)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'seedUnits',
+        ...(Number.isFinite(seedUnits) && seedUnits > 0
+          ? { reason: 'seedUnits must be a whole-number quantity' }
+          : {}),
+      },
+    };
   }
   const targetUnits = seedRate.quantity * bookedAcres;
   const popFactor = Math.min(1, seedUnits / targetUnits);
@@ -1284,6 +1513,9 @@ function createZonedPlantingWorkOrder(
       };
     }
   }
+  const zoneBookingId =
+    stringArgAny(input, 'contractorBookingId', 'contractor_booking_id') ||
+    undefined;
   const effectData: WorkOrderEffectData = {
     kind: 'plant_crop',
     cropId,
@@ -1300,12 +1532,14 @@ function createZonedPlantingWorkOrder(
     ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
     intendedPlantingDay: state.clock.day,
+    ...(zoneBookingId === undefined ? {} : { bookingId: zoneBookingId }),
   } as WorkOrderEffectData;
   const proposed = createOperationWorkOrder(
     state,
     'plant',
     { ...input, fieldId, acres: bookedAcres, ...zoneArg },
     effectData,
+    context?.catalog,
   );
   if (proposed.code !== 'OK') return proposed;
   const result = maybeActivateCropWorkOrder(args, context, proposed, {

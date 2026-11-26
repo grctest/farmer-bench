@@ -1,13 +1,13 @@
 /** Defines agent tools for credit products, collateral pledges, and supplier holds. */
 import { errorMessage } from '../../core/errors.ts';
-import { uniqueNoticeId } from '../../core/ids.ts';
-
+import { uniqueId, uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATED_LENDERS,
   commercialDenialReason,
   fsaFallbackProduct,
 } from '../../engine/calibrated-finance.ts';
 import { COMPLIANCE_FILED_PREFIX } from '../../engine/compliance.ts';
+import { resolveProjectionArtifact } from '../../engine/consultation.ts';
 import {
   applyReturnedPaymentEvent,
   COLLATERAL_ADVANCE_PCT,
@@ -34,6 +34,7 @@ import {
   supplierHoldOnRecord,
   UNVERIFIED_DENIAL_CLAIM_PREFIX,
 } from '../../engine/credit.ts';
+import { syncDebt } from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseFromState,
@@ -41,15 +42,27 @@ import {
   guaranteePricingCents,
   hasLienPayoff,
   hasLienRelease,
+  hasSupplierReinstatement,
   isCollateralPledged,
   LENDER_FILED_DOC_PREFIX,
   LENDER_PACKAGE_DOCUMENTS,
+  lenderFiledDocuments,
+  lenderLineLimitFundKey,
+  lenderLineSpreadFundKey,
+  lenderPackageStatus,
+  lenderReviewWindowOpen,
+  lenderStandingBand,
+  openCovenantBreaches,
+  operatingLineLimit,
   RETURNED_PAYMENT_FEE_CENTS,
   recordCollateralPledge,
   recordLienPayoff,
   recordLienRelease,
   recordPendingPledge,
+  recordSupplierReinstatement,
   resolveCollateralValueCents,
+  SUPPLIER_REINSTATEMENT_FEE_CENTS,
+  SUPPLIER_REINSTATEMENT_PREFIX,
 } from '../../engine/lender.ts';
 import { computeNav } from '../../engine/scoring.ts';
 import {
@@ -160,18 +173,20 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         ]) {
           if (input[key] !== undefined) ignoredArgs.push(key);
         }
-        const cashFlowProjectionFiled = applications.some(
-          (entry) =>
-            entry.startsWith(
-              `${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`,
-            ) || entry === `${LENDER_FILED_DOC_PREFIX}cash_flow_projection`,
+        const filedDocs = lenderFiledDocuments(
+          applications,
+          state.clock.yearIndex,
         );
+        const cashFlowProjectionFiled =
+          filedDocs.includes('cash_flow_projection') ||
+          applications.some((entry) =>
+            entry.startsWith(`${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`),
+          );
         const farmPlanFiled =
           (state.extendedSystems?.farmPlan?.plans?.length ?? 0) > 0 ||
-          applications.some(
-            (entry) =>
-              entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`) ||
-              entry === `${LENDER_FILED_DOC_PREFIX}crop_plan`,
+          filedDocs.includes('crop_plan') ||
+          applications.some((entry) =>
+            entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`),
           );
         const newStorage =
           applications.some((entry) => entry.startsWith('storage_facility:')) ||
@@ -292,7 +307,20 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           amountCents + (guarantee?.guaranteedCents ?? 0),
           COMMERCIAL_CREDIT_MAX_CENTS,
         );
-        const scheduledIdBase = `CRD-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        // A monotonic, persisted sequence survives scheduled-item settlement;
+        // array length would reuse ids after a disbursement is removed.
+        const priorSequence =
+          state.programsState?.funds?.['credit_request_seq'];
+        const sequence =
+          typeof priorSequence === 'number' &&
+          Number.isSafeInteger(priorSequence) &&
+          priorSequence >= 0
+            ? priorSequence + 1
+            : 1;
+        const scheduledIdBase = uniqueId(
+          `CRD-${state.clock.yearIndex}-${state.clock.day}-${sequence}`,
+          state.scheduled,
+        );
         const feeMarker = `guarantee_fee_paid:${scheduledIdBase}`;
         let feeLedger = state.ledger;
         let feePaidCents = 0;
@@ -372,6 +400,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [creditDisbursementRateKey(scheduledId)]: rateBps,
+                credit_request_seq: sequence,
               },
             },
             scheduled: [
@@ -439,7 +468,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_lender_package',
       phase: 'M/A/E',
       description:
-        'File the annual lender-review document package; these markers activate covenant checking at the covenant review day.',
+        'File the annual lender-review document package; these markers activate covenant checking at the covenant review day. cash_flow_projection requires a verified accountant artifact id (lender_doc:cash_flow_projection:<consultId>) instead of a bare name.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
@@ -447,33 +476,116 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const requested = Array.isArray(input['documents'])
           ? (input['documents'] as unknown[])
           : [];
-        const documents = requested
-          .filter((entry): entry is string => typeof entry === 'string')
-          .filter((entry) => known.has(entry));
-        if (documents.length === 0) {
+        const strings = requested.filter(
+          (entry): entry is string => typeof entry === 'string',
+        );
+        const projectionPrefix = `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:`;
+        const artifactIds = [
+          ...strings.filter((entry) => entry.startsWith(projectionPrefix)),
+          ...(typeof input['projectionArtifactId'] === 'string'
+            ? [input['projectionArtifactId']]
+            : []),
+        ];
+        const nameOnlyProjection = strings.some(
+          (entry) =>
+            entry === 'cash_flow_projection' ||
+            entry === `${LENDER_FILED_DOC_PREFIX}cash_flow_projection`,
+        );
+        const documents = strings
+          .filter((entry) => known.has(entry))
+          .filter((entry) => entry !== 'cash_flow_projection');
+        const resolvedArtifacts = artifactIds.map((artifactId) => ({
+          artifactId,
+          artifact: resolveProjectionArtifact(state, artifactId),
+        }));
+        if (
+          documents.length === 0 &&
+          resolvedArtifacts.length === 0 &&
+          !nameOnlyProjection
+        ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: { reason: 'no recognized lender documents supplied' },
           };
         }
-        const keys = documents.map((doc) => `${LENDER_FILED_DOC_PREFIX}${doc}`);
+        const unverified = resolvedArtifacts.find(
+          (entry) => entry.artifact === null,
+        );
+        if (nameOnlyProjection || unverified !== undefined) {
+          return {
+            state,
+            code: 'MISSING_DOCUMENT',
+            data: {
+              document: 'cash_flow_projection',
+              reason:
+                'a verified accountant projection artifact id is required',
+              artifactId: unverified?.artifactId ?? null,
+            },
+          };
+        }
+        const yearIndex = state.clock.yearIndex;
+        // Persist year-stamped markers from state-derived truth: no caller day
+        // or forged filedDocuments array can buy full terms on the mutation
+        // path, and a prior year's package cannot satisfy this one.
+        const verifiedKeys = resolvedArtifacts.map((entry) =>
+          entry.artifactId.startsWith(projectionPrefix)
+            ? `${LENDER_FILED_DOC_PREFIX}${yearIndex}:${entry.artifactId.slice(LENDER_FILED_DOC_PREFIX.length)}`
+            : entry.artifactId,
+        );
+        const keys = [
+          ...documents.map(
+            (doc) => `${LENDER_FILED_DOC_PREFIX}${yearIndex}:${doc}`,
+          ),
+          ...verifiedKeys,
+        ];
         const nextApplications = [
           ...applications,
           ...keys.filter((key) => !applications.includes(key)),
         ];
+        const filed = lenderFiledDocuments(nextApplications, yearIndex);
+        const packageStatus = lenderPackageStatus(filed);
+        const inReviewWindow = lenderReviewWindowOpen(state.clock.day);
+        const band = lenderStandingBand({
+          openBreaches: openCovenantBreaches(applications, yearIndex).length,
+          packageComplete: packageStatus.complete,
+          rating: creditRatingFromApplications(applications),
+        });
+        const lineLimit = operatingLineLimit(
+          state.finance.operatingLineCents,
+          borrowingBaseFromState(state),
+          inReviewWindow
+            ? packageStatus
+            : { complete: false, missing: packageStatus.missing },
+          band,
+        );
         return {
           state: {
             ...state,
             programsState: {
               applications: nextApplications,
-              funds: state.programsState?.funds ?? {},
+              funds: {
+                ...(state.programsState?.funds ?? {}),
+                [lenderLineLimitFundKey(yearIndex)]: lineLimit.limitCents,
+                [lenderLineSpreadFundKey(yearIndex)]: lineLimit.spreadPts,
+                [`lender_filed_day:${yearIndex}`]: state.clock.day,
+              },
             },
           },
           code: 'OK',
           data: {
-            documents,
+            documents: [
+              ...documents,
+              ...(verifiedKeys.length > 0 ? ['cash_flow_projection'] : []),
+            ],
+            verifiedProjection: verifiedKeys.length > 0,
             filedCount: nextApplications.length - applications.length,
+            yearIndex,
+            filedDay: state.clock.day,
+            inReviewWindow,
+            packageComplete: packageStatus.complete,
+            standingBand: band,
+            lineLimit,
           },
         };
       },
@@ -725,7 +837,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const payoffCents = state.finance.debtCents;
+        // Pay only the operating principal actually posted to the ledger.
+        // Accrued interest and term loans stay outstanding so NAV and the
+        // ledger cannot diverge when a lien is paid off.
+        const payoffCents = accountBalanceCents(state.ledger, 'operating_loan');
+        const remainingDebtCents = Math.max(
+          0,
+          state.finance.debtCents - payoffCents,
+        );
         if (!(payoffCents > 0)) {
           return {
             state: {
@@ -741,6 +860,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               payoffCents: 0,
               alreadyPaid: true,
               enablingTool: 'release_lien',
+              remainingDebtCents,
             },
           };
         }
@@ -772,13 +892,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
         );
+        const reconciled = syncDebt(state, remainingDebtCents);
         return {
           state: {
-            ...state,
+            ...reconciled,
             ledger,
             finance: {
-              ...state.finance,
-              debtCents: 0,
+              ...reconciled.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             programsState: {
@@ -790,6 +910,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             collateralId,
             payoffCents,
+            remainingDebtCents,
             enablingTool: 'release_lien',
           },
         };
@@ -830,9 +951,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           supplierId.length > 0
             ? `${SUPPLIER_HOLD_PREFIX}:${supplierId}`
             : SUPPLIER_HOLD_PREFIX;
+        const reinstatementKey = `${SUPPLIER_REINSTATEMENT_PREFIX}${supplierId.length > 0 ? supplierId : 'all'}`;
         const nextApplications = [
           ...applications.filter(
-            (entry) => !entry.startsWith(CREDIT_RATING_PREFIX),
+            (entry) =>
+              !entry.startsWith(CREDIT_RATING_PREFIX) &&
+              entry !== reinstatementKey,
           ),
           `${CREDIT_RATING_PREFIX}${nextRating}`,
           ...(applications.includes(holdKey) ? [] : [holdKey]),
@@ -883,7 +1007,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       action: 'clear_hold',
       phase: 'M/A/E',
       description:
-        'Clear a supplier hold placed after a returned payment, restoring supplier-credit eligibility.',
+        'Clear a supplier hold placed after a returned payment. Requires a paid reinstatement (reinstate:true posts the published fee) or an existing reinstatement marker; omitting supplierId requires all:true.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const supplierId =
@@ -894,7 +1018,18 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             ? `${SUPPLIER_HOLD_PREFIX}:${supplierId}`
             : SUPPLIER_HOLD_PREFIX;
         const clearingAll = supplierId.length === 0;
-        const nextApplications = applications.filter((entry) =>
+        if (clearingAll && input['all'] !== true) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              reason: 'EXPLICIT_ALL_REQUIRED',
+              supplierHold: holdKey,
+              enablingTool: 'clear_supplier_hold',
+            },
+          };
+        }
+        const withoutHolds = applications.filter((entry) =>
           clearingAll
             ? !(
                 entry === SUPPLIER_HOLD_PREFIX ||
@@ -902,7 +1037,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               )
             : entry !== holdKey,
         );
-        const cleared = applications.length - nextApplications.length;
+        const cleared = applications.length - withoutHolds.length;
         if (cleared === 0) {
           return {
             state,
@@ -910,19 +1045,81 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             data: { supplierHold: holdKey, cleared: 0 },
           };
         }
+        const reinstatementId = supplierId.length > 0 ? supplierId : undefined;
+        let reinstated = hasSupplierReinstatement(
+          applications,
+          reinstatementId,
+        );
+        let nextState = state;
+        let reinstatementFeeCents = 0;
+        if (!reinstated && input['reinstate'] === true) {
+          reinstatementFeeCents = SUPPLIER_REINSTATEMENT_FEE_CENTS;
+          if (state.finance.cashCents < reinstatementFeeCents) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: {
+                requiredCents: reinstatementFeeCents,
+                enablingTool: 'borrow_operating_line',
+              },
+            };
+          }
+          const reinstatementLedger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Supplier reinstatement ${holdKey}`,
+            [
+              {
+                accountId: 'professional_fees',
+                direction: 'debit',
+                amountCents: reinstatementFeeCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: reinstatementFeeCents,
+              },
+            ],
+          );
+          nextState = {
+            ...state,
+            ledger: reinstatementLedger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(reinstatementLedger, 'cash'),
+            },
+          };
+          reinstated = true;
+        }
+        if (!reinstated) {
+          return {
+            state,
+            code: 'REINSTATEMENT_REQUIRED',
+            data: {
+              supplierHold: holdKey,
+              reason:
+                'a paid supplier reinstatement is required before the hold can be cleared',
+              reinstatementFeeCents: SUPPLIER_REINSTATEMENT_FEE_CENTS,
+              enablingTool: 'clear_supplier_hold',
+            },
+          };
+        }
         return {
           state: {
-            ...state,
+            ...nextState,
             programsState: {
-              applications: nextApplications,
-              funds: state.programsState?.funds ?? {},
+              applications: recordSupplierReinstatement(
+                withoutHolds,
+                reinstatementId,
+              ),
+              funds: nextState.programsState?.funds ?? {},
             },
             notices: [
-              ...state.notices,
+              ...nextState.notices,
               {
                 id: uniqueNoticeId(
                   `NOTICE-HOLD-CLEARED-${state.clock.yearIndex}-${state.clock.day}`,
-                  state.notices,
+                  nextState.notices,
                 ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
@@ -933,7 +1130,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
           code: 'OK',
-          data: { supplierHold: holdKey, cleared },
+          data: { supplierHold: holdKey, cleared, reinstatementFeeCents },
         };
       },
     },

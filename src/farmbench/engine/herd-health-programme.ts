@@ -56,6 +56,9 @@ export const HEALTH_TASKS = {
 /** One preventive-health task id. */
 export type HealthTaskKind = keyof typeof HEALTH_TASKS;
 
+/** Credential a hired hand needs for vaccination and pregnancy checks. */
+export const VET_ASSISTANT_CERTIFICATION = 'vet_assistant';
+
 /** Upper bound on retained health tasks per herd. */
 export const MAX_HEALTH_TASKS_PER_HERD = 12;
 
@@ -141,6 +144,58 @@ export function scheduleHealthProgramme(
   };
 }
 
+/**
+ * Records a directly-purchased diagnostic outcome on the herd programme.
+ * Purpose: makes paid readouts such as a husbandry pregnancy check durable and
+ * readable by get_herd_health_status without a second charge. Owner: the
+ * preventive herd-health seam; the same bounded task list as scheduled work.
+ * Sync: keeps the 12-task cap and `HealthTaskRecord` vocabulary identical to
+ * scheduleHealthProgramme so livestock invariants stay satisfied.
+ */
+export function recordHealthTaskOutcome(
+  state: FarmState,
+  herdId: string,
+  kind: HealthTaskKind,
+  result: number,
+  clock: SimClock,
+): HealthResult {
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
+  const herd = state.livestock[index];
+  if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
+  const tasks = herd.healthProgramme?.tasks ?? [];
+  const existing = tasks.find((task) => task.kind === kind);
+  if (existing === undefined && tasks.length >= MAX_HEALTH_TASKS_PER_HERD) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const record: HealthTaskRecord = {
+    id: `HP-${herdId}-${kind}`,
+    kind,
+    dueYearIndex: clock.yearIndex,
+    dueDay: clock.day,
+    status: 'complete',
+    lastDoneYearIndex: clock.yearIndex,
+    lastDoneDay: clock.day,
+    result,
+  };
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...herd,
+    healthProgramme: {
+      tasks:
+        existing === undefined
+          ? [...tasks, record]
+          : tasks.map((task) => (task.kind === kind ? record : task)),
+    },
+  };
+  return {
+    ok: true,
+    state: { ...state, livestock },
+    data: { herdId, kind, result },
+  };
+}
+
 /** Runs one diagnostic/vaccination and records its bounded result. */
 export function runHealthDiagnostic(
   state: FarmState,
@@ -149,7 +204,11 @@ export function runHealthDiagnostic(
   operatorSkill: number,
   clock: SimClock,
   seed: string,
-  options: { readonly allowEarly?: boolean } = {},
+  options: {
+    readonly allowEarly?: boolean;
+    /** Earned credentials of the named operator; absent means owner/legacy path. */
+    readonly certifications?: readonly string[];
+  } = {},
 ): HealthResult {
   const index = state.livestock.findIndex(
     (candidate) => candidate.id === herdId,
@@ -160,6 +219,13 @@ export function runHealthDiagnostic(
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_TASK' };
   if (!Number.isFinite(operatorSkill) || operatorSkill < profile.minSkill) {
     return { ok: false, code: 'SKILL_TOO_LOW' };
+  }
+  if (
+    (kind === 'vaccinate' || kind === 'preg_check') &&
+    options.certifications !== undefined &&
+    !options.certifications.includes(VET_ASSISTANT_CERTIFICATION)
+  ) {
+    return { ok: false, code: 'CERT_REQUIRED' };
   }
   const tasks = herd.healthProgramme?.tasks ?? [];
   const task = tasks.find((entry) => entry.kind === kind);
@@ -373,18 +439,22 @@ export function dueHealthTasks(state: FarmState): readonly DueHealthTask[] {
   return due.slice(0, 20);
 }
 
-/** Agent-visible alerts for overdue preventive work. */
+/** Agent-visible alerts for overdue preventive work, each naming its resolution tool. */
 export function herdHealthAlerts(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: 'run_herd_diagnostic';
+  readonly data: { readonly herdId: string; readonly kind: string };
 }[] {
   return dueHealthTasks(state).map((task) => ({
     id: `health:${task.herdId}:${task.kind}`,
     kind: 'event' as const,
     message: `${task.kind} overdue ${task.daysOverdue}d on ${task.herdId}`,
     severity: task.daysOverdue > 30 ? ('high' as const) : ('medium' as const),
+    enablingTool: 'run_herd_diagnostic' as const,
+    data: { herdId: task.herdId, kind: task.kind },
   }));
 }
 

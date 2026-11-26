@@ -223,7 +223,10 @@ describe('field tool happy/queued/error matrix', () => {
         },
         run,
       ),
-    ).toMatchObject({ code: 'INSUFFICIENT_INVENTORY' });
+    ).toMatchObject({
+      code: 'QUEUED',
+      data: { reason: 'INSUFFICIENT_INVENTORY' },
+    });
 
     const session = createSession({ ...run, state: base });
     const happy = await invokeTool(session, 'spray_field', {

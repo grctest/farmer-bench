@@ -5,9 +5,12 @@ import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
 import { assertFieldZones } from './field-zones.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
+import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
+import { applyStructureConditionWrite } from './machinery.ts';
 import { fuelCapacityFor } from './machinery-system.ts';
 import { createMarketState, marketCrop } from './markets.ts';
+import { createOwnerLifecycle } from './owner-lifecycle.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
 import { createSoil, type SoilState } from './soil.ts';
 import { initialStoneLoadForTexture } from './soil-grading.ts';
@@ -38,8 +41,12 @@ declare module './state/land-state.ts' {
 const STARTING_CASH_CENTS = 10_000_000;
 const OPERATING_LINE_CENTS = 5_000_000;
 const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 0;
-/** Opening fleet is carried at a realistic economic resale basis, not list price. */
-const STARTING_FLEET_VALUE_FACTOR = 0.6;
+/**
+ * Opening-fleet `resale_value_cents` rows are already condition-adjusted
+ * anchors: they carry the current value, not a full-condition list price. The
+ * full-condition basis is derived back from the stamped condition so resale
+ * quotes and NAV start from the published anchor.
+ */
 
 /** Well-managed starting ground: the benchmark opens on a fertile, limed loam. */
 function startingSoil(): SoilState {
@@ -115,6 +122,7 @@ const INVENTORY: InventoryLotState[] = [
     quantity: 1_000,
     unit: 'L',
     valueCents: 120_000,
+    storageStructureId: 'fuel_tank',
   },
   {
     id: 'L-002',
@@ -151,6 +159,7 @@ const LIVESTOCK: HerdState[] = [
     healthPct: 100,
     productUnits: 0,
     manureKg: 0,
+    daysSinceBirth: 126,
   },
 ];
 
@@ -353,15 +362,12 @@ export function buildStartingState(
         engineHours: machine.engine_hours,
         lastServiceEngineHours: machine.engine_hours ?? 0,
         maintenanceScheduled: false,
-        resaleValueCents: Math.round(
-          (machine.resale_value_cents *
-            machine.condition *
-            STARTING_FLEET_VALUE_FACTOR) /
-            100,
-        ),
-        fullConditionValueCents: Math.round(
-          machine.resale_value_cents * STARTING_FLEET_VALUE_FACTOR,
-        ),
+        winterExposureEligible: true,
+        resaleValueCents: machine.resale_value_cents,
+        fullConditionValueCents:
+          machine.condition > 0
+            ? Math.round((machine.resale_value_cents * 100) / machine.condition)
+            : machine.resale_value_cents,
         ...(capacity === null
           ? {}
           : {
@@ -372,6 +378,26 @@ export function buildStartingState(
       };
     },
   );
+
+  // Opening-fleet value invariant: the persisted resale is the catalog anchor
+  // applied once, and the full-condition basis is derived by dividing out the
+  // stamped condition. NAV/quote readers must not re-apply either adjustment.
+  machines.forEach((machine, index) => {
+    const row = catalog.equipment.starting_fleet[index];
+    if (row === undefined || row.machine_id !== machine.machineId) return;
+    const expectedFull =
+      row.condition > 0
+        ? Math.round((row.resale_value_cents * 100) / row.condition)
+        : row.resale_value_cents;
+    if (
+      machine.resaleValueCents !== row.resale_value_cents ||
+      machine.fullConditionValueCents !== expectedFull
+    ) {
+      throw new Error(
+        `starting fleet ${machine.machineId} resale basis drifted from its catalog anchor`,
+      );
+    }
+  });
 
   const clock = initialClock();
   const marketBasePrices = Object.fromEntries(
@@ -497,7 +523,9 @@ export function buildStartingState(
     land: { parcels },
     fields,
     machinery: { machines },
-    structures: STRUCTURES.map((structure) => ({ ...structure })),
+    structures: STRUCTURES.map((structure) =>
+      applyStructureConditionWrite(structure, structure.condition),
+    ),
     inventory: INVENTORY.map((lot) => ({ ...lot })),
     livestock: LIVESTOCK.map((herd) => ({ ...herd })),
     apiary: [],
@@ -520,10 +548,12 @@ export function buildStartingState(
         consecutiveWorkDays: 0,
         workedHoursToday: 0,
       },
+      ownerLifecycle: createOwnerLifecycle(),
     },
     neighbours,
     reputation: createReputationState([
       ...Object.values(COUNTERPARTY),
+      NAMED_LANDLORD_ID,
       ...neighbours.map((neighbour) => `neighbour:${neighbour.id}`),
     ]),
   };

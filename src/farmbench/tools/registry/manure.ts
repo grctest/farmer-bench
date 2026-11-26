@@ -17,6 +17,7 @@ import {
   validateManureProfile,
 } from '../../engine/manure-application.ts';
 import { manureManagementStatus } from '../../engine/manure-management.ts';
+import { drawManureFromStorage } from '../../engine/manure-storage.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type {
   FarmState,
@@ -606,13 +607,16 @@ function applyManure(
     manureKg: Math.max(0, availableManureKg - manureKg),
   };
 
+  // Applying from a herd also draws down the storage view of the same pool,
+  // so a later `manage_manure action:sell` cannot sell the same kilograms.
+  const drawn = drawManureFromStorage(flagged, manureKg);
   return {
     state: {
-      ...flagged,
+      ...drawn,
       fields,
       livestock,
       extendedSystems: {
-        ...flagged.extendedSystems,
+        ...drawn.extendedSystems,
         compliance: {
           ...compliance,
           filings: compliance?.filings ?? 0,

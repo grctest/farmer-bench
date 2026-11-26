@@ -28,7 +28,9 @@ export function parseAnimalCatalog(value: unknown): AnimalCatalog {
     ids.add(animal.id);
   }
 
-  const speciesIds = new Set(catalog.animals.map((animal) => animal.id));
+  const speciesIds = new Set<string>(
+    catalog.animals.map((animal) => animal.id),
+  );
   const facilityIds = new Set<string>();
   for (const facility of catalog.manure_facilities) {
     if (facilityIds.has(facility.id)) {

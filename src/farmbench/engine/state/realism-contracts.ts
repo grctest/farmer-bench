@@ -120,5 +120,10 @@ export interface AnimalState {
   readonly lactationDay?: number;
   readonly milkLbDay?: number;
   readonly scc?: number;
+  readonly milkFatPct?: number;
+  readonly milkProteinPct?: number;
+  readonly saleBlocked?: boolean;
+  readonly lastMilkedYearIndex?: number;
+  readonly lastMilkedDay?: number;
   readonly status?: 'active' | 'sold' | 'dead' | 'culled';
 }

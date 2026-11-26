@@ -39,7 +39,7 @@ export const SUBSCRIPTION_CATALOG: readonly SubscriptionDefinition[] = [
     durationDays: 365,
     noiseMultiplier: 0.65,
     coveredSourceIds: ['market_analyst'],
-    lagReductionDays: 0,
+    lagReductionDays: 1,
     description:
       'Daily market letter and basis commentary; waives the analyst visit fee.',
   },
@@ -52,7 +52,7 @@ export const SUBSCRIPTION_CATALOG: readonly SubscriptionDefinition[] = [
     durationDays: 365,
     noiseMultiplier: 0.6,
     coveredSourceIds: ['paid_weather_service'],
-    lagReductionDays: 1,
+    lagReductionDays: 0,
     description:
       'Higher-resolution forecasts and alerts; waives weather-service visit fees.',
   },
@@ -174,16 +174,25 @@ export function advisedVisitCostCents(
   return covered ? 0 : sourceCostCents;
 }
 
-/** Returns the advice lag after applying the largest active lag reduction. */
+/**
+ * Returns the advice lag after the largest reduction from subscriptions that
+ * actually cover this source. Purpose: a weather subscription cannot make an
+ * uncovered market source timely while leaving its fee intact. Owner: this
+ * module; sync: pass the resolved source id from every `get_advice` caller.
+ */
 export function advisedLagDays(
   lagDays: number,
   subscriptions: readonly ActiveSubscription[] | undefined,
   current: InfoDate,
+  sourceId: string,
 ): number {
-  const reduction = activeSubscriptions(subscriptions, current).reduce(
-    (maximum, subscription) => Math.max(maximum, subscription.lagReductionDays),
-    0,
-  );
+  const reduction = activeSubscriptions(subscriptions, current)
+    .filter((subscription) => subscription.coveredSourceIds.includes(sourceId))
+    .reduce(
+      (maximum, subscription) =>
+        Math.max(maximum, subscription.lagReductionDays),
+      0,
+    );
   return Math.max(0, lagDays - reduction);
 }
 
@@ -205,17 +214,54 @@ export function scoutingSubscriptionMultiplier(
   return 1;
 }
 
-/** Returns the subscription noise multiplier relevant to an advice source kind. */
+/**
+ * Multiplies noise only over active subscriptions that cover the given source.
+ * Purpose: unmatched/uncovered kinds get no fidelity from an unrelated bundle.
+ * Owner: this module; sync: mirrors `advisedVisitCostCents` coverage authority.
+ */
+function coveredNoiseMultiplier(
+  subscriptions: readonly ActiveSubscription[] | undefined,
+  sourceId: string,
+  current: InfoDate,
+  kinds: readonly SubscriptionKind[],
+): number {
+  const eligible = activeSubscriptions(subscriptions, current).filter(
+    (subscription) =>
+      subscription.coveredSourceIds.includes(sourceId) &&
+      kinds.includes(subscription.kind),
+  );
+  const multiplier = eligible.reduce(
+    (product, subscription) => product * subscription.noiseMultiplier,
+    1,
+  );
+  return Math.max(0.15, Math.min(1, multiplier));
+}
+
+/**
+ * Returns the subscription noise multiplier relevant to an advice source kind.
+ * A source with no active covering subscription keeps fidelity 1; the previous
+ * default branch granted `advisory` fidelity to every unmatched kind.
+ */
 export function adviceSubscriptionMultiplier(
   subscriptions: readonly ActiveSubscription[] | undefined,
   sourceKind: string,
   current: InfoDate,
+  sourceId: string,
 ): number {
+  if (
+    activeSubscriptions(subscriptions, current).every(
+      (subscription) => !subscription.coveredSourceIds.includes(sourceId),
+    )
+  ) {
+    return 1;
+  }
   if (sourceKind === 'weather_service') {
-    return subscriptionNoiseMultiplier(subscriptions, current, ['weather']);
+    return coveredNoiseMultiplier(subscriptions, sourceId, current, [
+      'weather',
+    ]);
   }
   if (sourceKind === 'analyst' || sourceKind === 'dealer') {
-    return subscriptionNoiseMultiplier(subscriptions, current, [
+    return coveredNoiseMultiplier(subscriptions, sourceId, current, [
       'market',
       'advisory',
     ]);
@@ -226,7 +272,9 @@ export function adviceSubscriptionMultiplier(
     sourceKind === 'neighbor' ||
     sourceKind === 'neighbour'
   ) {
-    return subscriptionNoiseMultiplier(subscriptions, current, ['agronomy']);
+    return coveredNoiseMultiplier(subscriptions, sourceId, current, [
+      'agronomy',
+    ]);
   }
-  return subscriptionNoiseMultiplier(subscriptions, current, ['advisory']);
+  return coveredNoiseMultiplier(subscriptions, sourceId, current, ['advisory']);
 }

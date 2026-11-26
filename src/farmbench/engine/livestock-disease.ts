@@ -2,6 +2,7 @@
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { healthCoverageRiskFactor } from './livestock-health.ts';
+import { applyDairyHpaiMilkHold } from './livestock-reportable.ts';
 import type {
   HerdDiseaseState,
   HerdState,
@@ -17,8 +18,25 @@ export const HERD_PATHOGENS = [
   'lameness',
 ] as const;
 
+/**
+ * Dairy-only natural pathogen added to the provisional herd pathogen set.
+ * Purpose: HPAI can now strike a dairy herd and trigger the calibrated milk
+ * hold without changing the disease draw for any other species. Owner: this
+ * module; Sync: HPAI reporting lives in livestock-reportable.ts.
+ */
+export const DAIRY_ADDED_PATHOGENS = ['high_path_ai'] as const;
+
 /** Named herd pathogen variant used across livestock disease. */
-export type HerdPathogen = (typeof HERD_PATHOGENS)[number];
+export type HerdPathogen =
+  | (typeof HERD_PATHOGENS)[number]
+  | (typeof DAIRY_ADDED_PATHOGENS)[number];
+
+/** Pathogen pool for one herd; dairy adds HPAI, every other herd is unchanged. */
+export function pathogensForHerd(herd: HerdState): readonly string[] {
+  return herd.speciesId === 'dairy_cow'
+    ? [...HERD_PATHOGENS, ...DAIRY_ADDED_PATHOGENS]
+    : HERD_PATHOGENS;
+}
 
 /** Whole days required between two vaccinations for the same pathogen. */
 export const VACCINATION_MIN_INTERVAL_DAYS = 30;
@@ -145,6 +163,8 @@ export function advanceHerdDisease(
     readonly coveragePct?: number;
     /** Optional cold-chain efficacy applied to the night disease multiplier. */
     readonly vaccineEfficacy?: number;
+    /** Optional current tick, used to date a dairy HPAI milk hold. */
+    readonly currentTick?: number;
   },
 ): { readonly herd: HerdState; readonly newInfection: HerdPathogen | null } {
   const current = herd.disease;
@@ -166,10 +186,10 @@ export function advanceHerdDisease(
       newInfection: null,
     };
   }
+  const pathogens = pathogensForHerd(herd);
   const pathogen =
-    HERD_PATHOGENS[
-      Math.abs(input.day + herd.id.length) % HERD_PATHOGENS.length
-    ] ?? 'respiratory';
+    pathogens[Math.abs(input.day + herd.id.length) % pathogens.length] ??
+    'respiratory';
   const vaccinationCoverage = vaccinationCoverageFor(
     herd,
     pathogen,
@@ -203,7 +223,14 @@ export function advanceHerdDisease(
     daysRemaining: 14,
     quarantined: true,
   };
-  return { herd: { ...herd, disease }, newInfection: pathogen };
+  const infected: HerdState = { ...herd, disease };
+  return {
+    herd:
+      pathogen === 'high_path_ai' && herd.speciesId === 'dairy_cow'
+        ? applyDairyHpaiMilkHold(infected, input.currentTick ?? 0)
+        : infected,
+    newInfection: pathogen as HerdPathogen,
+  };
 }
 
 /** Adds a one-year vaccination record, bounded to the most recent five. */

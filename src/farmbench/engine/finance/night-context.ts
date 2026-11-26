@@ -21,6 +21,8 @@ export interface FinanceNightContext {
   readonly inspectionProbability: number;
   /** Optional ecosystem programmes used to settle credits at contract end. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
+  /** Catalog certification definitions used by the nightly certification audit. */
+  readonly certificationDefinitions?: readonly import('../certifications.ts').CertificationDefinition[];
   /** First mandatory-payment shortfall seen this Night, if any. */
   paymentFailureCandidate?: MandatoryPaymentFailureState;
   /** Force-majeure waiver resolved for this Night, once known. */

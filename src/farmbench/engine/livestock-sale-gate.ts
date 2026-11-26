@@ -8,22 +8,25 @@
 import {
   matchingWithdrawalActive,
   type ResidueTestResult,
-  residueTestOutcome,
-  traceabilityComplete,
+  residueTestAcrossLots,
 } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { saleGateForHerd } from './livestock-cohorts.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
 import { herdQuarantined } from './livestock-disease.ts';
 import {
+  ageFromWeightDays,
+  SPECIES_GROWTH_CURVES,
   weanedCalfProductId,
   weanedHeadPremiumCents,
 } from './livestock-growth.ts';
+import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   certificateForHerd,
   movementEvasionFromHerd,
 } from './livestock-movements.ts';
+import { insideStandstillRadius } from './livestock-reportable.ts';
 import { weanedHerdNavCents } from './livestock-value.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
@@ -46,6 +49,7 @@ export const LIVESTOCK_SALE_GATE_CODES = {
   COHORT_MIXED_WITHDRAWAL: 'COHORT_MIXED_WITHDRAWAL',
   DEADSTOCK_NOT_SALEABLE: 'DEADSTOCK_NOT_SALEABLE',
   CERTIFICATE_REQUIRED: 'CERTIFICATE_REQUIRED',
+  IMMATURE_BATCH: 'IMMATURE_BATCH',
 } as const;
 
 /** Union of the codes the gate can publish. */
@@ -54,6 +58,16 @@ export type LivestockSaleGateCode =
 
 /** Maximum fine (cents) posted for an unreported movement that evaded a standstill. */
 export const UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000;
+
+/**
+ * Minimum market age for a broiler batch, from the published 63-day grow-out
+ * less the 14-day late-feed window. Purpose: close the sale gate on a day-5
+ * chick batch without inventing a separate weight authority. Sync: the weight
+ * leg uses the published COHORT_MARKET_WEIGHT_KG.broiler at 90%.
+ */
+export const BROILER_MIN_MARKET_DAYS = 49;
+/** Days beyond market age after which continued feeding is flagged as waste. */
+export const BROILER_LATE_SALE_AFTER_DAYS = 14;
 
 /** Evasion marker carried from a movement permit into the sale gate. */
 export interface LivestockMovementEvasion {
@@ -73,6 +87,8 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
       return 'manage_livestock action:movement';
     case 'DEADSTOCK_NOT_SALEABLE':
       return 'manage_livestock action:depopulate';
+    case 'IMMATURE_BATCH':
+      return 'manage_livestock action:feed';
     default:
       return 'manage_livestock action:inspect';
   }
@@ -102,9 +118,10 @@ export function lotFoodSafetyBlock(
 }
 
 /**
- * One residue/foreign-matter draw for every sale outlet. The coordinate lives
- * in `residueTestOutcome` (seed + product + lot only), so a retry on another
- * day or phase cannot re-roll a lot.
+ * One residue/foreign-matter gate for every sale outlet. It delegates to the
+ * across-lots aggregate so a contaminated second lot cannot hide behind a clean
+ * first one; the seed/product/lot coordinate still prevents re-rolling on a
+ * retry in another day or phase.
  */
 export function livestockResidueTest(input: {
   readonly state: FarmState;
@@ -112,20 +129,28 @@ export function livestockResidueTest(input: {
   readonly lots: readonly InventoryLotState[];
   readonly seed?: string;
 }): ResidueTestResult {
-  const lot =
-    input.lots.find((candidate) => candidate.quantity > 0) ?? input.lots[0];
-  return residueTestOutcome({
+  const outcome = residueTestAcrossLots({
     seed: input.seed ?? 'farmbench',
     productId: input.productId,
-    lotId: lot?.id ?? input.productId,
     clock: input.state.clock,
     withdrawalActive: matchingWithdrawalActive(
       input.state.livestock,
       input.productId,
       input.state.clock.ticks,
     ),
-    traceable: lot !== undefined && traceabilityComplete(lot),
+    lots: input.lots,
   });
+  const failing = outcome.results.find((entry) => !entry.result.passed);
+  return (
+    failing?.result ??
+    outcome.results[0]?.result ?? {
+      tested: false,
+      passed: true,
+      reason: 'OK',
+      riskPct: 0,
+      fineCents: 0,
+    }
+  );
 }
 
 /** Inputs consumed by the authoritative gate; callers never pass a code. */
@@ -140,6 +165,8 @@ export interface LivestockSaleGateInput {
   readonly animalIds?: readonly string[];
   /** Evasion marker returned by a movement permit (`permit.evasion`). */
   readonly evasion?: LivestockMovementEvasion | null;
+  /** Miles from an infected premises; checked against the persisted standstill radius. */
+  readonly distanceToInfectedPremisesMiles?: number;
 }
 
 /** Structured gate outcome returned to every sale outlet. */
@@ -167,6 +194,11 @@ export interface LivestockSaleGateResult {
   readonly pathogen: string | undefined;
   readonly evasionFineCents: number;
   readonly evasionFinePosted: boolean;
+  /** Prerequisites still missing for an immature broiler batch. */
+  readonly maturityDaysRemaining?: number;
+  readonly maturityWeightKgRemaining?: number;
+  /** True when a mature batch was held past its market window. */
+  readonly lateSaleFeedWaste?: boolean;
 }
 
 /** Posts the bounded deterministic fine for an unreported standstill evasion. */
@@ -288,6 +320,19 @@ export function livestockSaleGate(
       daysRemaining: 0,
     };
   }
+  if (
+    input.distanceToInfectedPremisesMiles !== undefined &&
+    insideStandstillRadius(herd, input.distanceToInfectedPremisesMiles)
+  ) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'STANDSTILL_BLOCK',
+      reason: `premises ${input.distanceToInfectedPremisesMiles} miles away is inside the ${herd.disease?.standstillRadiusMiles}-mile standstill radius`,
+      enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
+      daysRemaining: herd.disease?.daysRemaining ?? 0,
+    };
+  }
 
   const withdrawal = saleGateForHerd(
     herd,
@@ -309,6 +354,25 @@ export function livestockSaleGate(
     };
   }
 
+  const deadIds = (herd.individuals ?? [])
+    .filter(
+      (animal) =>
+        (animal.status === 'dead' || animal.healthStatus === 'dead') &&
+        (animalIds === undefined || animalIds.includes(animal.id)),
+    )
+    .map((animal) => animal.id);
+  if (deadIds.length > 0) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'DEADSTOCK_NOT_SALEABLE',
+      reason: `herd ${herd.id} has dead stock that must be disposed of, not sold`,
+      enablingTool: livestockSaleEnablingTool('DEADSTOCK_NOT_SALEABLE'),
+      daysRemaining: 0,
+      blockedIds: deadIds,
+    };
+  }
+
   const certificateId = certificateForHerd(herd, ordinal);
   if (certificateId === null) {
     return {
@@ -318,6 +382,46 @@ export function livestockSaleGate(
       reason: `herd ${herd.id} has movements on file but no movement certificate`,
       enablingTool: livestockSaleEnablingTool('CERTIFICATE_REQUIRED'),
       daysRemaining: 0,
+    };
+  }
+
+  // Maturity is checked last so standstill, quarantine, withdrawal and
+  // certificate remain authoritative: an immature but quarantined batch is
+  // still refused with the quarantine code, never an override path.
+  let maturity: {
+    readonly daysRemaining: number;
+    readonly weightKgRemaining: number;
+    readonly late: boolean;
+  } | null = null;
+  if (herd.speciesId === 'broiler') {
+    const marketWeightKg = COHORT_MARKET_WEIGHT_KG['broiler'] ?? 0;
+    const weightKg = herd.avgWeightKg ?? marketWeightKg;
+    const ageDays =
+      herd.daysSinceBirth ?? ageFromWeightDays('broiler', weightKg) ?? 0;
+    const daysRemaining = Math.max(0, BROILER_MIN_MARKET_DAYS - ageDays);
+    const weightKgRemaining = Math.max(
+      0,
+      Math.round((marketWeightKg * 0.9 - weightKg) * 100) / 100,
+    );
+    if (daysRemaining > 0 || weightKgRemaining > 0) {
+      return {
+        ...base,
+        allowed: false,
+        code: 'IMMATURE_BATCH',
+        reason: `herd ${herd.id} is immature: ${daysRemaining} day(s) and ${weightKgRemaining} kg/head to market`,
+        enablingTool: livestockSaleEnablingTool('IMMATURE_BATCH'),
+        daysRemaining,
+        maturityDaysRemaining: daysRemaining,
+        maturityWeightKgRemaining: weightKgRemaining,
+      };
+    }
+    maturity = {
+      daysRemaining: 0,
+      weightKgRemaining: 0,
+      late:
+        ageDays >
+        (SPECIES_GROWTH_CURVES['broiler']?.daysToMarket ?? 63) +
+          BROILER_LATE_SALE_AFTER_DAYS,
     };
   }
 
@@ -334,5 +438,6 @@ export function livestockSaleGate(
     enablingTool: livestockSaleEnablingTool('OK'),
     daysRemaining: 0,
     certificateId,
+    ...(maturity === null ? {} : { lateSaleFeedWaste: maturity.late }),
   };
 }

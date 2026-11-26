@@ -1,7 +1,23 @@
 /** Agent tool for realizing the NAV structures bucket through an engine-quoted sale. */
 
+import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from '../../engine/credit.ts';
+import {
+  buildFixedStructure,
+  buildGrainBinStructure,
+  infrastructureRegistrationCostCents,
+  STRUCTURE_BUILD_SPECS,
+} from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { auctionSettlement } from '../../engine/machinery.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
+import {
+  AUCTION_TRANSPORT_CENTS,
+  auctionSettlement,
+  structureResaleValueAtCondition,
+} from '../../engine/machinery.ts';
+import { clearProtectedStructureSeams } from '../../engine/protected-cultivation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
@@ -18,16 +34,68 @@ const IGNORED_STRUCTURE_PRICE_ARGS: readonly string[] = [
   'marketValueCents',
 ];
 
-/** True when a structure is committed to a work order or holding stored grain. */
-function structureInUse(state: FarmState, structureId: string): boolean {
+/** Caller transport labels are out-of-band for an engine-quoted sale. */
+const IGNORED_STRUCTURE_TRANSPORT_ARGS: readonly string[] = [
+  'transportCents',
+  'transport_cents',
+];
+
+/**
+ * Occupancy gate for a structure sale. Purpose: a structure still housing a
+ * herd or sheltering a laid-up machine cannot be sold out from under it.
+ * Owner: tools/registry/structures. Sync: the enabling tool names must resolve
+ * to registered handlers; inventory and work-order checks are unchanged.
+ */
+function structureInUse(
+  state: FarmState,
+  structureId: string,
+): {
+  readonly inUse: boolean;
+  readonly reason?: string;
+  readonly enablingTool?: string;
+} {
   const occupancy = state.inventory.some(
     (lot) =>
       lot.storageStructureId === structureId &&
       typeof lot.quantity === 'number' &&
       lot.quantity > 0,
   );
-  if (occupancy) return true;
-  return state.workOrders.some((order) => {
+  if (occupancy) {
+    return {
+      inUse: true,
+      reason: 'structure is holding inventory',
+      enablingTool: 'manage_storage',
+    };
+  }
+  const pending = state.scheduled.some(
+    (item) => item.kind === 'fuel_delivery' && item.productId === 'diesel',
+  );
+  if (structureId === 'fuel_tank' && pending) {
+    return {
+      inUse: true,
+      reason: 'structure has a diesel delivery in transit',
+      enablingTool: 'manage_storage',
+    };
+  }
+  const housed = state.livestock.some((herd) => herd.housingId === structureId);
+  if (housed) {
+    return {
+      inUse: true,
+      reason: 'structure is housing a herd',
+      enablingTool: 'move_herd',
+    };
+  }
+  const sheltered = state.machinery.machines.some(
+    (machine) => machine.layUpStructureId === structureId,
+  );
+  if (sheltered) {
+    return {
+      inUse: true,
+      reason: 'structure is sheltering a laid-up machine',
+      enablingTool: 'draw_machine_from_layup',
+    };
+  }
+  const bound = state.workOrders.some((order) => {
     if (
       order.status !== 'active' &&
       order.status !== 'reserved' &&
@@ -39,6 +107,13 @@ function structureInUse(state: FarmState, structureId: string): boolean {
     }
     return JSON.stringify(order.effectData ?? {}).includes(structureId);
   });
+  return bound
+    ? {
+        inUse: true,
+        reason: 'structure is bound to an active work order',
+        enablingTool: 'manage_storage',
+      }
+    : { inUse: false };
 }
 
 /** Engine-derived gross quote for a structure at its current condition. */
@@ -48,11 +123,7 @@ function structureSaleGrossCents(
 ): number {
   const structure = state.structures.find((item) => item.id === structureId);
   if (structure === undefined) return 0;
-  const fullValue =
-    (structure as { fullResaleValueCents?: number }).fullResaleValueCents ??
-    structure.resaleValueCents;
-  const condition = Math.min(100, Math.max(0, structure.condition));
-  return Math.max(0, Math.round((fullValue * condition) / 100));
+  return structureResaleValueAtCondition(structure);
 }
 
 /** Shared structure sale tool entries constant used across structure calculations. */
@@ -87,25 +158,41 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         if (structure === undefined) {
           return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
         }
-        if (structureInUse(state, structureId)) {
+        const occupancy = structureInUse(state, structureId);
+        if (occupancy.inUse) {
           return {
             state,
             code: 'PRECONDITION_FAILED',
             data: {
               structureId,
-              reason:
-                'structure is bound to an active work order or holding inventory',
-              enablingTool: 'manage_storage',
+              reason: occupancy.reason ?? 'structure is in use',
+              enablingTool: occupancy.enablingTool ?? 'manage_storage',
             },
           };
         }
-        const ignoredArgs = IGNORED_STRUCTURE_PRICE_ARGS.filter(
-          (key) => input[key] !== undefined,
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          structureId,
         );
+        if (!lien.allowed) {
+          return {
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              structureId,
+              reason: lien.reason,
+              enablingTools: ['pay_off_lien', 'release_lien'],
+            },
+          };
+        }
+        const ignoredArgs = [
+          ...IGNORED_STRUCTURE_PRICE_ARGS,
+          ...IGNORED_STRUCTURE_TRANSPORT_ARGS,
+        ].filter((key) => input[key] !== undefined);
         const grossCents = structureSaleGrossCents(state, structureId);
         const settlement = auctionSettlement(
           grossCents,
-          Math.max(0, Math.round(numberArg(input, 'transportCents', 0))),
+          AUCTION_TRANSPORT_CENTS,
         );
         const proceedsCents = settlement.netCents;
         const bookValueCents = Math.max(
@@ -164,16 +251,35 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         const structures = state.structures.filter(
           (_, position) => position !== index,
         );
+        // A permitted sale must not leave a herd or a laid-up machine pointing
+        // at the removed structure id.
+        const livestock = state.livestock.map((herd) => {
+          if (herd.housingId !== structureId) return herd;
+          const { housingId: _housingId, ...rest } = herd;
+          void _housingId;
+          return rest;
+        });
+        const machines = state.machinery.machines.map((machine) => {
+          if (machine.layUpStructureId !== structureId) return machine;
+          const { layUpStructureId: _shedId, ...rest } = machine;
+          void _shedId;
+          return rest;
+        });
         return {
-          state: {
-            ...state,
-            structures,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
+          state: clearProtectedStructureSeams(
+            {
+              ...state,
+              structures,
+              livestock,
+              machinery: { ...state.machinery, machines },
+              ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
             },
-          },
+            structureId,
+          ),
           code: 'OK',
           data: {
             structureId,
@@ -187,6 +293,168 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             gainCents,
             lossCents,
             ignoredArgs,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 46.7,
+    tool: {
+      name: 'build_structure',
+      domain: 'operations',
+      action: 'build_structure',
+      phase: 'M/A/E',
+      description:
+        'Build a replacement barn, machine shed or hopper grain bin from the published structure table. Debits cash once, consumes bounded owner hours, and appends a full-condition asset with an explicit resale basis; duplicates are refused.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          structureKind: {
+            type: 'string',
+            enum: ['barn', 'machine_shed', 'grain_bin_hopper'],
+          },
+          sqFt: { type: 'number' },
+          capacityBu: { type: 'number' },
+          contractorId: { type: 'string' },
+        },
+        required: ['structureKind'],
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const kind = stringArg(input, 'structureKind');
+        if (kind === 'grain_bin_hopper') {
+          const capacityBu = numberArg(input, 'capacityBu', 1_000);
+          if (
+            !Number.isFinite(capacityBu) ||
+            capacityBu <= 0 ||
+            capacityBu > 100_000
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'capacityBu' },
+            };
+          }
+          const structureId = 'grain_bin_hopper';
+          if (state.structures.some((item) => item.id === structureId)) {
+            return {
+              state,
+              code: 'DUPLICATE_STRUCTURE',
+              data: { structureId },
+            };
+          }
+          const costCents = Math.round(
+            (infrastructureRegistrationCostCents('grain_bin') * capacityBu) /
+              1_000,
+          );
+          const fullResaleValueCents = Math.round(
+            (800_000 * capacityBu) / 1_000,
+          );
+          if (state.finance.cashCents < costCents) {
+            return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+          }
+          const built = buildGrainBinStructure(state, {
+            id: structureId,
+            name: 'Grain bin (hopper)',
+            capacityBu,
+            costCents,
+            fullResaleValueCents,
+            assetId: 'grain-bin-hopper',
+            clock: state.clock,
+          });
+          return {
+            state: built,
+            code: 'OK',
+            data: {
+              structureId,
+              costCents,
+              ownerHours: 0,
+              capacityBu,
+              fullResaleValueCents,
+              provenance: { source: 'estimate', confidence: 'low' },
+            },
+          };
+        }
+        const spec = STRUCTURE_BUILD_SPECS[kind];
+        if (spec === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_STRUCTURE_KIND',
+            data: { structureKind: kind },
+          };
+        }
+        if (state.structures.some((structure) => structure.id === spec.id)) {
+          return {
+            state,
+            code: 'DUPLICATE_STRUCTURE',
+            data: { structureId: spec.id },
+          };
+        }
+        const sqFt = numberArg(input, 'sqFt', Number.NaN);
+        if (!Number.isFinite(sqFt) || sqFt <= 0 || sqFt > spec.sqFt) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'sqFt', maxSqFt: spec.sqFt },
+          };
+        }
+        const share = sqFt / spec.sqFt;
+        const costCents = Math.round(spec.costCents * share);
+        const fullResaleValueCents = Math.round(
+          spec.fullResaleValueCents * share,
+        );
+        if (state.finance.cashCents < costCents) {
+          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+        }
+        const contractorId = stringArg(input, 'contractorId');
+        const contractor =
+          contractorId.length > 0
+            ? state.labour?.workers.find((worker) => worker.id === contractorId)
+            : undefined;
+        if (contractorId.length > 0 && contractor === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_CONTRACTOR',
+            data: { contractorId },
+          };
+        }
+        const ownerHours = contractor === undefined ? spec.ownerHours : 0;
+        const built = buildFixedStructure(state, {
+          id: spec.id,
+          name: spec.id === 'barn' ? 'Barn' : 'Machine shed',
+          sqFt,
+          costCents,
+          fullResaleValueCents,
+          clock: state.clock,
+        });
+        const wellbeing = built.extendedSystems?.wellbeing;
+        const withHours =
+          wellbeing === undefined
+            ? built
+            : {
+                ...built,
+                extendedSystems: {
+                  ...built.extendedSystems,
+                  wellbeing: {
+                    ...wellbeing,
+                    workedHoursToday:
+                      (wellbeing.workedHoursToday ?? 0) + ownerHours,
+                  },
+                },
+              };
+        return {
+          state: withHours,
+          code: 'OK',
+          data: {
+            structureId: spec.id,
+            costCents,
+            ownerHours,
+            contractorId: contractor?.id ?? null,
+            sqFt,
+            fullResaleValueCents,
+            provenance: spec.provenance,
           },
         };
       },

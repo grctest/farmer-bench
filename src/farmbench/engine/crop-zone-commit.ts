@@ -22,6 +22,7 @@ import {
   terminateZoneCover,
   type ZoneWithCrop,
 } from './crop-zones.ts';
+import { mergePriorCropHistoriesToField } from './field-history.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
@@ -132,10 +133,26 @@ function writeZones(
 ): FarmState {
   // ZoneWithCrop is ZoneState, so no conversion is needed; the alias stays
   // explicit at the boundary to keep the frozen-contract import visible.
+  const hasPriorHistory = zones.some(
+    (zone) => (zone.priorCropHistory?.length ?? 0) > 0,
+  );
   return {
     ...state,
     fields: state.fields.map((field) =>
-      field.id === fieldId ? { ...field, zones } : field,
+      field.id === fieldId
+        ? {
+            ...field,
+            zones,
+            ...(hasPriorHistory
+              ? {
+                  fieldHistory: mergePriorCropHistoriesToField(
+                    zones,
+                    field.fieldHistory,
+                  ),
+                }
+              : {}),
+          }
+        : field,
     ),
   };
 }

@@ -37,12 +37,18 @@ export function parseVarietyCatalog(value: unknown): VarietyCatalog {
   return catalog;
 }
 
-/** All catalog varieties for one crop, in stable file order. */
+/** All catalog varieties for one crop, in stable file order. The early-corn SKUs stay discoverable under `corn_early` while full-season corn SKUs do not. */
 export function varietiesForCropFromCatalog(
   catalog: VarietyCatalog,
   cropId: string,
 ): readonly VarietyDefinition[] {
-  return catalog.varieties.filter((variety) => variety.crop_id === cropId);
+  return catalog.varieties.filter(
+    (variety) =>
+      variety.crop_id === cropId ||
+      (cropId === 'corn_early' &&
+        variety.crop_id === 'corn' &&
+        variety.id.startsWith('corn_early_')),
+  );
 }
 
 /** Finds a variety by id, or undefined when the catalog has no such SKU. */

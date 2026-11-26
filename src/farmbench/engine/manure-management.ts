@@ -70,10 +70,22 @@ export function manureManagementStatus(
   state: FarmState,
   catalog: AnimalCatalog,
 ) {
-  const configuredFacilities =
-    state.extendedSystems?.compliance?.manureFacilities ??
-    STARTING_FACILITIES_BY_CONFIG[state.configId] ??
-    [];
+  const configuredFacilities = [
+    ...(state.extendedSystems?.compliance?.manureFacilities ??
+      STARTING_FACILITIES_BY_CONFIG[state.configId] ??
+      []),
+    // Pens built with a catalog facility id carry their CFO/AU classification
+    // into MMP status without a second configuration seam.
+    ...(state.housings ?? [])
+      .filter(
+        (housing) =>
+          housing.facilityId !== undefined && housing.facilityId.length > 0,
+      )
+      .map((housing) => ({
+        instanceId: housing.id,
+        facilityId: housing.facilityId ?? '',
+      })),
+  ];
   const facilityCatalog = new Map(
     catalog.manure_facilities.map((facility) => [facility.id, facility]),
   );

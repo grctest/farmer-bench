@@ -2,15 +2,18 @@
 import { errorMessage, ToolInputError } from '../../core/errors.ts';
 import { binSafetyStatus } from '../../engine/bin-entry.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
-import { heatDamageShare } from '../../engine/drying.ts';
+import { heatDamageShare, MAX_DRYING_AIR_TEMP_C } from '../../engine/drying.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
   INFRASTRUCTURE_ASSET_KINDS,
   type InfrastructureAssetKind,
+  infrastructureDueDay,
+  infrastructureRegistrationCostCents,
   inspectInfrastructureAsset,
   protectAssetsFromFlood,
   repairInfrastructureAsset,
+  SANDBAGGING_COST_CENTS,
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
@@ -55,16 +58,22 @@ export function assertBinEntryInput(
   }
 }
 
-/** Heat-damage share from the dryer controls, defaulting to the safe band. */
+/**
+ * Heat-damage share from the dryer controls. Purpose: the effective air
+ * temperature comes from engine state, never from a caller `dryingTempC`
+ * override, so an agent cannot buy a hot dryer without heat damage.
+ * Owner: drying, surfaced through the storage tool; Sync: safe default is the
+ * published 35 C ceiling in the grain-handling profile.
+ */
 export function dryingHeatShare(
-  input: Readonly<Record<string, unknown>>,
   moisturePct: number,
-  availableHours: number,
+  exposureHours: number,
+  effectiveTempC: number = MAX_DRYING_AIR_TEMP_C,
 ): number {
   return heatDamageShare({
-    dryingTempC: numberArg(input, 'dryingTempC', 60),
+    dryingTempC: effectiveTempC,
     moisturePct,
-    exposureHours: numberArg(input, 'exposureHours', availableHours),
+    exposureHours,
   });
 }
 
@@ -89,21 +98,62 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             data: { kind, allowed: [...INFRASTRUCTURE_ASSET_KINDS] },
           };
         }
+        const assetKind = kind as InfrastructureAssetKind;
         const id = stringArg(input, 'assetId') || `${kind}-${state.clock.day}`;
         const fieldId = stringArg(input, 'fieldId');
+        const costCents = infrastructureRegistrationCostCents(assetKind);
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: { costCents, cashCents: state.finance.cashCents },
+          };
+        }
         try {
-          const next = addInfrastructureAsset(state, {
+          const ledger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Register infrastructure ${id}`,
+            [
+              {
+                accountId: 'structures',
+                direction: 'debit' as const,
+                amountCents: costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit' as const,
+                amountCents: costCents,
+              },
+            ],
+          );
+          const funded: typeof state = {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+          const next = addInfrastructureAsset(funded, {
             id,
-            kind: kind as InfrastructureAssetKind,
+            kind: assetKind,
             ...(fieldId.length > 0 ? { fieldId } : {}),
-            conditionPct: numberArg(input, 'conditionPct', 80),
-            ...(input['dueDay'] === undefined
-              ? {}
-              : { dueDay: numberArg(input, 'dueDay', 90) }),
-            repairCostCents: numberArg(input, 'repairCostCents', 100_000),
+            conditionPct: 80,
+            dueDay: infrastructureDueDay(assetKind),
+            repairCostCents: Math.max(1, Math.round(costCents * 0.15)),
           });
           const asset = next.extendedSystems?.infrastructure?.assets.at(-1);
-          return { state: next, code: 'OK', data: asset };
+          const ignoredArgs = [
+            'conditionPct',
+            'dueDay',
+            'repairCostCents',
+          ].filter((key) => input[key] !== undefined);
+          return {
+            state: next,
+            code: 'OK',
+            data: { ...asset, costCents, ignoredArgs },
+          };
         } catch (error) {
           return {
             state,
@@ -237,7 +287,10 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             capacityUnit: structure.capacityUnit,
             resaleValueCents: structure.resaleValueCents,
             capacityFactor: energyCapacityFactor(structure.condition),
-            stormDamagePct: structure.stormDamagePct ?? 0,
+            stormDamagePct: Math.min(
+              Math.max(0, 100 - structure.condition),
+              structure.stormDamagePct ?? 0,
+            ),
             floodProtected: structure.floodProtected === true,
             cause: structure.cause ?? null,
             enablingTool: 'repair_structure',
@@ -398,30 +451,41 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
         });
         const repairCostCents = outcome.repairCostCents;
-        if (state.finance.cashCents < repairCostCents) {
+        // The Night burst is the single billing authority. When it already
+        // posted the bill, this tool only clears the stamp; a second call
+        // therefore cannot double-charge.
+        const costAlreadyPosted =
+          (
+            field as typeof field & {
+              readonly burstCostPosted?: boolean;
+            }
+          ).burstCostPosted === true;
+        if (!costAlreadyPosted && state.finance.cashCents < repairCostCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: { fieldId, repairCostCents },
           };
         }
-        const ledger = postLedgerEntry(
-          state.ledger,
-          state.clock,
-          `Burst irrigation pipe repair ${fieldId}`,
-          [
-            {
-              accountId: 'repairs',
-              direction: 'debit',
-              amountCents: repairCostCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: repairCostCents,
-            },
-          ],
-        );
+        const ledger = costAlreadyPosted
+          ? state.ledger
+          : postLedgerEntry(
+              state.ledger,
+              state.clock,
+              `Burst irrigation pipe repair ${fieldId}`,
+              [
+                {
+                  accountId: 'repairs',
+                  direction: 'debit',
+                  amountCents: repairCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: repairCostCents,
+                },
+              ],
+            );
         return {
           state: {
             ...state,
@@ -433,14 +497,19 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             ),
             finance: {
               ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
+              cashCents: costAlreadyPosted
+                ? state.finance.cashCents
+                : accountBalanceCents(ledger, 'cash'),
             },
           },
           code: 'OK',
           data: {
             fieldId,
             repairCostCents,
-            settledFrom: 'burstPipeOutcome.repairCostCents',
+            settledFrom: costAlreadyPosted
+              ? 'night:burstRepairs'
+              : 'burstPipeOutcome.repairCostCents',
+            chargePosted: !costAlreadyPosted,
             enablingTool: 'winterise_irrigation',
           },
         };
@@ -553,13 +622,71 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         if (assetIds.length === 0) {
           return { state, code: 'VALIDATION_ERROR', data: { assetId } };
         }
-        const result = protectAssetsFromFlood(state, assetIds);
+        const knownIds = new Set([
+          ...state.structures.map((structure) => structure.id),
+          ...state.machinery.machines.map((machine) => machine.machineId),
+        ]);
+        const unknown = assetIds.filter((id) => !knownIds.has(id));
+        if (unknown.length > 0) {
+          return {
+            state,
+            code: 'UNKNOWN_ASSET',
+            data: { unknownAssetIds: unknown },
+          };
+        }
+        const floodWindow = state.events.some(
+          (event) =>
+            event.eventId === 'flood' &&
+            event.expiresAtTick >= state.clock.ticks,
+        );
+        const payForSandbags = input['payForSandbags'] === true;
+        if (!floodWindow && !payForSandbags) {
+          return {
+            state,
+            code: 'NO_FLOOD',
+            data: {
+              reason: 'no active or forecast flood',
+              enablingTool: 'payForSandbags',
+              sandbaggingCostCents: SANDBAGGING_COST_CENTS,
+            },
+          };
+        }
+        const ledger =
+          !floodWindow && payForSandbags
+            ? postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Sandbagging ${assetIds.join(',')}`,
+                [
+                  {
+                    accountId: 'repairs',
+                    direction: 'debit',
+                    amountCents: SANDBAGGING_COST_CENTS,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: SANDBAGGING_COST_CENTS,
+                  },
+                ],
+              )
+            : state.ledger;
+        const paidState = {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        };
+        const result = protectAssetsFromFlood(paidState, assetIds);
         return {
           state: result.state,
           code: 'OK',
           data: {
             protectedMachineIds: result.protectedMachineIds,
             protectedStructureIds: result.protectedStructureIds,
+            sandbaggingCostCents: floodWindow ? 0 : SANDBAGGING_COST_CENTS,
           },
         };
       },

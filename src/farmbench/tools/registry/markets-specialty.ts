@@ -1,5 +1,16 @@
 /** Specialty-contract settlement market tools (split from markets.ts). */
+import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from '../../engine/credit.ts';
+import {
+  isOilseedWeightLot,
+  MALTING_PROTEIN_BAND_PCT,
+  oilseedLbPerBushel,
+} from '../../engine/crop-quality.ts';
+import { assertLotSaleable } from '../../engine/elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
@@ -20,6 +31,7 @@ import {
   contaminationDowngrade,
   contractSettlementCents,
   DEFAULT_SPECIALTY_DELIVERY_DAY,
+  failedLotPriceCents,
   honeyOversupplyDiscountForSale,
   IP_ISOLATION_REQUIRED_M,
   identityPreservedSettlementCents,
@@ -765,7 +777,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs).',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArgAny(input, 'lotId', 'lot_id') || undefined;
         const lot =
@@ -853,6 +865,32 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        const saleGate = assertLotSaleable(
+          lot,
+          context?.catalog?.grainHandling,
+        );
+        if (saleGate !== null) {
+          return {
+            state,
+            code: 'ELEVATOR_REJECTED',
+            data: { lotId: lot.id, ...saleGate },
+          };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          lot.id,
+        );
+        if (!lien.allowed) {
+          return {
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              lotId: lot.id,
+              reason: lien.reason,
+              enablingTools: ['pay_off_lien', 'release_lien'],
+            },
+          };
         }
         if (lot.productId.startsWith('processed_')) {
           const block = finishedGoodSaleGate(state, lot, state.clock);
@@ -989,6 +1027,60 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             ? specialtyIdentityFailures(gates)
             : [];
         if (usesPersistedGates && gates !== undefined && !gates.allMet) {
+          // CAN-16: an identity-failed specialty-oil canola lot has one real
+          // diversion outlet — crushed/feed at the published failed-lot
+          // haircut. The commodity quote comes from state, never the caller;
+          // without an explicit diversion the gates still fail closed and the
+          // lot keeps its id. Severe-moisture and lien gates already ran above.
+          if (
+            input['diversion'] === 'feed' &&
+            programmeId === 'canola_oil' &&
+            marketCrop(lot.productId) === 'canola'
+          ) {
+            const diversionMarket = state.market ?? createMarketState();
+            const commodityPriceCents = marketPrice(
+              diversionMarket,
+              marketCrop(lot.productId),
+            );
+            if (commodityPriceCents === null || !(commodityPriceCents > 0)) {
+              return {
+                state,
+                code: 'INVALID_SALE',
+                data: { lotId, reason: 'no market price available' },
+              };
+            }
+            const failedPriceCentsPerBu =
+              failedLotPriceCents(commodityPriceCents);
+            const diversionCents = Math.round(quantity * failedPriceCentsPerBu);
+            return postSpecialtySettlement(
+              {
+                ...state,
+                inventory: consumeInventoryQuantity(
+                  state.inventory,
+                  lotId,
+                  quantity,
+                ),
+              },
+              input,
+              'canola_feed_diversion',
+              diversionCents,
+              {
+                settlementCents: diversionCents,
+                lotId,
+                quantity,
+                grade: 'feed',
+                diversion: 'feed',
+                failedPriceCentsPerBu,
+                ignoredArgs:
+                  numberArg(input, 'priceCentsPerUnit', 0) > 0
+                    ? ['priceCentsPerUnit']
+                    : [],
+                identityFailures,
+                identityGates: gates,
+                identityRecord: identity,
+              },
+            );
+          }
           return {
             state,
             code: 'IDENTITY_GATES_FAILED',
@@ -1087,11 +1179,17 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           price,
           appliedDiscount,
         );
+        const oilseedLbPerBu = isOilseedWeightLot(lot)
+          ? oilseedLbPerBushel(lot.productId)
+          : undefined;
+        // IP premiums are published per bushel; a pounds-denominated oilseed
+        // lot must pay the same premium per delivered pound-equivalent, not
+        // per pound counted as a bushel.
         const ipPremiumCentsPerBu = usesPersistedGates
           ? Math.min(
               MAX_IP_PREMIUM_CENTS_PER_BU,
               specialtyProgrammePremiumCentsPerBu(programmeId ?? undefined),
-            )
+            ) / (oilseedLbPerBu ?? 1)
           : 0;
         for (const ignored of [
           'passedSpec',
@@ -1150,7 +1248,10 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
                   'malting settlement requires a harvest report with a persisted protein spec',
                 enablingTool: 'get_specialty_terms',
                 specBand: {
-                  proteinPct: [9, 12.5],
+                  proteinPct: [
+                    MALTING_PROTEIN_BAND_PCT.min,
+                    MALTING_PROTEIN_BAND_PCT.max,
+                  ],
                   moisturePct: [0, 13.5],
                   germinationPct: [95, 100],
                 },
@@ -1170,6 +1271,12 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             ...(report.germinationPct !== undefined
               ? { germinationPct: report.germinationPct }
+              : {}),
+            ...(lot.donRiskPct !== undefined
+              ? { donRiskPct: lot.donRiskPct }
+              : {}),
+            ...(lot.fusariumRejected !== undefined
+              ? { fusariumRejected: lot.fusariumRejected }
               : {}),
           });
           const cumulativeQuality = report.cumulativeDailyQuality;
@@ -1191,7 +1298,10 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
                 reason: claim.reason,
                 enablingTool: 'get_specialty_terms',
                 specBand: {
-                  proteinPct: [9, 12.5],
+                  proteinPct: [
+                    MALTING_PROTEIN_BAND_PCT.min,
+                    MALTING_PROTEIN_BAND_PCT.max,
+                  ],
                   moisturePct: [0, 13.5],
                   germinationPct: [95, 100],
                 },

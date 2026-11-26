@@ -65,6 +65,18 @@ export const LETTER_TEMPLATES = {
 /** One letter template id. */
 export type LetterTemplateId = keyof typeof LETTER_TEMPLATES;
 
+/**
+ * Extra dispatch arguments a template supplies with its required action, so an
+ * opened letter carries the specialist/topic a registered tool expects.
+ * Purpose: removes the hidden "guess the magic string" step from letter routing.
+ * Owner: letters domain. Sync: union_notice must stay paired with union_rep/labour.
+ */
+export const LETTER_REQUIRED_ACTION_ARGS: Readonly<
+  Partial<Record<LetterTemplateId, Readonly<Record<string, unknown>>>>
+> = {
+  union_notice: { specialistId: 'union_rep', topic: 'labour' },
+};
+
 /** Upper bound on retained letters. */
 export const MAX_LETTERS = 12;
 
@@ -139,7 +151,11 @@ export type LetterResult =
         readonly late?: boolean;
       };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
 
 /** One tool invocation requested by routing a letter. */
 export interface LetterDispatchRequest {
@@ -147,10 +163,32 @@ export interface LetterDispatchRequest {
   readonly args: Readonly<Record<string, unknown>>;
 }
 
-/** Injected tool dispatcher; returns the state after the tool ran. */
+/**
+ * Outcome of an injected letter action: the resulting state plus an explicit
+ * success signal, so a failed debit is never mistaken for a successful route.
+ */
+export interface LetterDispatchOutcome {
+  readonly state: FarmState;
+  readonly ok: boolean;
+  readonly code?: string;
+}
+
+/**
+ * Injected tool dispatcher. Legacy state-only dispatchers are treated as
+ * successful; new dispatchers can report failure without throwing.
+ */
 export type LetterActionDispatcher = (
   request: LetterDispatchRequest,
-) => FarmState;
+) => FarmState | LetterDispatchOutcome;
+
+/** Normalizes a legacy state-only dispatcher result into a typed outcome. */
+function dispatchOutcome(
+  value: FarmState | LetterDispatchOutcome,
+): LetterDispatchOutcome {
+  return 'state' in value && 'ok' in value
+    ? value
+    : { state: value as FarmState, ok: true };
+}
 
 /** Returns the current letters, empty when the seam is absent. */
 export function lettersFor(state: FarmState): readonly LetterRecord[] {
@@ -316,6 +354,7 @@ export function letterDispatchRequest(
       letterId: letter.id,
       action: letter.requiredAction,
       reliability: letter.reliability,
+      ...(LETTER_REQUIRED_ACTION_ARGS[letter.templateId] ?? {}),
       ...(letter.lotId === undefined ? {} : { lotId: letter.lotId }),
       ...(letter.testedValueRfv === undefined
         ? {}
@@ -343,12 +382,21 @@ export function routeLetter(
   let base = state;
   let dispatched = false;
   if (dispatch !== undefined && request !== null) {
+    let outcome: LetterDispatchOutcome;
     try {
-      base = dispatch(request);
-      dispatched = true;
+      outcome = dispatchOutcome(dispatch(request));
     } catch {
       return { ok: false, code: 'DISPATCH_FAILED' };
     }
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        code: 'DISPATCH_FAILED',
+        data: { letterId, code: outcome.code ?? 'DISPATCH_FAILED' },
+      };
+    }
+    base = outcome.state;
+    dispatched = true;
   }
   const letters = [...lettersFor(base)];
   const index = letters.findIndex((letter) => letter.id === letterId);

@@ -24,6 +24,11 @@ import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
 import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';
+import {
+  updateWorkerDay,
+  type WorkerState,
+  workerAvailable,
+} from '../../engine/labor.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import { applyNutrientFlux } from '../../engine/soil.ts';
@@ -80,6 +85,15 @@ declare module '../../engine/state/field-state.ts' {
   }
 }
 
+/**
+ * Provisional sampling hours charged to a hired hand per soil composite.
+ * Purpose: a worker-bound sample consumes the hand's shift instead of free
+ * owner time. Owner: tools/registry/field-work.ts; estimate/low, pending a
+ * calibrated labour register. Sync: composite count comes from the state-
+ * derived soil-test record, never from caller-supplied hours.
+ */
+export const SOIL_TEST_WORKER_HOURS_PER_COMPOSITE = 0.5;
+
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared field work tool entries constant used across field work calculations. */
@@ -122,7 +136,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'spray',
       phase: 'M/A/E',
       description:
-        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and must be activated with activate_work_order once resources free up. The operator needs both sprayer_applicator and wps_handler certifications plus the spray_hand production specialty (assign it with manage_workforce action=specialty); hiring crew alone does not remove those requirements. PHI/REI/plant-back/buffer are hard gates derived from field state; optional caller timing values override the derived ones but cannot waive an active state stamp. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Label mode: standard prices pollinator/bee-hazard exposure as a violation and efficacy cut while still booking the pass; pass strict (alias strictLabelMode) to hard-block pollinator, max-rate, uncertified-RUP, high-wind, rainfast and inversion reasons as LABEL_VIOLATION before any chemical is consumed.',
       invoke: (state, args, context) => {
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
         const blocked = sprayThresholdBlock(state, fieldId);
@@ -340,7 +354,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
-      invoke: (state, args) => createTerminateWorkOrder(state, args),
+      invoke: (state, args, context) =>
+        createTerminateWorkOrder(state, args, context),
     },
   },
   {
@@ -377,7 +392,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest',
       phase: '*',
       description:
-        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createHarvestWorkOrder(state, args, context),
     },
@@ -636,7 +651,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'soil_test',
       phase: '*',
       description:
-        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged).',
+        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -714,6 +729,52 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             context.seed,
           ),
         });
+        const boundWorkerId = stringArgAny(input, 'workerId', 'worker_id');
+        const workerHours =
+          Math.round(
+            Math.min(
+              4,
+              Math.max(
+                0.5,
+                test.composites.length * SOIL_TEST_WORKER_HOURS_PER_COMPOSITE,
+              ),
+            ) * 1000,
+          ) / 1000;
+        const worker =
+          boundWorkerId === ''
+            ? undefined
+            : (state.labour?.workers ?? []).find(
+                (candidate) => candidate.id === boundWorkerId,
+              );
+        if (boundWorkerId !== '' && worker === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_WORKER',
+            data: { workerId: boundWorkerId },
+          };
+        }
+        if (
+          worker !== undefined &&
+          (!worker.employed || !workerAvailable(worker, workerHours))
+        ) {
+          return {
+            state,
+            code: 'OPERATOR_EXHAUSTED',
+            data: {
+              workerId: worker.id,
+              fatigue: worker.fatigue,
+              enablingTool: 'set_worker_schedule',
+            },
+          };
+        }
+        const sampledWorker: WorkerState | undefined =
+          worker === undefined
+            ? undefined
+            : updateWorkerDay(worker, {
+                hoursWorked: workerHours,
+                overtimeAllowed: false,
+                overtimeMultiplier: 1,
+              });
         if (state.finance.cashCents < test.costCents) {
           return {
             state,
@@ -769,6 +830,18 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: state.finance.cashCents - test.costCents,
             },
             ledger,
+            ...(sampledWorker === undefined
+              ? {}
+              : {
+                  labour: {
+                    workers: (state.labour?.workers ?? []).map((candidate) =>
+                      candidate.id === sampledWorker.id
+                        ? sampledWorker
+                        : candidate,
+                    ),
+                    wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+                  },
+                }),
             fields: state.fields.map((candidate) =>
               candidate.id === field.id
                 ? {
@@ -798,6 +871,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             ...(soilZoneId.length === 0 ? {} : { zoneId: soilZoneId }),
             samplingMode: test.samplingMode,
+            ...(sampledWorker === undefined
+              ? {}
+              : {
+                  workerId: sampledWorker.id,
+                  workerHours,
+                  workerFatigueGain:
+                    worker === undefined
+                      ? 0
+                      : sampledWorker.fatigue - worker.fatigue,
+                  workerPayCents:
+                    worker === undefined
+                      ? 0
+                      : sampledWorker.payAccruedCents - worker.payAccruedCents,
+                }),
             compositeCount: test.composites.length,
             compositeAreasAcres: test.composites.map(
               (composite) => composite.areaAcres,

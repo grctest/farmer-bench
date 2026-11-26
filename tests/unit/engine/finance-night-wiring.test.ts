@@ -227,16 +227,16 @@ describe('lender covenant check and rollover', () => {
     ).toBe(true);
   });
 
-  test('skips the covenant check without a filed lender package', async () => {
+  test('checks covenants even without a filed lender package', async () => {
     const run = await createRun({ seed: 'covenant-skipped' });
     const feesBefore = accountBalanceCents(
       run.state.ledger,
       'professional_fees',
     );
     const next = nightTick(run.state, 306);
-    expect(accountBalanceCents(next.ledger, 'professional_fees')).toBe(
-      feesBefore,
-    );
+    expect(
+      accountBalanceCents(next.ledger, 'professional_fees'),
+    ).toBeGreaterThan(feesBefore);
   });
 
   test('freezes the operating line on a failed day-275 rollover', async () => {

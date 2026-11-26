@@ -1398,14 +1398,17 @@ export function managementZoneYieldFactor(
 export type { LimeStaleness, LimeStalenessInput } from './soil-grading.ts';
 export {
   compactionUplift,
+  isStoneSensitiveCrop,
   LIME_STALE_SEASONS,
   limeStaleStatus,
+  SMALL_GRAIN_STONE_SENSITIVE_CROPS,
   SOIL_CLASS_YIELD_MULT,
   STONE_SENSITIVE_CROPS,
   soilClassYieldMultiplier,
   soilClassYieldTableProvenance,
   stoneBruiseDockagePct,
   stoneDamageProbability,
+  stoneDockageSensitivityForCrop,
 } from './soil-grading.ts';
 export type {
   ManagementZone,

@@ -91,6 +91,8 @@ export interface SpeciesDetailState {
   readonly lastChoreId?: string;
   readonly lastChoreYearIndex?: number;
   readonly lastChoreDay?: number;
+  /** Phase of the last chore, so one claim per phase tick is enforceable. */
+  readonly lastChorePhase?: string;
   readonly lastEggCollectYearIndex?: number;
   readonly lastEggCollectDay?: number;
 }
@@ -141,11 +143,29 @@ export interface HerdState {
     readonly daysBred: number;
     readonly species: BreedingSpecies;
   };
+  /** Carry-over fraction of a fractional litter size between herd calvings. */
+  litterAccumulator?: number;
+  /** Persisted daily mechanical airflow hours from the microclimate seam. */
+  ventilationAirflowHours?: number;
+  /** Day/year of the last farrowing or calving, used by interval gates. */
+  lastFarrowingYearIndex?: number;
+  /** Day/year of the last farrowing or calving, used by interval gates. */
+  lastFarrowingDay?: number;
+  /** Scrapie identification tag written by the sheep-only `scrapie_tag` action. */
+  animalTag?: string;
   /** Dairy lactation clock (days in milk); resets at calving. Provisional. */
   lactationDay?: number;
   /** Somatic cell count (cells/mL) for dairy; rises with mastitis, decays after treatment. Provisional. */
   scc?: number;
   cooler?: HerdCoolerState;
+  /**
+   * Machine id of the bulk tank bound to this dairy herd. Purpose: makes the
+   * tank asset the owner of cooling capacity and the 2,000 L volume gate instead
+   * of a cosmetic catalog entry. Owner: `manage_dairy action=bind_tank`; Sync:
+   * ids reference `state.machinery.machines`, absence means a legacy herd with
+   * the pre-binding nominal cooler and no capacity cap.
+   */
+  readonly tankMachineId?: string;
   newbornHead?: number | undefined;
   /** Milk fat share (percent) from the last component test. */
   milkFatPct?: number;
@@ -167,6 +187,21 @@ export interface HerdState {
   calvingIntervalDays?: number;
   /** Active mastitis cases in a dairy herd. Provisional. */
   mastitis?: number;
+  /**
+   * Persisted antibiotic milk-screen result for a dairy herd. Purpose: a
+   * positive screen must reject milk at both collect and sale even if a later
+   * caller claims a negative result. Owner: livestock health; Sync: written by
+   * the milk-screen action only, cleared only by a recorded negative/compliant
+   * screen, never by a caller argument.
+   */
+  antibioticScreenPositive?: boolean;
+  /**
+   * Tick at which the calibrated dairy HPAI milk hold expires. Purpose: an
+   * HPAI hold gates milk outlets separately from the standstill on cow sales.
+   * Owner: livestock disease; Sync: the authority is
+   * `CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays`; absent means no hold.
+   */
+  milkHoldUntilTick?: number;
   /** Average live weight (kg/head) tracked for growth-species herds. Provisional. */
   avgWeightKg?: number;
   /** TMR top-dress window: milk bonus applies while clock is at or before this day. Provisional. */
@@ -176,14 +211,48 @@ export interface HerdState {
   housing?: 'confined' | 'range';
   /** Phase 2 §G housing assignment: id of a `housings` entry. Absent means unassigned (legacy-identical). */
   housingId?: string;
+  /**
+   * Persisted working-animal classification set on guardian-dog purchase.
+   * Purpose: lets the predation seam distinguish a bought working dog from an
+   * ordinary herd without re-deriving identity from the catalog description.
+   * Owner: livestock acquisition; Sync: written once at buy time, never from
+   * an arbitrary caller flag.
+   */
+  readonly workingAnimal?: boolean;
+  /**
+   * Persisted yard siting for a working animal. Purpose: an unsecured or
+   * unshaded yard cannot deter predators, so the guardian walk helper fails
+   * closed until the siting is adequate. Owner: livestock acquisition; Sync:
+   * all three flags must be true for full efficacy, absent means legacy herd.
+   */
+  readonly yardSiting?: {
+    readonly secured: boolean;
+    readonly sheltered: boolean;
+    readonly water: boolean;
+  };
   /** Milkings per day for dairy (2 default, 3 stresses udders). Provisional. */
   milkingsPerDay?: 2 | 3;
   /** Consecutive missed daily milkings (caps yield via missed-milking factor). */
   missedMilkings?: number;
+  /** True when a milking was blocked by crew state and awaits a qualified hand. */
+  milkingQueued?: boolean;
+  /** Sessions already collected today; lets Night detect a missed evening. */
+  milkingsToday?: number;
+  /** Day ordinal of the most recent collect, used to reset `milkingsToday`. */
+  lastMilkingOrdinal?: number;
   /** Bulk-tank milk temperature in C (dairy). Persisted cooler state for the
    * graded warm-tank gate: absent means a passing tank at the 3 C target, so
    * legacy states without the field behave exactly as before. */
   tankTempC?: number;
+  /**
+   * Parlor binding for this dairy herd. Purpose: the nightly milk accrual and
+   * collect both price output from the same machine's persisted condition, so
+   * a worn parlor yields less than a fresh one. Owner: the collect handler
+   * stamps it; sync: the id must name a live delivered parlor machine.
+   */
+  milkingParlorMachineId?: string;
+  /** Bulk-tank litres used since the last empty/shipping action. */
+  bulkTankUsedL?: number;
   /** Bounded body-condition trend buffer (oldest-first, capped at 14 entries).
    * Appended by the livestock tick only once seeded (see the condition
    * tracking tool); absent means no trend is tracked (legacy-identical). */
@@ -272,6 +341,13 @@ export interface PredatorControlState {
 export interface HerdPredationState {
   readonly events: readonly PredationEventState[];
   readonly controls: readonly PredatorControlState[];
+  /**
+   * Working-dog herds assigned to protect this herd. Purpose: the only
+   * cross-herd link that lets a guarded flock's risk reflect a live dog.
+   * Owner: predation domain; Sync: ids must reference guardian_dog herds with
+   * positive head, adequate health and a fresh walk, bounded at the dog cap.
+   */
+  readonly guardianHerdIds?: readonly string[];
   readonly disposalMethod?: 'render' | 'compost' | 'bury' | undefined;
   readonly beddingConditionPct?: number | undefined;
   readonly pestCount?: number | undefined;

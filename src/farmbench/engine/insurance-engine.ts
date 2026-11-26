@@ -26,6 +26,32 @@ export const RMA_INSURANCE_DEADLINES = {
   dec10CutoffDay: RMA_DEADLINES.dec10CutoffDay,
 } as const;
 
+/**
+ * Discovery descriptor for the code-driven claims counterparty.
+ * Purpose: gives status readers an explicit service identity instead of a bare
+ * policy record. Owner: engine/insurance-engine.ts. Sync: expectedTools must
+ * stay registered in the insurance tool group; standingNeutral records the
+ * audit decision not to invent a cosmetic reputation effect.
+ */
+export const INSURANCE_ADJUSTER_SERVICE = {
+  id: 'farmbench:insurance-adjuster',
+  name: 'Insurance adjuster service',
+  domain: 'insurance',
+  standingNeutral: true,
+  expectedTools: [
+    'enroll_insurance',
+    'report_crop_loss',
+    'claim_prevented_planting',
+    'appeal_insurance_denial',
+    'get_insurance_status',
+  ],
+  evidence: [
+    'filed acreage report',
+    'proof-of-loss program document',
+    'recorded incident or active insured event',
+  ],
+} as const;
+
 /** Crop events that can support a prevented-planting claim. */
 export const PREVENTED_PLANTING_EVENT_IDS: readonly string[] = [
   'flood',
@@ -267,6 +293,20 @@ export interface InsuranceAppealResult {
 /** Scheduled-item kind for a pending prevented-planting settlement. */
 export const PREVENTED_PLANTING_KIND = 'prevented_planting_payment';
 
+/**
+ * Funds marker key for one consumed prevented-planting event per policy year.
+ * Purpose: stops a multi-day qualifying event from paying a full indemnity on
+ * every day the scheduled item is settled and removed. Owner: engine.
+ * Sync: must use the same policy/event/year identity as the claim handler.
+ */
+export function preventedPlantingClaimKey(
+  policyId: string,
+  eventId: string,
+  yearIndex: number,
+): string {
+  return `pp_claim:${encodeURIComponent(policyId)}:${encodeURIComponent(eventId)}:${yearIndex}`;
+}
+
 /** Settles due prevented-planting payments as other-income indemnity. */
 export function settleDuePreventedPlanting(
   state: FarmState,
@@ -399,6 +439,21 @@ export function insuranceDenialNoticeId(denial: InsuranceClaimDenial): string {
   ].join(':');
 }
 
+/** Builds the authoritative denial notice written when a claim is blocked. */
+export function insuranceDenialNotice(
+  denial: InsuranceClaimDenial,
+  clock: SimClock,
+): NoticeState {
+  return {
+    id: insuranceDenialNoticeId(denial),
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: INSURANCE_CLAIM_DENIED_NOTICE_CODE,
+    message: `Insurance claim denied: ${denial.reason}`,
+  };
+}
+
 /** Decodes a recorded denial notice, or null for an unrelated notice. */
 function parseInsuranceDenialNotice(
   notice: NoticeState,
@@ -498,7 +553,7 @@ export function findInsuranceClaimDenial(
   const blocked = state.notices.find(
     (notice) =>
       (notice.code === 'INSURANCE_CLAIM_BLOCKED' ||
-        notice.code === 'INSURANCE_FRAUD') &&
+        notice.code === 'INSURANCE_COVERAGE_VOID') &&
       notice.yearIndex === yearIndex &&
       notice.id.includes(input.policyId),
   );
@@ -566,9 +621,8 @@ export function claimDocumentsFiledForCrop(
     if (!entry.startsWith(PROGRAM_DOC_FILED_PREFIX)) return false;
     const document = entry.slice(PROGRAM_DOC_FILED_PREFIX.length);
     return (
-      document.includes('proof_of_loss') ||
-      document.includes(crop) ||
-      document.includes(cropId)
+      document.includes('proof_of_loss') &&
+      (document.includes(crop) || document.includes(cropId))
     );
   });
 }

@@ -52,7 +52,7 @@ describe('CF-18: registering a mature flock seeds a laying batch', () => {
     expect(batch?.kind).toBe('layers');
     expect(batch?.birdCount).toBe(60);
     expect(batch?.photoperiodHours).toBe(14);
-    expect(batch?.shellQualityPct).toBe(96);
+    expect(batch?.shellQualityPct).toBe(100);
     expect(batch?.placementDay).toBe(base.state.clock.day);
     const factor = layerProductionFactor(herd);
     expect(factor.layingHead).toBe(60);

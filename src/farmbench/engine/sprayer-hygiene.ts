@@ -404,6 +404,64 @@ export function cleanSprayer(
   };
 }
 
+/**
+ * Clears a sprayer's retained boom residue when the winter lay-up posts its
+ * drain/cleanout charge. Purpose: residue must not survive the year boundary
+ * just because the machine was stored. Owner: sprayer hygiene; the Night
+ * lay-up pass is the caller. Sync: mirrors `cleanSprayer` field removal but
+ * leaves cash posting to the lay-up effect so the drain is charged once.
+ */
+export function drainSprayerForLayUp(
+  state: FarmState,
+  machineId: string,
+  clock: SimClock,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  const index = current.machines.findIndex(
+    (machine) => machine.machineId === machineId,
+  );
+  if (index < 0) return state;
+  const machine = current.machines[index];
+  if (machine?.residueProductId === undefined) return state;
+  const machines = [...current.machines];
+  const {
+    residueProductId: _residueProductId,
+    residueMode: _residueMode,
+    loggedYearIndex: _loggedYearIndex,
+    loggedDay: _loggedDay,
+    ...rest
+  } = machine;
+  machines[index] = {
+    ...rest,
+    lastCleanoutYearIndex: clock.yearIndex,
+    lastCleanoutDay: clock.day,
+  };
+  const previousByMachine = current.contaminationByMachine ?? {};
+  const clearedFields = previousByMachine[machineId] ?? {};
+  const nextByMachine: Record<string, Readonly<Record<string, number>>> = {
+    ...previousByMachine,
+    [machineId]: {},
+  };
+  const remainingByField: Record<string, number> = {
+    ...current.contaminationByField,
+  };
+  for (const fieldId of Object.keys(clearedFields)) {
+    let strongest = 0;
+    for (const [otherMachine, fields] of Object.entries(nextByMachine)) {
+      if (otherMachine === machineId) continue;
+      strongest = Math.max(strongest, fields[fieldId] ?? 0);
+    }
+    remainingByField[fieldId] = strongest;
+  }
+  return withHygiene(state, {
+    ...current,
+    machines,
+    contaminationByField: remainingByField,
+    contaminationByMachine: nextByMachine,
+  });
+}
+
 /** Records legal or illegal rinsate disposal with a seeded detection roll. */
 export function disposeRinsate(
   state: FarmState,

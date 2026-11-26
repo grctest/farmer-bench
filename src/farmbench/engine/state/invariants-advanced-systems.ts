@@ -621,6 +621,9 @@ function assertCompetitors(arena: CompetitorArenaState | undefined): void {
       !isNonNegativeFinite(slot.capacityUnits) ||
       !isNonNegativeFinite(slot.bookedUnits) ||
       slot.bookedUnits > slot.capacityUnits ||
+      (slot.farmBookedUnits !== undefined &&
+        (!isNonNegativeFinite(slot.farmBookedUnits) ||
+          slot.farmBookedUnits > slot.capacityUnits)) ||
       (slot.ownerId !== undefined && !nonEmpty(slot.ownerId))
     ) {
       throw new TypeError(`competitor elevator slot ${slot.id} is invalid`);
@@ -868,7 +871,7 @@ function assertGenetics(genetics: GeneticsState | undefined): void {
 /** Assert genetics record. */
 function assertGeneticsRecord(
   record: GeneticsRecordState,
-  ids: ReadonlySet<string>,
+  ids: Set<string>,
 ): void {
   if (
     !nonEmpty(record.id) ||
@@ -886,6 +889,9 @@ function assertGeneticsRecord(
   ) {
     throw new TypeError(`genetics record ${record.id} is invalid`);
   }
+  // Register the id only after every field validates, so the set accumulates
+  // the ids already seen and a later duplicate is actually detected.
+  ids.add(record.id);
 }
 
 /** Assert ecosystem markets. */

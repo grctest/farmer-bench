@@ -4,6 +4,21 @@ import type { WorkerState } from './labor.ts';
 /** Default onboarding ramp window in days. */
 export const ONBOARDING_RAMP_DAYS = 14;
 
+/**
+ * Minimum skill for a field chore or field work-order binding.
+ * Purpose: one published floor so chore gating and scheduler qualification
+ * cannot drift apart when policy changes. Owner: engine/labour-ramp.ts.
+ * Sync: re-exported by scheduler/index.ts and consumed by task assignments.
+ */
+export const FIELD_WORK_MIN_SKILL = 0.5;
+
+/**
+ * Extra hours charged for a still-ramping hand, shared by chore pricing and
+ * crew-capacity derivation. Owner: engine/labour-ramp.ts. Sync: the capacity
+ * factor is the reciprocal of this multiplier, so changing it moves both.
+ */
+export const ONBOARDING_HOURS_MULTIPLIER = 1.25;
+
 /** Extra ramp days during peak field phases. */
 export const ONBOARDING_RAMP_PEAK_EXTRA_DAYS = 2;
 
@@ -59,4 +74,21 @@ export function onboardingRampDaysRemaining(
     0,
     total - elapsedHireDays(worker.hiredYearIndex, worker.hiredDay, clock),
   );
+}
+
+/**
+ * Hours multiplier for one worker's ramp state: >1 while onboarding, else 1.
+ * Purpose: single state-derived lever shared by chore pricing and the crew
+ * hours factor, so a new hand is visibly slower in both paths. Owner:
+ * engine/labour-ramp.ts. Sync: driven by persisted hire stamps, never a caller
+ * label; the capacity helper consumes the reciprocal of this value.
+ */
+export function onboardingHoursFactorForWorker(
+  worker: WorkerState,
+  phase: string,
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  return onboardingRampDaysRemaining(worker, phase, clock) > 0
+    ? ONBOARDING_HOURS_MULTIPLIER
+    : 1;
 }

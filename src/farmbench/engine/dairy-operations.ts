@@ -16,6 +16,15 @@ import {
   sccPriceAdjustmentCentsPerCwt,
   woodLactationYieldLbPerDay,
 } from './calibrated-livestock.ts';
+import { calibrationOverdue } from './calibration.ts';
+import { REPRODUCTION_CURVES } from './livestock-growth.ts';
+import {
+  dayOrdinal,
+  machineDelivered,
+  machineGrounded,
+  machineWorkRateFactor,
+} from './machinery.ts';
+import type { MachineState } from './state/types.ts';
 
 /** Conversion used to read calibrated lactation yields (lb/day) as kg/day. */
 const MILK_LB_PER_KG = 2.2046226218;
@@ -242,6 +251,66 @@ export function coolerForHerd(herd: {
       ? {}
       : { lastServiceDay: cooler.lastServiceDay }),
   };
+}
+
+/** Published capacity of one bulk milk tank, in litres. */
+export const BULK_TANK_CAPACITY_L = 2000;
+
+/**
+ * Removal-capacity multiplier while the tank thermostat calibration has
+ * lapsed. Purpose: a lapsed setting drifts cooling capacity so a warm night
+ * can dump milk; a paid `calibrate_equipment kind=thermostat` restores it.
+ * Owner: engine/dairy-operations; Sync: the interval comes from
+ * `CALIBRATION_INTERVAL_DAYS.thermostat`, never from a caller argument.
+ */
+export const THERMOSTAT_LAPSE_CAPACITY_FACTOR = 0.6;
+
+/** Whether the bound tank is delivered, serviceable and out of the shop. */
+export function bulkTankServiceable(
+  tank: MachineState | undefined,
+  yearIndex: number,
+  day: number,
+): boolean {
+  if (tank === undefined) return false;
+  if (tank.outOfService === true || machineGrounded(tank)) return false;
+  return machineDelivered(tank, yearIndex, day);
+}
+
+/** Effective cooler removal capacity contributed by a bound bulk tank. */
+export function bulkTankCoolerCapacityCPerTick(
+  tank: MachineState,
+  baseCapacityCPerTick: number,
+  yearIndex: number,
+  day: number,
+): number {
+  if (!bulkTankServiceable(tank, yearIndex, day)) return 0;
+  const thermostatLapsed = calibrationOverdue(
+    'thermostat',
+    tank.calibrationDays?.['thermostat'],
+    dayOrdinal(yearIndex, day),
+  );
+  const factor =
+    machineWorkRateFactor(tank.condition) *
+    (thermostatLapsed ? THERMOSTAT_LAPSE_CAPACITY_FACTOR : 1);
+  return Math.round(baseCapacityCPerTick * factor * 100) / 100;
+}
+
+/** Herd cooler state with the bound tank's condition and setting applied. */
+export function coolerForHerdWithTank(input: {
+  readonly herd: { readonly cooler?: HerdCoolerState };
+  readonly tank?: MachineState;
+  readonly yearIndex: number;
+  readonly day: number;
+}): HerdCoolerState {
+  const base = coolerForHerd(input.herd);
+  if (input.tank === undefined) return base;
+  const capacityCPerTick = bulkTankCoolerCapacityCPerTick(
+    input.tank,
+    base.capacityCPerTick,
+    input.yearIndex,
+    input.day,
+  );
+  return { ...base, capacityCPerTick, working: capacityCPerTick > 0 };
 }
 
 /** Share of the tank dumped at a stored temperature (graded warm-tank gate). */
@@ -612,17 +681,62 @@ export function milkSettlementValueCents(
   );
 }
 
-/** Component and SCC price adjustment for one milk settlement. */
+/**
+ * Foregone sale value of a dumped tank load, quoted from the persisted herd
+ * components and the calibrated Class III base. Purpose: the nightly full
+ * dump must post a real ledger loss instead of silently deleting inventory.
+ * Owner: engine/dairy-operations; Sync: uses the same collect/settlement math
+ * as `collect`, never a caller-supplied price.
+ */
+export function dumpedMilkLossCents(input: {
+  readonly productUnits: number;
+  readonly fatPct?: number;
+  readonly proteinPct?: number;
+  /** Somatic cells in thousands per mL, matching the settlement convention. */
+  readonly scc?: number;
+  readonly antibioticScreenPositive?: boolean;
+}): number {
+  const units = Number.isFinite(input.productUnits)
+    ? Math.max(0, input.productUnits)
+    : 0;
+  if (units <= 0) return 0;
+  const baseCentsPerKg =
+    (CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min * MILK_LB_PER_KG) / 100;
+  const pricing = milkComponentPricing({
+    fatPct: input.fatPct ?? MILK_REFERENCE_FAT_PCT,
+    proteinPct: input.proteinPct ?? MILK_REFERENCE_PROTEIN_PCT,
+    scc: input.scc ?? 100,
+    ...(input.antibioticScreenPositive === undefined
+      ? {}
+      : { antibioticScreenPositive: input.antibioticScreenPositive }),
+  });
+  if (pricing.rejected) return 0;
+  return milkSettlementValueCents(
+    milkCollectValueCents(baseCentsPerKg, units),
+    pricing.netMultiplier,
+  );
+}
+
+/**
+ * Component and SCC price adjustment for one milk settlement. A persisted
+ * positive antibiotic screen is forwarded to `milkSettlementMultiplier` so the
+ * rejection path is reachable from both collect and sale; `rejected` lets
+ * callers fail before posting a saleable lot. A skill factor is supplied only
+ * from the persisted bound worker seam, never from a caller argument.
+ */
 export function milkComponentPricing(input: {
   readonly fatPct: number;
   readonly proteinPct: number;
   readonly scc: number;
+  readonly antibioticScreenPositive?: boolean;
+  readonly skillFactor?: number;
 }): {
   readonly fatPct: number;
   readonly proteinPct: number;
   readonly componentMultiplier: number;
   readonly sccDiscount: number;
   readonly netMultiplier: number;
+  readonly rejected: boolean;
 } {
   const fatPct = Number.isFinite(input.fatPct)
     ? input.fatPct
@@ -630,24 +744,45 @@ export function milkComponentPricing(input: {
   const proteinPct = Number.isFinite(input.proteinPct)
     ? input.proteinPct
     : MILK_REFERENCE_PROTEIN_PCT;
-  const settlement = milkSettlementMultiplier({ ...input, fatPct, proteinPct });
+  const settlement = milkSettlementMultiplier({
+    fatPct,
+    proteinPct,
+    scc: input.scc,
+    ...(input.antibioticScreenPositive === undefined
+      ? {}
+      : { antibioticScreenPositive: input.antibioticScreenPositive }),
+  });
+  const skillFactor =
+    typeof input.skillFactor === 'number' && Number.isFinite(input.skillFactor)
+      ? Math.max(0.5, Math.min(1.25, input.skillFactor))
+      : 1;
   return {
     fatPct,
     proteinPct,
     componentMultiplier: settlement.componentMultiplier,
     sccDiscount: settlement.sccDiscount,
-    netMultiplier: settlement.netMultiplier,
+    netMultiplier: settlement.rejected
+      ? 0
+      : round3(settlement.netMultiplier * skillFactor),
+    rejected: settlement.rejected,
   };
 }
 
-/** Voluntary waiting period before rebreeding, by breeding species. */
+/**
+ * Voluntary waiting period before rebreeding, by breeding species.
+ *
+ * Purpose: the single published wait that `rebreedingStatus` and the livestock
+ * guide both report. Owner: dairy-operations.ts; Sync: the sow value reads
+ * `REPRODUCTION_CURVES.sow.voluntaryWaitDays` so no second sow-specific number
+ * can disagree with the reproduction curve used by farrowing.
+ */
 export const REBREEDING_WAIT_DAYS: Readonly<
   Record<'cow' | 'ewe' | 'doe' | 'sow', number>
 > = {
   cow: 60,
   ewe: 40,
   doe: 45,
-  sow: 21,
+  sow: REPRODUCTION_CURVES['sow']?.voluntaryWaitDays ?? 5,
 };
 
 /** Rebreeding pressure and projected calving interval for an open female. */

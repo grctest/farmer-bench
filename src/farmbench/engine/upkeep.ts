@@ -166,6 +166,52 @@ export function completeUpkeepItem(item: UpkeepItem): UpkeepItem {
   return { ...rest, status: 'done' };
 }
 
+/** Structured input for recording a completed foreman upkeep chore. */
+export interface ChoreUpkeepInput {
+  readonly id: string;
+  readonly kind: string;
+  readonly category: UpkeepCategory;
+  readonly hours: number;
+  readonly clock: SimClock;
+}
+
+/**
+ * Records a completed facility/fence/chore upkeep item on the upkeep ledger.
+ * Purpose: parts, mowing, fence and culvert chores stop accruing deferred-upkeep
+ * debt instead of being ticket-only. A named existing item is completed; a
+ * bounded `done` row is created when the chore opens new work.
+ * Owner: engine/upkeep.ts. Sync: uses `completeUpkeepItem` for existing rows and
+ * posts no cash, since the chore's wages are already accrued by assign_task.
+ */
+export function recordChoreUpkeep(
+  state: FarmState,
+  input: ChoreUpkeepInput,
+): FarmState {
+  const ledger = state.upkeep ?? { items: [] };
+  const existing = ledger.items.find((item) => item.id === input.id);
+  const item: UpkeepItem =
+    existing !== undefined
+      ? completeUpkeepItem(existing)
+      : {
+          id: input.id,
+          kind: input.kind,
+          category: input.category,
+          hours: Math.max(0, input.hours),
+          materialsCostCents: 0,
+          debtPoints: 0,
+          consequenceIfDeferred:
+            'deferred upkeep accrues debt and inspection risk',
+          dueStartDay: input.clock.day,
+          dueEndDay: input.clock.day,
+          status: 'done' as const,
+        };
+  const items =
+    existing === undefined
+      ? [...ledger.items, item].slice(-24)
+      : ledger.items.map((entry) => (entry.id === item.id ? item : entry));
+  return { ...state, upkeep: { ...ledger, items } };
+}
+
 /** Debt points an item accrues while deferred, weekly and rounded up. */
 export function deferredDebtPoints(
   basePoints: number,

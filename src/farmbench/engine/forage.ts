@@ -7,31 +7,64 @@
  * can consume them without a parallel feed economy.
  */
 // @lat: [[crops#Forage enterprise]]
+import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { isEventActive } from './events.ts';
 import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
+import { foragePriceFactor } from './harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
 import type { CropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
-import { consumeInventoryQuantity } from './storage-logistics.ts';
+import {
+  consumeInventoryQuantity,
+  storageCapacityAvailable,
+} from './storage-logistics.ts';
 import { dailyWeather } from './weather.ts';
+
+/** Alfalfa handling profile that publishes the safe-storage and cut bands. */
+const ALFALFA_HANDLING = grainHandlingCatalog.profiles.find(
+  (profile) => profile.crop_id === 'alfalfa',
+);
 
 /**
  * Published forage crops with provisional yield and quality bands. Only ids
  * that exist in the plantable crop catalog are eligible: unplantable ids would
- * advertise a status band no field can ever satisfy.
+ * advertise a status band no field can ever satisfy. The moisture bands are
+ * copied from the catalog handling profile so agents see the same numbers the
+ * elevator gate uses; they are never taken from a work-order argument.
+ * `cover_mix` is in the cutter's catalog crop_scope but its handling row is a
+ * `cover_crop` with no safe-storage band and a zero-day harvest band, so its
+ * bands below are provisional `estimate`/`low` figures pending M2-14/M2-20.
  */
 export const FORAGE_CROPS = {
   alfalfa: {
     label: 'Alfalfa',
-    targetMoisturePct: 18,
+    targetMoisturePct: ALFALFA_HANDLING?.safe_storage_moisture_pct?.max ?? 18,
+    safeMoistureBandPct: [
+      ALFALFA_HANDLING?.safe_storage_moisture_pct?.min ?? 15,
+      ALFALFA_HANDLING?.safe_storage_moisture_pct?.max ?? 18,
+    ] as const,
+    cutMoistureBandPct: [
+      ALFALFA_HANDLING?.typical_harvest_moisture_pct?.min ?? 20,
+      ALFALFA_HANDLING?.typical_harvest_moisture_pct?.max ?? 30,
+    ] as const,
     baseQuality: 92,
     yieldKgHa: 6_000,
+  },
+  cover_mix: {
+    label: 'Cover mix',
+    targetMoisturePct: 18,
+    safeMoistureBandPct: [15, 18] as const,
+    cutMoistureBandPct: [20, 30] as const,
+    baseQuality: 70,
+    yieldKgHa: 4_000,
   },
 } as const;
 
@@ -66,6 +99,30 @@ export const FORAGE_STORAGE = {
   bag: { label: 'Wrapped bag', monthlyLossPct: 1.5, costCentsPerKg: 2 },
   bunker: { label: 'Silage bunker', monthlyLossPct: 2.5, costCentsPerKg: 1 },
 } as const;
+
+/**
+ * Provisional bale-storage capacity per forage storage kind, in kilograms.
+ * Purpose: gives `baleForage` a real intake gate instead of only a lot-count
+ * cap, so a full barn visibly refuses a bale and leaves the windrow intact.
+ * Owner: engine/forage. Sync: units are kg and must match `ForageLotRecord`
+ * quantities; these are uncalibrated `estimate`/`low` figures pending M2-14.
+ */
+export const FORAGE_STORAGE_CAPACITY_KG: Readonly<
+  Record<ForageStorageId, number>
+> = {
+  barn: 60_000,
+  field: 25_000,
+  bag: 35_000,
+  bunker: 80_000,
+};
+
+/** Upper bound on the share of a combustion-risk lot lost in one Night. */
+export const FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2;
+
+/** Catalog severe-moisture gate above which baling risks combustion. */
+export const WET_BALING_SEVERE_MOISTURE_PCT =
+  grainHandlingCatalog.profiles.find((profile) => profile.crop_id === 'alfalfa')
+    ?.elevator_severe_moisture_pct ?? 22;
 
 /** One storage kind id. */
 export type ForageStorageId = keyof typeof FORAGE_STORAGE;
@@ -146,6 +203,12 @@ export interface ForageLotRecord {
   readonly quantityKg: number;
   readonly valueCentsPerKg: number;
   readonly testedRfv?: number | undefined;
+  readonly heatingRisk?: boolean | undefined;
+  /** Nightly spontaneous-combustion draw probability, stamped at baling time. */
+  readonly combustionRiskPct?: number | undefined;
+  /** Applied early-cut/delay/rain pricing multiplier, kept for sale-side truth. */
+  readonly foragePriceFactor?: number | undefined;
+  readonly unsaleable?: boolean | undefined;
   readonly depleted: boolean;
 }
 
@@ -196,11 +259,34 @@ export type ForageResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly data?: Record<string, unknown> | undefined;
+    };
 
 /** Returns the forage seam, or undefined when unused. */
 export function forageFor(state: FarmState): ForageState | undefined {
   return state.extendedSystems?.forage;
+}
+
+/** Sale-block reason for a baled lot above the catalog severe-moisture band. */
+export function forageLotSaleBlockReason(
+  state: FarmState,
+  inventoryLotId: string,
+): string | null {
+  const lot = forageFor(state)?.lots.find(
+    (item) => item.inventoryLotId === inventoryLotId,
+  );
+  if (lot === undefined) return null;
+  if (
+    lot.unsaleable === true ||
+    lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT
+  ) {
+    return 'WET_BALING_COMBUSTION_RISK';
+  }
+  return null;
 }
 
 /** Replaces the forage seam while keeping all other extended seams. */
@@ -328,7 +414,7 @@ function advanceCuring(
     moisturePct,
     rainHits,
     qualityPct,
-    status: moisturePct <= profile.targetMoisturePct ? 'ready' : 'curing',
+    status: moisturePct <= profile.safeMoistureBandPct[1] ? 'ready' : 'curing',
   };
 }
 
@@ -355,6 +441,8 @@ export function advanceForageNight(
       : advanceCuring(record, seed, clock.day),
   );
   let inventory = state.inventory;
+  let ledger = state.ledger;
+  const combustionNotices: NoticeState[] = [];
   const lots = current.lots.map((lot) => {
     if (lot.depleted) return lot;
     const profile = FORAGE_STORAGE[lot.storageId];
@@ -380,14 +468,87 @@ export function advanceForageNight(
     if (lossKg > 0 && held !== undefined) {
       inventory = consumeInventoryQuantity(inventory, held.id, lossKg);
     }
-    const remainingKg = Math.max(0, lot.quantityKg - lossKg);
+    let remainingKg = Math.max(0, lot.quantityKg - lossKg);
+    // A wet bale carries a nightly spontaneous-combustion draw on its own
+    // isolated stream. A hit consumes inventory and posts a balanced loss;
+    // recovery is always actionable through manage_forage/sell_forage.
+    const combustionRiskPct = lot.combustionRiskPct ?? 0;
+    if (combustionRiskPct > 0 && remainingKg > 0) {
+      const fireRoll = uniform(
+        seed,
+        'forage.combustion',
+        clock.day,
+        `lot:${lot.id}`,
+        1,
+      );
+      if (fireRoll < combustionRiskPct / 100) {
+        const heldNow = inventory.find(
+          (item) => item.id === lot.inventoryLotId,
+        );
+        const share = Math.min(
+          FORAGE_COMBUSTION_MAX_LOSS_SHARE,
+          0.02 + combustionRiskPct / 400,
+        );
+        const burnedKg = Math.max(
+          0,
+          Math.min(
+            Math.floor(remainingKg),
+            Math.floor(heldNow?.quantity ?? 0),
+            Math.floor(lot.quantityKg * share),
+          ),
+        );
+        if (burnedKg > 0 && heldNow !== undefined) {
+          inventory = consumeInventoryQuantity(inventory, heldNow.id, burnedKg);
+          remainingKg -= burnedKg;
+          const lossCents = Math.round(burnedKg * lot.valueCentsPerKg);
+          if (lossCents > 0) {
+            ledger = postLedgerEntry(
+              ledger,
+              clock,
+              `Forage combustion loss ${lot.id}`,
+              [
+                {
+                  accountId: 'losses',
+                  direction: 'debit',
+                  amountCents: lossCents,
+                },
+                {
+                  accountId: 'inventory',
+                  direction: 'credit',
+                  amountCents: lossCents,
+                },
+              ],
+            );
+          }
+          combustionNotices.push({
+            id: uniqueNoticeId(
+              `NOTICE-FORAGE-COMBUSTION-${clock.yearIndex}-${clock.day}-${lot.id}`,
+              [...state.notices, ...combustionNotices],
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'FORAGE_COMBUSTION',
+            message:
+              `Wet bale lot ${lot.id} lost ${burnedKg} kg to spontaneous combustion; ` +
+              'check manage_forage status and sell_forage to recover the remaining lot',
+          });
+        }
+      }
+    }
+    const heating = lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT;
+    const qualityPct = Math.max(
+      30,
+      Math.round(
+        lot.qualityPct - (roll < dailyLossRate ? 1 : 0) - (heating ? 2 : 0),
+      ),
+    );
     return {
       ...lot,
       quantityKg: remainingKg,
-      qualityPct:
-        roll < dailyLossRate
-          ? Math.max(30, Math.round(lot.qualityPct - 1))
-          : lot.qualityPct,
+      qualityPct,
+      heatingRisk: heating,
+      unsaleable: heating && qualityPct < 60,
       depleted: remainingKg <= 1e-9,
     };
   });
@@ -434,7 +595,13 @@ export function advanceForageNight(
       )
     : state.fields;
   return withForage(
-    { ...state, inventory, fields: grazedFields },
+    {
+      ...state,
+      inventory,
+      ledger,
+      fields: grazedFields,
+      notices: [...state.notices, ...combustionNotices],
+    },
     {
       fields,
       lots: lotsWithResults,
@@ -458,6 +625,9 @@ function baleForage(
     current?.fields.findIndex((item) => item.fieldId === fieldId) ?? -1;
   const windrow = current?.fields[index];
   if (windrow === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (windrow.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT) {
+    return { ok: false, state, code: 'WET_BALING_COMBUSTION_RISK' };
+  }
   const salvage =
     windrow.status !== 'ready' &&
     (windrow.rainHits >= 2 || windrow.qualityPct <= 60);
@@ -473,14 +643,33 @@ function baleForage(
   const profile = FORAGE_CROPS[windrow.cropId];
   const storage = FORAGE_STORAGE[storageId];
   // Matches the catalog baled-hay price (18¢/kg); quality/moisture discount it.
+  // The early-cut premium then prices the state-derived cut timing: a day-0
+  // dry cut earns 1.08, a delayed cut loses 1.5%/day, and rain on the windrow
+  // takes a further haircut. No caller-supplied economics enter this path.
   const basePrice = 18;
   const qualityFactor = windrow.qualityPct / 100;
   const moistureFactor =
-    windrow.moisturePct <= profile.targetMoisturePct ? 1 : 0.75;
+    windrow.moisturePct <= profile.safeMoistureBandPct[1] ? 1 : 0.75;
   const salvageFactor = salvage ? 0.5 : 1;
+  const daysDelayed = Math.max(
+    0,
+    clock.yearIndex * 365 +
+      clock.day -
+      (windrow.cutYearIndex * 365 + windrow.cutDay),
+  );
+  const pricingFactor = foragePriceFactor({
+    daysDelayed,
+    rainedOn: windrow.rainHits > 0,
+  });
   const valueCentsPerKg = Math.max(
     6,
-    Math.round(basePrice * qualityFactor * moistureFactor * salvageFactor),
+    Math.round(
+      basePrice *
+        qualityFactor *
+        moistureFactor *
+        salvageFactor *
+        pricingFactor,
+    ),
   );
   const quantityKg = Math.max(
     100,
@@ -493,6 +682,58 @@ function baleForage(
         (salvage ? 0.7 : 1),
     ),
   );
+  // Bale intake is capacity-gated, not just capped by record count. Occupancy
+  // is derived from persisted lots for this storage kind, so a refusal leaves
+  // the windrow ready for another destination with no cash or inventory move.
+  const occupiedKgFor = (id: ForageStorageId): number =>
+    (current?.lots ?? [])
+      .filter((item) => item.storageId === id && !item.depleted)
+      .reduce((sum, item) => sum + Math.max(0, item.quantityKg), 0);
+  if (
+    storageCapacityAvailable(
+      occupiedKgFor(storageId),
+      FORAGE_STORAGE_CAPACITY_KG[storageId],
+    ) < quantityKg
+  ) {
+    const nextStorage = (Object.keys(FORAGE_STORAGE) as ForageStorageId[]).find(
+      (id) =>
+        id !== storageId &&
+        storageCapacityAvailable(
+          occupiedKgFor(id),
+          FORAGE_STORAGE_CAPACITY_KG[id],
+        ) >= quantityKg,
+    );
+    return {
+      ok: false,
+      state,
+      code: 'STORAGE_FULL',
+      data: {
+        storageId,
+        requiredKg: quantityKg,
+        availableKg: storageCapacityAvailable(
+          occupiedKgFor(storageId),
+          FORAGE_STORAGE_CAPACITY_KG[storageId],
+        ),
+        ...(nextStorage === undefined
+          ? { enablingTool: 'manage_forage', action: 'sell_forage' }
+          : { nextStorage, enablingTool: 'manage_forage' }),
+      },
+    };
+  }
+  // Wet-but-not-severe bales carry a nightly combustion draw. The risk is
+  // state-derived from the catalog safe-band ceiling, never a caller label.
+  const combustionRiskPct =
+    windrow.moisturePct > profile.safeMoistureBandPct[1]
+      ? Math.min(
+          100,
+          Math.round(
+            ((windrow.moisturePct - profile.safeMoistureBandPct[1]) /
+              (WET_BALING_SEVERE_MOISTURE_PCT -
+                profile.safeMoistureBandPct[1])) *
+              100,
+          ),
+        )
+      : 0;
   const inventoryLotId = `L-FORAGE-${clock.yearIndex}-${clock.day}-${current?.lots.length ?? 0}`;
   const productId =
     (windrow.cropId as string) === 'corn_silage' ? 'silage' : 'hay';
@@ -508,6 +749,8 @@ function baleForage(
     qualityPct: windrow.qualityPct,
     quantityKg,
     valueCentsPerKg,
+    combustionRiskPct,
+    foragePriceFactor: pricingFactor,
     depleted: false,
   };
   const costCents = Math.round(quantityKg * storage.costCentsPerKg);
@@ -537,6 +780,7 @@ function baleForage(
           quantity: quantityKg,
           unit: 'kg',
           valueCents: quantityKg * valueCentsPerKg,
+          foragePriceFactor: pricingFactor,
           storageQuality: {
             cropId: windrow.cropId,
             curingDays: Math.max(
@@ -547,6 +791,10 @@ function baleForage(
             ),
             storability: qualityFactor,
             storageLossPct: storage.monthlyLossPct / 100,
+            handlingClass: 'forage',
+            moisturePct: windrow.moisturePct,
+            storageId,
+            nightlySpoilageOwned: true,
             sugarContentPct: 0,
             tarePct: 0,
             storedYearIndex: clock.yearIndex,
@@ -565,6 +813,7 @@ export function forageBaleBlockedNotice(
   code: string,
   clock: SimClock,
   notices: readonly NoticeState[],
+  detail?: string,
 ): NoticeState {
   return {
     id: uniqueNoticeId(
@@ -575,7 +824,9 @@ export function forageBaleBlockedNotice(
     yearIndex: clock.yearIndex,
     phase: clock.phase,
     code: 'FORAGE_BALE_BLOCKED',
-    message: `Bale order ${order.id} blocked (${code}); windrow kept for rescheduling`,
+    message:
+      `Bale order ${order.id} blocked (${code}); windrow kept for rescheduling` +
+      (detail === undefined ? '' : `; ${detail}`),
   };
 }
 
@@ -649,11 +900,30 @@ export function applyForageWorkOrderCompletion(
   );
   if (!baled.ok) {
     // A failed bale must never look like a complete zero-lot order.
+    const detail =
+      baled.data === undefined
+        ? undefined
+        : [
+            baled.data['nextStorage'] === undefined
+              ? undefined
+              : `try storage ${String(baled.data['nextStorage'])}`,
+            baled.data['action'] === undefined
+              ? undefined
+              : `then ${String(baled.data['action'])}`,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join('; ') || undefined;
     return {
       ...state,
       notices: [
         ...state.notices,
-        forageBaleBlockedNotice(order, baled.code, clock, state.notices),
+        forageBaleBlockedNotice(
+          order,
+          baled.code,
+          clock,
+          state.notices,
+          detail,
+        ),
       ],
     };
   }
@@ -795,6 +1065,18 @@ export function forageAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Rain hit the windrow on ${field.fieldId}`,
         severity: 'low',
+      });
+    }
+  }
+  for (const lot of current.lots) {
+    if (!lot.depleted && (lot.combustionRiskPct ?? 0) > 0) {
+      alerts.push({
+        id: `forage:combustion:${lot.id}`,
+        kind: 'event',
+        message:
+          `Bale lot ${lot.id} carries ${lot.combustionRiskPct}% nightly combustion risk; ` +
+          'inspect with manage_forage status or sell_forage to recover value',
+        severity: 'high',
       });
     }
   }

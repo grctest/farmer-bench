@@ -10,15 +10,24 @@ import {
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
+  isOilseedWeightLot,
+  oilseedLbPerBushel,
+} from '../../engine/crop-quality.ts';
+import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from '../../engine/direct-channels.ts';
-import { mycotoxinRiskIndex } from '../../engine/drying.ts';
+import {
+  effectiveGradeForLot,
+  mycotoxinRiskIndex,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+} from '../../engine/drying.ts';
 import {
   deliveryDaysLate,
   deliveryWindowMissed,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
   elevatorDryingFeeCents,
+  elevatorMoistureDisposition,
   elevatorQueueCost,
   elevatorQueueWaitHours,
   elevatorScaleShrink,
@@ -27,10 +36,16 @@ import {
 import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import {
+  adviceSaleDecision,
+  adviceSaleMemo,
+} from '../../engine/market-advice.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
 import { counterpartySalePriceCents } from '../../engine/market-system.ts';
 import {
+  createMarketState,
   IGNORED_SALE_PRICE_ARGS,
+  marketPrice,
   sellSpot,
   sellSpotLot,
 } from '../../engine/markets.ts';
@@ -89,6 +104,33 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         let state = initialState;
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
+        const signalRefArg = stringArgAny(input, 'signalRef');
+        const signalDecision =
+          signalRefArg.length > 0
+            ? adviceSaleDecision(state, signalRefArg, {
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+              })
+            : null;
+        if (
+          signalRefArg.length > 0 &&
+          (signalDecision === null || !signalDecision.ok)
+        ) {
+          return {
+            state,
+            code:
+              signalDecision?.ok === false ? signalDecision.code : 'UNKNOWN_ID',
+            data: { crop, signalRef: signalRefArg },
+          };
+        }
+        const saleMemoSuffix =
+          signalDecision?.ok === true
+            ? adviceSaleMemo(signalDecision.signal)
+            : '';
+        const saleMemo =
+          saleMemoSuffix.length > 0
+            ? `Spot sale: ${crop}${saleMemoSuffix}`
+            : undefined;
         // Structural gates run before certification penalties or cash movement.
         const elevatorStanding = buyerStandingBlock(
           state,
@@ -244,6 +286,8 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             preflightLot.id,
             quantity,
             deliveryDest,
+            context,
+            true,
           );
           if (result.code !== 'DELIVERY_SCHEDULED') return result;
           return {
@@ -266,12 +310,14 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         }
         const certificationDefinitions: readonly CertificationDefinition[] =
           context?.catalog?.certifications.certifications ?? [];
+        const preAuditState = state;
         const certificationOutcome = resolveCertificationSale({
           state,
           definitions: certificationDefinitions,
           cropId: marketCrop,
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
+          saleUnits: quantity,
           recordViolation,
         });
         state = certificationOutcome.state;
@@ -290,10 +336,32 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                       candidate.storageStructureId === 'elevator' ||
                       candidate.storageStructureId === deliveryDest),
                 );
+          // The market table quotes per bushel. Convert to the lot's catalog
+          // unit for produce (e.g. pumpkin at 4c/lb) so a lot without a booked
+          // value cannot pay a bushel quote per pound. The catalog base price
+          // is the state-derived authority; the state quote only supplies the
+          // buyer-standing multiplier, never a caller price.
+          const lotUnit = lot?.unit ?? cropDefinition?.base_price?.unit;
+          const catalogUnitPrice = cropDefinition?.base_price?.amount_cents;
+          const rawQuote = marketPrice(
+            state.market ?? createMarketState(),
+            marketCrop,
+          );
+          const unitPrice =
+            lotUnit !== undefined &&
+            lotUnit !== 'bu' &&
+            cropDefinition?.base_price?.unit === lotUnit &&
+            typeof catalogUnitPrice === 'number' &&
+            catalogUnitPrice > 0
+              ? rawQuote > 0
+                ? Math.max(1, Math.round((catalogUnitPrice * quote) / rawQuote))
+                : catalogUnitPrice
+              : price;
           const handlingProfile = context?.catalog?.grainHandling.profiles.find(
             (profile) =>
               profile.crop_id === crop || profile.crop_id === marketCrop,
           );
+          const isProduceLot = handlingProfile?.handling_class === 'produce';
           const dryingGate = handlingProfile?.elevator_drying_gate_pct;
           const severeMoistureGate =
             handlingProfile?.elevator_severe_moisture_pct;
@@ -301,17 +369,35 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             handlingProfile?.elevator_drying_fee_cents_per_bu_per_point;
           const scaleShrinkRate =
             handlingProfile?.elevator_shrink_pct_per_moisture_point;
-          if (
+          // Elevator rates are per bushel; a pounds-denominated oilseed lot is
+          // converted on the catalog test-weight basis so the same 15% severe
+          // gate, drying fee and scale shrink apply to it.
+          const oilseedLbPerBu =
             lot !== undefined &&
-            lot.unit === 'bu' &&
+            isOilseedWeightLot(lot) &&
+            handlingProfile?.handling_class === 'oilseed'
+              ? oilseedLbPerBushel(lot.productId)
+              : undefined;
+          const elevatorLot =
+            lot !== undefined &&
+            (lot.unit === 'bu' || oilseedLbPerBu !== undefined) &&
             (handlingProfile?.handling_class === 'grain' ||
-              handlingProfile?.handling_class === 'oilseed') &&
+              handlingProfile?.handling_class === 'oilseed');
+          const quantityBu =
+            oilseedLbPerBu === undefined ? quantity : quantity / oilseedLbPerBu;
+          if (
+            elevatorLot &&
+            lot !== undefined &&
             typeof lot.moisturePct === 'number' &&
             typeof severeMoistureGate === 'number' &&
-            lot.moisturePct > severeMoistureGate
+            elevatorMoistureDisposition(
+              lot.moisturePct,
+              typeof dryingGate === 'number' ? dryingGate : severeMoistureGate,
+              severeMoistureGate,
+            ) === 'reject'
           ) {
             return {
-              state,
+              state: preAuditState,
               code: 'ELEVATOR_REJECTED',
               data: {
                 crop,
@@ -328,9 +414,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           const dryingFeeStatus =
             lot === undefined
               ? 'unavailable'
-              : lot.unit !== 'bu' ||
-                  (handlingProfile?.handling_class !== 'grain' &&
-                    handlingProfile?.handling_class !== 'oilseed')
+              : !elevatorLot
                 ? 'not_applicable'
                 : lot.moisturePct === undefined ||
                     lot.moisturePct === null ||
@@ -345,7 +429,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             typeof lot.moisturePct === 'number' &&
             typeof dryingGate === 'number'
               ? elevatorDryingFeeCents(
-                  quantity,
+                  quantityBu,
                   lot.moisturePct,
                   dryingGate,
                   dryingFeeRate === null || dryingFeeRate === undefined
@@ -354,14 +438,12 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 )
               : 0;
           const scaleSettlement =
+            elevatorLot &&
             lot !== undefined &&
-            lot.unit === 'bu' &&
-            (handlingProfile?.handling_class === 'grain' ||
-              handlingProfile?.handling_class === 'oilseed') &&
             typeof lot.moisturePct === 'number' &&
             typeof dryingGate === 'number'
               ? elevatorScaleShrink(
-                  quantity,
+                  quantityBu,
                   lot.moisturePct,
                   dryingGate,
                   scaleShrinkRate === null || scaleShrinkRate === undefined
@@ -369,28 +451,48 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                     : (scaleShrinkRate.min + scaleShrinkRate.max) / 2,
                 )
               : {
-                  grossQuantityBu: quantity,
-                  paidQuantityBu: quantity,
+                  grossQuantityBu: quantityBu,
+                  paidQuantityBu: quantityBu,
                   shrinkQuantityBu: 0,
                   shrinkPct: 0,
                 };
+          // `paidQuantity` is always in the lot's booked unit. Bushel-only
+          // shrink results are converted back to pounds for an oilseed sale.
+          const paidQuantity =
+            oilseedLbPerBu === undefined
+              ? scaleSettlement.paidQuantityBu
+              : Math.max(
+                  0,
+                  Math.min(
+                    quantity,
+                    Math.round(scaleSettlement.paidQuantityBu * oilseedLbPerBu),
+                  ),
+                );
           // Grade-linked payout plus mycotoxin dockage: wet or long-stored
           // grain is discounted; dry No. 1 lots are unaffected. Storage
           // temperature comes from the lot's bin/grain seam and only falls
           // back to the neutral provisional value when none was recorded.
-          const mycotoxinRisk = mycotoxinRiskIndex(
-            typeof lot?.moisturePct === 'number' ? lot.moisturePct : 14,
+          // Produce fruit water is not grain moisture: a 14% fallback here
+          // would invent a mycotoxin risk for a null-moisture pumpkin lot.
+          const mycotoxinRisk = isProduceLot
+            ? 0
+            : mycotoxinRiskIndex(
+                typeof lot?.moisturePct === 'number' ? lot.moisturePct : 14,
+                lot === undefined
+                  ? 20
+                  : lotBinTemperatureC(
+                      lot as Parameters<typeof lotBinTemperatureC>[0],
+                    ),
+                lot?.wetHoldingHours ?? 0,
+              );
+          const mycotoxinSuspect =
+            !isProduceLot && mycotoxinRisk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD;
+          const effectiveGrade =
             lot === undefined
-              ? 20
-              : lotBinTemperatureC(
-                  lot as Parameters<typeof lotBinTemperatureC>[0],
-                ),
-            lot?.wetHoldingHours ?? 0,
-          );
-          const mycotoxinSuspect = mycotoxinRisk >= 50;
-          const effectiveGrade = mycotoxinSuspect
-            ? 'sample'
-            : (lot?.grade ?? 'US No. 1');
+              ? mycotoxinSuspect
+                ? 'sample'
+                : 'US No. 1'
+              : effectiveGradeForLot(lot);
           // The lot's settled value already embeds harvest quality, grade and
           // IP/malting premiums. The graded market quote is the floor and the
           // fallback for ungraded lots; no caller mark enters this price.
@@ -422,11 +524,11 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                     .qualityIndex,
                 }
               : {}),
-            basePriceCentsPerUnit: price,
+            basePriceCentsPerUnit: unitPrice,
             grade: mycotoxinSuspect
               ? 'sample'
               : ((lot?.grade as string | null | undefined) ?? undefined),
-            marketPriceCentsPerUnit: price,
+            marketPriceCentsPerUnit: unitPrice,
             counterpartyScore: destStanding.score,
             deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
           });
@@ -457,7 +559,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             );
             if (deliveryQueue.throughput.deferredOfferedBu > 1e-9) {
               return {
-                state,
+                state: preAuditState,
                 code: 'DELIVERY_DEFERRED',
                 data: {
                   crop,
@@ -483,7 +585,8 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   effectivePrice,
                   state.clock,
                   dryingFeeCents,
-                  scaleSettlement.paidQuantityBu,
+                  paidQuantity,
+                  saleMemo,
                 )
               : sellSpotLot(
                   state,
@@ -493,7 +596,8 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   effectivePrice,
                   state.clock,
                   dryingFeeCents,
-                  scaleSettlement.paidQuantityBu,
+                  paidQuantity,
+                  saleMemo,
                 );
           let soldState = recordBuyerSale(
             result.state,
@@ -505,7 +609,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           const friction = spotSaleFrictionCents({
             quantity: result.paidQuantity,
             bidUnitCents: effectivePrice,
-            askUnitCents: price,
+            askUnitCents: unitPrice,
             revenueCents: result.revenueCents,
           });
           if (friction.totalCents > 0) {
@@ -614,7 +718,9 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             state: soldState,
             code: 'OK',
             data: {
-              priceCentsPerUnit: price,
+              priceCentsPerUnit: unitPrice,
+              marketQuoteUnit:
+                lotUnit !== undefined && lotUnit !== 'bu' ? lotUnit : 'bu',
               effectivePriceCentsPerUnit: effectivePrice,
               grade: effectiveGrade,
               ...(certificationPremiumPct > 0
@@ -623,6 +729,17 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               ...(certificationOutcome.fraudCaught
                 ? { certificationFraudCaught: true }
                 : {}),
+              ...(certificationOutcome.premiumWithheldReason === null
+                ? {}
+                : {
+                    premiumWithheldReason:
+                      certificationOutcome.premiumWithheldReason,
+                    recordsIncompleteApplicationIds:
+                      certificationOutcome.recordsIncompleteApplicationIds,
+                    suspendedApplicationIds:
+                      certificationOutcome.suspendedApplicationIds,
+                    enablingTool: 'log_certification_record',
+                  }),
               mycotoxinRisk: Math.round(mycotoxinRisk),
               mycotoxinSuspect,
               grossQuantity: quantity,
@@ -667,7 +784,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           };
         } catch (error) {
           return {
-            state,
+            state: preAuditState,
             code: 'INVALID_SALE',
             data: { message: errorMessage(error) },
           };

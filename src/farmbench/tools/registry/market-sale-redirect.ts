@@ -1,5 +1,6 @@
 /** Unit-aware sale routing for crop lots that reach `sell_product`. */
 
+import { rootAwareSaleRedirect } from '../../engine/application-constraints.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
 /** Redirect payload for a harvest lot, including the lot the caller named. */
@@ -36,13 +37,18 @@ export function cropSaleRedirectFor(
   }
   const unit = named?.unit ?? lots[0]?.unit;
   const bushelOnly = lots.length > 0 && lots.every((lot) => lot.unit === 'bu');
+  const rootRedirect =
+    unit === undefined ? null : rootAwareSaleRedirect(product, unit);
   return {
     code: 'OK',
     product,
     reason: 'crop products are sold through the crop-sale tools',
-    redirect: bushelOnly
-      ? ['sell_spot', 'settle_elevator']
-      : ['sell_spot', 'sell_direct'],
+    redirect:
+      rootRedirect === null
+        ? bushelOnly
+          ? ['sell_spot', 'settle_elevator']
+          : ['sell_spot', 'sell_direct']
+        : [...rootRedirect, 'sell_direct'],
     ...(named === undefined ? {} : { lotId: named.id }),
     ...(unit === undefined ? {} : { unit }),
   };

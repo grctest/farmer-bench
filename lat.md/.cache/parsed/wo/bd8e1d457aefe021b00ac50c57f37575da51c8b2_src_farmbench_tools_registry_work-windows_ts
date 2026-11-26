@@ -1,2 +1,2 @@
-v6:1c93cebebcaa6212480a27ec7398d8299234b676
-{"path":"src/farmbench/tools/registry/work-windows.ts","symbols":[{"name":"workWindowToolEntries","kind":"const","startLine":18,"endLine":62,"signature":"const workWindowToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.127527000000555,"hashMs":0.023332000000664266,"cacheReadMs":2.488375000000815,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.46590700000160723}}
+v6:5aace8bf9a3b467c0f1f8063e048b5b7beeb678a
+{"path":"src/farmbench/tools/registry/work-windows.ts","symbols":[{"name":"workWindowToolEntries","kind":"const","startLine":18,"endLine":66,"signature":"const workWindowToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.2810090000057244,"hashMs":0.02631199999450473,"cacheReadMs":2.2703089999995427,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.44173700000101235}}

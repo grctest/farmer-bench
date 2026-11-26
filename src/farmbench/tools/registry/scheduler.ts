@@ -1,5 +1,6 @@
 /** Defines agent tools for creating, inspecting, and resuming scheduled work. */
 import { errorMessage } from '../../core/errors.ts';
+import { APIARY_CHORE_PHASE_CAP } from '../../engine/apiary-gates.ts';
 import {
   type CalibrationKind,
   calibrationOverdue,
@@ -7,10 +8,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
-import {
-  loggedActionsFor,
-  withAutoRecordedWorkOrders,
-} from '../../engine/operations-log.ts';
+import { withAutoRecordedWorkOrders } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
 import {
   capacityResourcesForState,
@@ -18,6 +16,7 @@ import {
   DEFAULT_CAPACITY_RESOURCES,
   overheadReserveHoursForState,
   ownerHoursForState,
+  parlorHoursForState,
   phaseCapacity,
   resolveOverheadReserveHours,
 } from '../../engine/scheduler/capacity.ts';
@@ -66,6 +65,11 @@ import {
   checkKindForOperation,
   evaluateVerificationCheck,
   recordVerificationOutcome,
+  VERIFY_CHECK_OPERATIONS,
+  VERIFY_MIN_CONDITION,
+  verificationEvidenceForState,
+  verificationOutcomeFor,
+  verificationResourcesForOrder,
 } from '../../engine/verification.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
@@ -73,6 +77,7 @@ import {
   observedWorkWindow,
   workWindowGate,
 } from '../../engine/work-windows.ts';
+import { dutyHoursReservedForState } from '../../engine/workforce.ts';
 import {
   asRecord,
   numberArg,
@@ -177,6 +182,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const resources = capacityResourcesForState(
           state,
           context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+          context?.catalog?.equipment,
         );
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
@@ -235,7 +241,14 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             phase: state.clock.phase,
             windowHours: capacity.windowHours,
-            crewHours: capacity.crewHours,
+            crewHours: Math.max(
+              0,
+              Math.round(
+                (capacity.crewHours - parlorHoursForState(state)) * 1000,
+              ) / 1000,
+            ),
+            milkingHoursReserved: parlorHoursForState(state),
+            dutyHoursReserved: dutyHoursReservedForState(state),
             overheadReserveHours: reserve,
             overheadReserveHoursPerDay: overheadReserveHoursForState(state),
             availableCrewHours: crewAfterReserve.crewHours,
@@ -250,6 +263,16 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               resources.machines - boundMachines.size,
             ),
             schedulableCrew: crewAfterReserve.slots,
+            apiaryChoreCapacity: {
+              directCharge: true,
+              note: 'bee chores mutate apiary state directly and do not bind crew slots',
+              phaseCap: APIARY_CHORE_PHASE_CAP,
+              choresThisPhaseByColony: Object.fromEntries(
+                state.apiary
+                  .filter((entry) => entry.choreCount !== undefined)
+                  .map((entry) => [entry.colony.id, entry.choreCount ?? 0]),
+              ),
+            },
             workOrders: state.workOrders.length,
             queued,
             pausedWeather,
@@ -281,7 +304,14 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         if (operation === 'fertilize') {
           return createFertilizerWorkOrder(state, args, context);
         }
-        return createOperationWorkOrder(state, operation, args);
+        // Published implement capacity must reach the public work-order tool,
+        // not only direct engine callers; otherwise a caller-supplied 6 m width
+        // silently doubles a 3 m subsoiler's acres/hour.
+        return createOperationWorkOrder(state, operation, args, undefined, {
+          ...(context?.catalog?.equipment === undefined
+            ? {}
+            : { equipment: context.catalog.equipment }),
+        });
       },
     },
   },
@@ -516,7 +546,41 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'verify',
       phase: 'M/A/E',
       description:
-        'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.',
+        'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits and bin probes read persisted ration and grain-moisture records; caller readings are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...WORK_ORDER_ID_PROPERTIES,
+          checkKind: {
+            type: 'string',
+            enum: [...VERIFY_CHECK_KINDS],
+          },
+          check_kind: {
+            type: 'string',
+            enum: [...VERIFY_CHECK_KINDS],
+          },
+          check: {
+            type: 'string',
+            enum: [...VERIFY_CHECK_KINDS],
+          },
+          zoneId: { type: 'string' },
+          zone_id: { type: 'string' },
+          machineId: { type: 'string' },
+          machine_id: { type: 'string' },
+          operatorId: { type: 'string' },
+          operator: { type: 'string' },
+          operator_id: { type: 'string' },
+          instructionText: { type: 'string' },
+          rationComponentsFed: { type: 'number' },
+          ration_components_fed: { type: 'number' },
+          rationComponentsExpected: { type: 'number' },
+          ration_components_expected: { type: 'number' },
+          grainMoisturePct: { type: 'number' },
+          grain_moisture_pct: { type: 'number' },
+        },
+        ...WORK_ORDER_ID_ANY_OF,
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const priorId = stringArgAny(
@@ -529,6 +593,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const prior = state.workOrders.find((order) => order.id === priorId);
         if (prior === undefined) {
           return { state, code: 'UNKNOWN_WORK_ORDER', data: { id: priorId } };
+        }
+        if (prior.status !== 'complete') {
+          return {
+            state,
+            code: 'WORK_ORDER_NOT_COMPLETE',
+            data: {
+              id: prior.id,
+              status: prior.status,
+              requiredStatus: 'complete',
+            },
+          };
         }
         // REALISM: I — additive per-zone scoping (read-only validation).
         const verifyZoneId = stringArgAny(input, 'zoneId', 'zone_id');
@@ -569,15 +644,44 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const recorded = verificationOutcomeFor(state, prior.id, checkKind);
+        if (recorded !== undefined) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              orderId: recorded.verifyOrderId,
+              priorOrderId: prior.id,
+              fieldId: prior.fieldId,
+              ...(verifyZoneId.length === 0 ? {} : { zoneId: verifyZoneId }),
+              checkKind: recorded.checkKind,
+              finding: recorded.finding,
+              reasons: recorded.reasons,
+              reworkHours: recorded.reworkHours,
+              duplicate: true,
+            },
+          };
+        }
+        const calibrationKind: CalibrationKind | null =
+          calibrationKindForCheck(checkKind);
+        const standalone =
+          calibrationKind === null &&
+          VERIFY_CHECK_OPERATIONS[checkKind] === undefined;
         const machineId = stringArgAny(input, 'machineId', 'machine_id');
         const machine = state.machinery.machines.find(
           (candidate) => candidate.machineId === machineId,
         );
-        if (machine === undefined) {
-          return { state, code: 'UNKNOWN_ID', data: { machineId } };
-        }
-        if (machine.condition <= 0 || machine.outOfService === true) {
-          return { state, code: 'MACHINE_OUT_OF_SERVICE', data: { machineId } };
+        if (!standalone) {
+          if (machine === undefined) {
+            return { state, code: 'UNKNOWN_ID', data: { machineId } };
+          }
+          if (machine.condition <= 0 || machine.outOfService === true) {
+            return {
+              state,
+              code: 'MACHINE_OUT_OF_SERVICE',
+              data: { machineId },
+            };
+          }
         }
         const operatorId = stringArgAny(
           input,
@@ -605,56 +709,37 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             data: { operatorId, fatigue: worker.fatigue },
           };
         }
-        // Behind-the-machine checks consume the calibration debit, not a
-        // parallel engine: an overdue planter/sprayer/combine routine behind
-        // the matching check is itself a first-pass finding. Machines that
-        // never entered the calibration regime (no stamped debit, same gate
-        // as the machinery tick) are judged on settings alone. Standalone
-        // audits (feed_audit, calibration_check) carry no calibration debit.
-        const calibrationKind: CalibrationKind | null =
-          calibrationKindForCheck(checkKind);
-        // Standalone audits read agent-measured context: the ration counted
-        // at the bunk (feed_audit) and the metered grain moisture (bin_probe).
-        const rationFed = numberArg(
-          input,
-          'rationComponentsFed',
-          numberArg(input, 'ration_components_fed', Number.NaN),
+        // Quality gates grade the work's own machine and operator when the
+        // order still carries them; a completed order releases its bindings,
+        // so only then does the booked inspector supply the fallback.
+        const workResources = verificationResourcesForOrder(
+          state,
+          checkKind,
+          prior,
         );
-        const rationExpected = numberArg(
-          input,
-          'rationComponentsExpected',
-          numberArg(input, 'ration_components_expected', Number.NaN),
-        );
-        const grainMoisture = numberArg(
-          input,
-          'grainMoisturePct',
-          numberArg(input, 'grain_moisture_pct', Number.NaN),
-        );
+        const evidence = verificationEvidenceForState(state, checkKind, prior);
+        const loggedActions = (state.extendedSystems?.operationsLog ?? [])
+          .filter((entry) => entry.targetId === prior.fieldId)
+          .map((entry) => entry.action);
         const outcome = evaluateVerificationCheck({
           checkKind,
-          machineCondition: machine.condition,
+          machineCondition:
+            workResources.machineCondition ??
+            machine?.condition ??
+            VERIFY_MIN_CONDITION,
           effectData: prior.effectData,
-          workerSkill: worker?.skill ?? 1.5,
+          workerSkill: workResources.workerSkill ?? worker?.skill ?? 1.5,
           calibrationOverdue:
-            calibrationKind === null || machine.calibrationDays === undefined
+            workResources.calibrationOverdue ??
+            (calibrationKind === null || machine?.calibrationDays === undefined
               ? undefined
               : calibrationOverdue(
                   calibrationKind,
                   machine.calibrationDays[calibrationKind],
                   dayOrdinal(state.clock.yearIndex, state.clock.day),
-                ),
-          auditReadings: {
-            ...(Number.isFinite(rationFed)
-              ? { rationComponentsFed: rationFed }
-              : {}),
-            ...(Number.isFinite(rationExpected)
-              ? { rationComponentsExpected: rationExpected }
-              : {}),
-            ...(Number.isFinite(grainMoisture)
-              ? { grainMoisturePct: grainMoisture }
-              : {}),
-          },
-          loggedActions: loggedActionsFor(state),
+                )),
+          auditReadings: evidence.auditReadings,
+          loggedActions,
           state,
         });
         const field = state.fields.find(
@@ -686,7 +771,11 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         verify = completeWorkOrder(
           advanceWorkOrder(
             activateWorkOrder(
-              reserveWorkOrder(verify, machineId, operatorId),
+              reserveWorkOrder(
+                verify,
+                machineId.length > 0 ? machineId : 'STANDALONE-AUDIT',
+                operatorId,
+              ),
               state.clock.ticks,
             ),
             hoursNeeded,
@@ -918,7 +1007,13 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
         };
         next = withAutoRecordedWorkOrders(next);
-        next = recordVerificationOutcome(next, checkKind, outcome);
+        next = recordVerificationOutcome(
+          next,
+          checkKind,
+          outcome,
+          prior.id,
+          verifyId,
+        );
         return {
           state: next,
           code: 'OK',

@@ -8,9 +8,23 @@
 // @lat: [[information-programs#Professional consultations]]
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import { addInfoDays } from './info-state.ts';
+import { buildCashFlowReport } from './financial-report.ts';
+import { adviceSource } from './info-network.ts';
+import { addInfoDays, infoNotExpired } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { LENDER_FILED_DOC_PREFIX } from './lender.ts';
+import { assessCopperRisk } from './livestock-nutrition.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  counterpartyReputationMultipliers,
+  getReputationScore,
+  reputationBand,
+  reputationServiceFeeMultiplier,
+  reputationTermsMultiplier,
+} from './reputation.ts';
 import type { FarmState } from './state/types.ts';
+import { taxElectionState } from './tax.ts';
 
 /** Published specialists with provisional fee/latency/accuracy bands. */
 export const SPECIALISTS = {
@@ -74,10 +88,50 @@ export function isSpecialistId(value: string): value is SpecialistId {
 
 /** Bounded number of retained consultations. */
 export const MAX_CONSULTATIONS = 24;
-/** Per-run cap on consults from one specialist (no free omniscience). */
+/**
+ * Per-year cap on consults from one specialist (no free omniscience).
+ * Purpose: leaves second-year headroom so an annual engagement can repeat.
+ * Owner: consultation domain. Sync: matches assertConsultationState's grouped cap.
+ */
 export const MAX_CONSULTS_PER_SPECIALIST = 6;
 /** Minimum free-text brief length for a useful answer. */
 export const MIN_BRIEF_CHARS = 12;
+/** Days a paid reply remains usable as an input to a downstream gate. */
+export const STALE_ADVICE_DAYS = 90;
+/** Bounded window in which an identical brief counts as the same request. */
+export const DUPLICATE_BRIEF_WINDOW_DAYS = STALE_ADVICE_DAYS;
+
+/**
+ * State-derived verdict on a reviewed contract.
+ * Purpose: the persisted outcome a gate reads instead of a caller-supplied
+ * label. Owner: consultation domain. Sync: derived from confidence and
+ * suggestion at reply time; never accepted from tool arguments.
+ */
+export const CONTRACT_REVIEW_VERDICTS = [
+  'clear',
+  'downgraded',
+  'blocked',
+] as const;
+/** One contract-review verdict. */
+export type ContractReviewVerdict = (typeof CONTRACT_REVIEW_VERDICTS)[number];
+
+/** Derives a contract-review verdict from a resolved reply's persisted draw. */
+export function contractReviewVerdict(
+  confidence: number | undefined,
+  suggestion: ConsultSuggestion | undefined,
+): ContractReviewVerdict {
+  if (suggestion === 'seek_second_opinion' || (confidence ?? 1) < 0.6) {
+    return 'blocked';
+  }
+  if ((confidence ?? 1) < 0.75) return 'downgraded';
+  return 'clear';
+}
+/**
+ * Minimum state-derived finance advice quality that earns a lender document key.
+ * Purpose: a low-confidence accountant reply must not satisfy the projection gate.
+ * Owner: consultation domain. Sync: file_lender_package verifies deliverable quality.
+ */
+export const MIN_PROJECTION_QUALITY = 0.5;
 
 /** Closed vocabulary of advice topics a specialist can address. */
 export const CONSULT_TOPICS = [
@@ -118,6 +172,34 @@ export const CONSULT_SUGGESTIONS = [
 /** One suggestion. */
 export type ConsultSuggestion = (typeof CONSULT_SUGGESTIONS)[number];
 
+/**
+ * Confident replies choose from these concrete actions. A conflicted
+ * specialist's published bias tilts the draw toward the treatment end, so the
+ * advertised accuracy/bias model changes the advice, not just its confidence.
+ */
+export const CONFIDENT_CONSULT_SUGGESTIONS = [
+  'treat',
+  'change_plan',
+  'investigate',
+  'no_action',
+] as const satisfies readonly ConsultSuggestion[];
+
+/** Kind of state-derived artifact a resolved finance consult produces. */
+export type ConsultDeliverableKind = 'cash_flow_projection';
+
+/**
+ * A state-derived artifact attached to a resolved consultation reply.
+ * Purpose: gives the accountant's fee a consumable output for the lender gate.
+ * Owner: consultation domain. Sync: documentKey is the verified lender_doc key.
+ */
+export interface ConsultationDeliverable {
+  readonly kind: ConsultDeliverableKind;
+  readonly basisYearIndex: number;
+  readonly basisDay: number;
+  readonly documentKey: string;
+  readonly quality: number;
+}
+
 /** One paid consultation request and its eventual reply. */
 export interface ConsultationRecord {
   readonly id: string;
@@ -133,6 +215,36 @@ export interface ConsultationRecord {
   readonly confidence?: number | undefined;
   readonly suggestion?: ConsultSuggestion | undefined;
   readonly conflictOfInterest: boolean;
+  /**
+   * Durable disclosure that a conflicted specialist's advice was discounted.
+   * Purpose: lets a disclosed-bias reply still be executable without hiding the
+   * conflict from a downstream gate. Owner: consultation domain. Sync: written
+   * from `SPECIALISTS[id].conflict` at reply time, never from tool arguments.
+   */
+  readonly conflictNoted?: boolean | undefined;
+  /**
+   * Idempotency stamp for a consumed nutritionist ration recommendation.
+   * Purpose: a resolved reply can change a herd's ration/inventory value once,
+   * so repeated apply calls cannot double-charge feed. Owner: consultation
+   * domain. Sync: set only by applyNutritionistAdvice alongside the herd write.
+   */
+  readonly adviceApplied?: boolean | undefined;
+  readonly requestKey?: string | undefined;
+  readonly deliverable?: ConsultationDeliverable | undefined;
+  /** First date on which this advice is stale; absent on legacy snapshots. */
+  readonly expiresYearIndex?: number | undefined;
+  /** Day-of-year counterpart of `expiresYearIndex`. */
+  readonly expiresDay?: number | undefined;
+  /** State-derived verdict for a resolved `contract` consult. */
+  readonly contractReview?: ContractReviewVerdict | undefined;
+  /** Non-conflicted review that can clear a conflict-driven crop hold. */
+  readonly secondOpinion?:
+    | {
+        readonly sourceId: string;
+        readonly confidence: number;
+        readonly cleared: boolean;
+      }
+    | undefined;
 }
 
 /** Optional farm-level consultation state. */
@@ -186,9 +298,15 @@ export function requestConsultation(
   topic: string,
   brief: string,
   clock: SimClock,
+  requestKey?: string,
 ): ConsultationResult {
   if (!isSpecialistId(specialistId)) {
-    return { ok: false, state, code: 'UNKNOWN_PRODUCT' };
+    return {
+      ok: false,
+      state,
+      code: 'UNKNOWN_SPECIALIST',
+      data: { specialistId },
+    };
   }
   if (!(CONSULT_TOPICS as readonly string[]).includes(topic)) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
@@ -206,42 +324,119 @@ export function requestConsultation(
       },
     };
   }
+  if (topic === 'health' && state.livestock.length === 0) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'topic',
+        reason: 'health consult requires livestock',
+        specialistId,
+        topic,
+      },
+    };
+  }
   const trimmed = brief.trim();
   if (trimmed.length < MIN_BRIEF_CHARS) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
   const requests = consultationsFor(state);
+  if (
+    requestKey !== undefined &&
+    requests.some((item) => item.requestKey === requestKey)
+  ) {
+    return {
+      ok: false,
+      state,
+      code: 'DUPLICATE_CONSULT',
+      data: { requestKey, specialistId },
+    };
+  }
+  const requestedAbsolute = clock.yearIndex * 365 + clock.day;
+  const duplicate = requests.find(
+    (item) =>
+      item.specialistId === specialistId &&
+      item.topic === topic &&
+      item.brief === trimmed.slice(0, 500) &&
+      Math.abs(
+        requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay),
+      ) > 0 &&
+      Math.abs(
+        requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay),
+      ) <= DUPLICATE_BRIEF_WINDOW_DAYS,
+  );
+  if (duplicate !== undefined) {
+    return {
+      ok: false,
+      state,
+      code: 'DUPLICATE_CONSULT',
+      data: { id: duplicate.id, specialistId, topic },
+    };
+  }
   if (requests.length >= MAX_CONSULTATIONS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   if (
-    requests.filter((item) => item.specialistId === specialistId).length >=
-    MAX_CONSULTS_PER_SPECIALIST
+    requests.filter(
+      (item) =>
+        item.specialistId === specialistId &&
+        item.requestedYearIndex === clock.yearIndex,
+    ).length >= MAX_CONSULTS_PER_SPECIALIST
   ) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   const specialist = SPECIALISTS[specialistId];
-  if (state.finance.cashCents < specialist.costCents) {
+  // The vet's persisted standing, never a caller argument, prices the booking.
+  const feeMultiplier =
+    specialistId === 'vet'
+      ? reputationServiceFeeMultiplier(
+          getReputationScore(state, COUNTERPARTY.vet),
+        )
+      : 1;
+  const feeCents = Math.max(
+    1,
+    Math.round(specialist.costCents * feeMultiplier),
+  );
+  if (state.finance.cashCents < feeCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const arrival = addInfoDays(
     { yearIndex: clock.yearIndex, day: clock.day },
     specialist.lagDays,
   );
-  // Brief quality rewards detail; it amplifies the specialist's accuracy.
+  if (arrival.yearIndex > clock.yearIndex) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'arrivalYearIndex',
+        reason: 'reply would fall outside the 365-day run horizon',
+        arrivalYearIndex: arrival.yearIndex,
+        arrivalDay: arrival.day,
+      },
+    };
+  }
+  // Brief quality rewards detail with a bounded discount: skill is
+  // accuracy * briefQuality, so a longer brief never exceeds published accuracy.
   const briefQuality = Math.min(1, Math.max(0.5, 0.6 + trimmed.length / 200));
+  const expiry = addInfoDays(arrival, STALE_ADVICE_DAYS);
   const record: ConsultationRecord = {
     id: `CONSULT-${clock.yearIndex}-${clock.day}-${requests.length}`,
     specialistId,
     topic: topic as ConsultTopic,
     brief: trimmed.slice(0, 500),
-    costCents: specialist.costCents,
+    costCents: feeCents,
     requestedYearIndex: clock.yearIndex,
     requestedDay: clock.day,
     arrivalYearIndex: arrival.yearIndex,
     arrivalDay: arrival.day,
     briefQuality,
     conflictOfInterest: specialist.conflict,
+    requestKey,
+    expiresYearIndex: expiry.yearIndex,
+    expiresDay: expiry.day,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -251,33 +446,72 @@ export function requestConsultation(
       {
         accountId: 'professional_fees',
         direction: 'debit',
-        amountCents: specialist.costCents,
+        amountCents: feeCents,
       },
       {
         accountId: 'cash',
         direction: 'credit',
-        amountCents: specialist.costCents,
+        amountCents: feeCents,
       },
     ],
   );
+  let booked: FarmState = {
+    ...withConsultations(state, [...requests, record]),
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  if (specialistId === 'vet') {
+    booked = adjustReputation(
+      booked,
+      COUNTERPARTY.vet,
+      1,
+      'consultation booked',
+      clock,
+    );
+  }
+  if (specialistId === 'agronomist') {
+    booked = adjustReputation(
+      adjustReputation(
+        booked,
+        COUNTERPARTY.agronomist,
+        1,
+        'consultation booked',
+        clock,
+      ),
+      COUNTERPARTY.cropConsultant,
+      1,
+      'consultation booked',
+      clock,
+    );
+  }
+  if (specialistId === 'nutritionist') {
+    booked = adjustReputation(
+      booked,
+      COUNTERPARTY.nutritionist,
+      1,
+      'consultation booked',
+      clock,
+    );
+  }
   return {
     ok: true,
-    state: {
-      ...withConsultations(state, [...requests, record]),
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-    },
-    data: { id: record.id, costCents: specialist.costCents },
+    state: booked,
+    data: { id: record.id, costCents: feeCents },
   };
 }
 
 /**
- * Resolves due replies on the `consult.reliability` stream. The suggestion
- * and confidence are noisy functions of the brief and the specialist's
- * published accuracy/bias — hidden farm truth is never published directly.
+ * Resolves due replies on the `consult.reliability` stream. Accuracy, bias and
+ * brief quality govern confidence and the choice of `seek_second_opinion`; they
+ * are advisory and are never checked against hidden herd truth. The suggestion
+ * is bounded and derived from the brief and the published reliability model, so
+ * a paid reply cannot publish ground truth. Persisted vet standing scales the
+ * confidence of vet replies and moves on settlement. Accountant finance replies
+ * additionally derive a quality-graded projection from recorded basis, ledger
+ * and inventory, writing a verified lender document key when quality suffices.
  */
 export function advanceConsultationNight(
   state: FarmState,
@@ -287,6 +521,9 @@ export function advanceConsultationNight(
   const requests = consultationsFor(state);
   if (requests.length === 0) return state;
   const now = clock.yearIndex * 365 + clock.day;
+  const vetTerms = reputationTermsMultiplier(
+    getReputationScore(state, COUNTERPARTY.vet),
+  );
   let changed = false;
   const resolved = requests.map((request) => {
     if (
@@ -305,22 +542,62 @@ export function advanceConsultationNight(
       0,
     );
     const skill = specialist.accuracy * request.briefQuality;
+    const terms = request.specialistId === 'vet' ? vetTerms : 1;
     const confidence = Math.max(
       0.3,
       Math.min(
         1,
-        Math.round((skill - specialist.bias + (draw - 0.5) * 0.2) * 1000) /
-          1000,
+        Math.round(
+          (skill - specialist.bias + (draw - 0.5) * 0.2) * terms * 1000,
+        ) / 1000,
       ),
     );
-    // A low-confidence or biased reply recommends verification; a high one
-    // picks a concrete action from the closed vocabulary.
-    const index = Math.floor(draw * CONSULT_SUGGESTIONS.length);
-    const suggestion: ConsultSuggestion =
-      confidence < 0.6 || specialist.conflict
+    // Low confidence recommends verification. Published bias shifts the draw
+    // of a confident reply toward treatment/plan actions; conflict is disclosed
+    // on the record rather than vetoing every answer from a conflicted source.
+    const biasShift = specialist.conflict ? specialist.bias : 0;
+    const actionDraw = Math.min(0.999, Math.max(0, draw - biasShift));
+    const index = Math.floor(actionDraw * CONFIDENT_CONSULT_SUGGESTIONS.length);
+    let suggestion: ConsultSuggestion =
+      confidence < 0.6
         ? 'seek_second_opinion'
-        : (CONSULT_SUGGESTIONS[index] ?? 'investigate');
-    return { ...request, confidence, suggestion };
+        : (CONFIDENT_CONSULT_SUGGESTIONS[index] ?? 'investigate');
+    let deliverable: ConsultationDeliverable | undefined;
+    if (request.specialistId === 'accountant' && request.topic === 'finance') {
+      const election = taxElectionState(state);
+      const cashFlow = buildCashFlowReport(state.ledger);
+      const grounding = Math.min(
+        1,
+        0.6 +
+          (election.eligibleSpendCents > 0 ? 0.15 : 0) +
+          (cashFlow.postingCount > 0 ? 0.15 : 0) +
+          (state.inventory.length > 0 ? 0.1 : 0),
+      );
+      const quality = Math.round(confidence * grounding * 1000) / 1000;
+      deliverable = {
+        kind: 'cash_flow_projection',
+        basisYearIndex: state.clock.yearIndex,
+        basisDay: state.clock.day,
+        documentKey: `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:${request.id}`,
+        quality,
+      };
+      suggestion =
+        quality < 0.6
+          ? 'seek_second_opinion'
+          : cashFlow.netCents >= 0
+            ? 'no_action'
+            : 'change_plan';
+    }
+    return {
+      ...request,
+      confidence,
+      suggestion,
+      ...(specialist.conflict ? { conflictNoted: true } : {}),
+      ...(deliverable === undefined ? {} : { deliverable }),
+      ...(request.topic === 'contract'
+        ? { contractReview: contractReviewVerdict(confidence, suggestion) }
+        : {}),
+    };
   });
   if (!changed) return state;
   const due = resolved.filter(
@@ -328,8 +605,28 @@ export function advanceConsultationNight(
       request.suggestion !== undefined &&
       requests.find((old) => old.id === request.id)?.suggestion === undefined,
   );
-  return {
+  const existingApplications = state.programsState?.applications ?? [];
+  const projectionKeys = due
+    .filter(
+      (request) =>
+        request.deliverable !== undefined &&
+        request.deliverable.quality >= MIN_PROJECTION_QUALITY,
+    )
+    .map((request) => request.deliverable?.documentKey)
+    .filter((key): key is string => key !== undefined);
+  const addedProjectionKeys = projectionKeys.filter(
+    (key) => !existingApplications.includes(key),
+  );
+  let settled: FarmState = {
     ...withConsultations(state, resolved),
+    ...(addedProjectionKeys.length > 0
+      ? {
+          programsState: {
+            applications: [...existingApplications, ...addedProjectionKeys],
+            funds: state.programsState?.funds ?? {},
+          },
+        }
+      : {}),
     notices: [
       ...state.notices,
       ...due.map((request) => ({
@@ -342,28 +639,804 @@ export function advanceConsultationNight(
       })),
     ],
   };
+  const deltas = new Map<string, number>();
+  const addDelta = (counterparty: string, delta: number): void => {
+    deltas.set(counterparty, (deltas.get(counterparty) ?? 0) + delta);
+  };
+  for (const request of due) {
+    const delta = request.suggestion === 'seek_second_opinion' ? -1 : 1;
+    if (request.specialistId === 'vet') {
+      addDelta(COUNTERPARTY.vet, delta);
+    }
+    if (request.specialistId === 'agronomist') {
+      addDelta(COUNTERPARTY.agronomist, delta);
+      addDelta(COUNTERPARTY.cropConsultant, delta);
+    }
+    if (request.specialistId === 'nutritionist') {
+      addDelta(COUNTERPARTY.nutritionist, delta);
+    }
+  }
+  for (const [counterparty, delta] of deltas) {
+    settled = adjustReputation(
+      settled,
+      counterparty,
+      delta,
+      'consultation settled',
+      clock,
+    );
+  }
+  return settled;
 }
 
-/** Outstanding and ready consultations for the agent. */
-export function consultationAlerts(state: FarmState): readonly {
+/**
+ * Result of consuming a resolved nutritionist ration recommendation.
+ * Purpose: carries the state-derived ration decision to callers and regression
+ * tests. Owner: consultation domain. Sync: feed value comes only from backed
+ * inventory lots and the herd write is guarded by `adviceApplied`.
+ */
+export type AdviceApplicationResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly consultationId: string;
+        readonly herdId: string;
+        readonly suggestion: ConsultSuggestion;
+        readonly confidence: number;
+        readonly rationId: string | null;
+        readonly components: readonly string[];
+        readonly feedValueCents: number;
+        readonly copperChecked: boolean;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
+
+/** Feed SKUs a nutritionist ration may legitimately draw from inventory. */
+const RATION_FEED_PRODUCT_IDS: ReadonlySet<string> = new Set([
+  'cattle-grain',
+  'layer-ration',
+  'soy-meal',
+  'mineral-mix',
+  'sheep-mineral',
+  'tmr-ration',
+  'hay',
+  'silage',
+  'fodder-roots',
+  'broiler-starter',
+  'broiler-grower',
+  'broiler-finisher',
+]);
+
+/**
+ * Applies one resolved nutritionist nutrition reply to a real herd ration.
+ * Purpose: connects the paid advice to feed inventory, mineral and ration state
+ * so the fee buys an executable decision instead of a stored string. Owner:
+ * consultation domain. Sync: components, ration id and feed cost are derived
+ * from the persisted reply and backed lots, never from tool arguments; a
+ * copper-bearing component is gated by `assessCopperRisk` before any write.
+ */
+export function applyNutritionistAdvice(
+  state: FarmState,
+  consultationId: string,
+): AdviceApplicationResult {
+  const requests = consultationsFor(state);
+  const record = requests.find((item) => item.id === consultationId);
+  if (record === undefined) {
+    return {
+      ok: false,
+      state,
+      code: 'NOT_FOUND',
+      data: { id: consultationId },
+    };
+  }
+  if (
+    record.specialistId !== 'nutritionist' ||
+    record.topic !== 'nutrition' ||
+    record.suggestion === undefined
+  ) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        id: consultationId,
+        reason: 'no resolved nutritionist nutrition reply',
+      },
+    };
+  }
+  if (record.adviceApplied === true) {
+    return {
+      ok: false,
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { id: consultationId },
+    };
+  }
+  const confidence = record.confidence ?? 0;
+  const planChange =
+    confidence >= 0.6 &&
+    (record.suggestion === 'change_plan' || record.suggestion === 'treat');
+  const herd =
+    state.livestock.find((candidate) => candidate.speciesId === 'dairy_cow') ??
+    state.livestock[0];
+  if (herd === undefined) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'no herd to receive the ration' },
+    };
+  }
+  const feedLots = state.inventory.filter(
+    (lot) =>
+      lot.unit === 'kg' &&
+      lot.quantity > 0 &&
+      RATION_FEED_PRODUCT_IDS.has(lot.productId),
+  );
+  if (feedLots.length === 0) {
+    return {
+      ok: false,
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { reason: 'no backed feed lot for the ration' },
+    };
+  }
+  const mineralLot = feedLots.find(
+    (lot) =>
+      lot.productId === 'mineral-mix' || lot.productId === 'sheep-mineral',
+  );
+  const selectedLots = [
+    ...feedLots.filter((lot) => lot !== mineralLot).slice(0, 2),
+    ...(mineralLot === undefined ? [] : [mineralLot]),
+  ];
+  let copperChecked = false;
+  for (const lot of selectedLots) {
+    if (lot.productId !== 'mineral-mix' && lot.productId !== 'sheep-mineral') {
+      continue;
+    }
+    copperChecked = true;
+    const risk = assessCopperRisk({
+      speciesId: herd.speciesId,
+      productId: lot.productId,
+      quantityKg: Math.min(1, lot.quantity),
+      head: Math.max(1, herd.head),
+    });
+    if (risk.poisoned) {
+      return {
+        ok: false,
+        state,
+        code: 'COPPER_RISK',
+        data: {
+          id: consultationId,
+          lotId: lot.id,
+          band: risk.band,
+          note: risk.note,
+          enablingTool: 'assess_copper_risk',
+        },
+      };
+    }
+  }
+  const markApplied = (next: FarmState): FarmState =>
+    withConsultations(
+      next,
+      requests.map((item) =>
+        item.id === consultationId ? { ...item, adviceApplied: true } : item,
+      ),
+    );
+  if (!planChange) {
+    return {
+      ok: true,
+      state: markApplied(state),
+      data: {
+        consultationId,
+        herdId: herd.id,
+        suggestion: record.suggestion,
+        confidence,
+        rationId: null,
+        components: [],
+        feedValueCents: 0,
+        copperChecked,
+      },
+    };
+  }
+  const takeKg = Math.max(1, Math.min(8, Math.round(confidence * 8)));
+  const takeByLot = new Map<string, number>();
+  let totalKg = 0;
+  let feedValueCents = 0;
+  for (const lot of selectedLots) {
+    const take = Math.min(takeKg, Math.floor(lot.quantity));
+    if (take < 1) continue;
+    takeByLot.set(lot.id, take);
+    totalKg += take;
+    feedValueCents +=
+      lot.quantity <= take
+        ? lot.valueCents
+        : Math.round((lot.valueCents * take) / lot.quantity);
+  }
+  if (totalKg <= 0) {
+    return {
+      ok: false,
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { reason: 'feed lots cannot cover a whole kilogram' },
+    };
+  }
+  const inventory = state.inventory
+    .map((lot) => {
+      const take = takeByLot.get(lot.id) ?? 0;
+      if (take < 1) return lot;
+      const valueTaken =
+        lot.quantity <= take
+          ? lot.valueCents
+          : Math.round((lot.valueCents * take) / lot.quantity);
+      return {
+        ...lot,
+        quantity: Math.round((lot.quantity - take) * 100) / 100,
+        valueCents: Math.max(0, lot.valueCents - valueTaken),
+      };
+    })
+    .filter((lot) => lot.quantity > 1e-9);
+  const rationId = `RATION-${record.id}-${record.suggestion}`;
+  const components = selectedLots
+    .filter((lot) => (takeByLot.get(lot.id) ?? 0) >= 1)
+    .map((lot) => lot.productId);
+  const livestock = state.livestock.map((candidate) =>
+    candidate.id === herd.id
+      ? {
+          ...candidate,
+          feedReserveKg:
+            Math.round(((candidate.feedReserveKg ?? 0) + totalKg) * 100) / 100,
+          feedReserveValueCents:
+            (candidate.feedReserveValueCents ?? 0) + feedValueCents,
+          feedLot: {
+            ...(candidate.feedLot ?? {}),
+            rationId,
+            feedLotId:
+              selectedLots.find((lot) => (takeByLot.get(lot.id) ?? 0) >= 1)
+                ?.id ?? '',
+            components,
+            lastRationChangeYearIndex: state.clock.yearIndex,
+            lastRationChangeDay: state.clock.day,
+          },
+          minerals: {
+            ...(candidate.minerals ?? {}),
+            lastSupplementedYearIndex: state.clock.yearIndex,
+            lastSupplementedDay: state.clock.day,
+            deficiencyFlags: [],
+          },
+        }
+      : candidate,
+  );
+  return {
+    ok: true,
+    state: markApplied({ ...state, inventory, livestock }),
+    data: {
+      consultationId,
+      herdId: herd.id,
+      suggestion: record.suggestion,
+      confidence,
+      rationId,
+      components,
+      feedValueCents,
+      copperChecked,
+    },
+  };
+}
+
+/**
+ * Resolves a crop consult's second opinion against the non-conflicted
+ * extension source. Purpose: gives a conflict-verification hold a bounded,
+ * state-derived recovery instead of a permanent spray lockout. Owner:
+ * consultation domain. Sync: the clearance confidence comes from the published
+ * source table and the seeded stream, never from caller arguments.
+ */
+export function resolveSecondOpinion(
+  state: FarmState,
+  id: string,
+  clock: SimClock,
+  seed: string,
+): ConsultationResult {
+  const requests = consultationsFor(state);
+  const target = requests.find((request) => request.id === id);
+  if (target === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND', data: { id } };
+  }
+  if (
+    target.specialistId !== 'agronomist' ||
+    target.topic !== 'crop' ||
+    target.suggestion === undefined ||
+    target.secondOpinion !== undefined
+  ) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED', data: { id } };
+  }
+  const source = adviceSource('extension_bulletin');
+  const draw = uniform(
+    seed,
+    'consult.reliability',
+    clock.day,
+    `second:${id}`,
+    0,
+  );
+  const confidence = Math.max(
+    0.3,
+    Math.min(
+      1,
+      Math.round((source.accuracy - source.bias + (draw - 0.5) * 0.1) * 1000) /
+        1000,
+    ),
+  );
+  return {
+    ok: true,
+    state: withConsultations(
+      state,
+      requests.map((request) =>
+        request.id === id
+          ? {
+              ...request,
+              secondOpinion: {
+                sourceId: source.id,
+                confidence,
+                cleared: confidence >= 0.6,
+              },
+            }
+          : request,
+      ),
+    ),
+    data: { id, costCents: 0 },
+  };
+}
+
+/**
+ * Next enabling tool a consult points the agent toward.
+ * Purpose: turns a paid advisory request or reply into an actionable next step
+ * without publishing hidden truth; health advice routes to the vet procedure,
+ * and crop suggestions name the real gated tool that must still be invoked.
+ * Owner: consultation domain. Sync: must name a registered tool/action.
+ */
+export function consultEnablingTool(request: ConsultationRecord): string {
+  if (request.topic === 'health') return 'manage_livestock action=call_vet';
+  switch (request.suggestion) {
+    case 'treat':
+      return 'spray_field';
+    case 'change_plan':
+      return 'record_crop_plan';
+    case 'investigate':
+      return 'scout_field';
+    case 'seek_second_opinion':
+      return 'manage_consultation action=resolve_second_opinion';
+    case 'no_action':
+      return 'none';
+    default:
+      return 'manage_consultation action=status';
+  }
+}
+
+/**
+ * Whether a resolved reply is still fresh enough to gate a decision.
+ * Purpose: keeps stale advice out of downstream gates and names the rebooking
+ * tool. Owner: consultation domain. Sync: legacy records without an expiry
+ * stay fresh so older snapshots remain valid.
+ */
+export function consultationIsFresh(
+  request: ConsultationRecord,
+  current: { readonly yearIndex: number; readonly day: number },
+): boolean {
+  if (
+    request.expiresYearIndex === undefined ||
+    request.expiresDay === undefined
+  ) {
+    return true;
+  }
+  return infoNotExpired(
+    {
+      expiresYearIndex: request.expiresYearIndex,
+      expiresDay: request.expiresDay,
+    },
+    current,
+  );
+}
+
+/**
+ * Whether a stored consultation reply is still fresh at the supplied clock.
+ * Purpose: lets gates and readouts ask about one reply by id without reaching
+ * into the record shape. Owner: consultation domain. Sync: delegates entirely
+ * to `consultationIsFresh`, so legacy snapshots stay fresh.
+ */
+export function consultationAdviceFresh(
+  state: FarmState,
+  id: string,
+  clock: { readonly yearIndex: number; readonly day: number },
+): boolean {
+  const request = consultationsFor(state).find((item) => item.id === id);
+  return request === undefined ? false : consultationIsFresh(request, clock);
+}
+
+/**
+ * Latest resolved union-rep labour advice with its state-derived freshness.
+ * Purpose: gives a paid labour consult one authority for wage gates and readouts.
+ * Owner: consultation domain. Sync: derived only from persisted records and the
+ * run clock; legacy records without an expiry stay fresh for snapshot safety.
+ */
+export function unionRepLabourAdvice(state: FarmState):
+  | {
+      readonly id: string;
+      readonly confidence: number;
+      readonly suggestion: ConsultSuggestion;
+      readonly stale: boolean;
+    }
+  | undefined {
+  const latest = consultationsFor(state)
+    .filter(
+      (request) =>
+        request.specialistId === 'union_rep' &&
+        request.topic === 'labour' &&
+        request.suggestion !== undefined,
+    )
+    .sort(
+      (left, right) =>
+        right.arrivalYearIndex * 365 +
+        right.arrivalDay -
+        (left.arrivalYearIndex * 365 + left.arrivalDay),
+    )[0];
+  if (latest === undefined || latest.suggestion === undefined) return undefined;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const expires =
+    latest.expiresYearIndex === undefined || latest.expiresDay === undefined
+      ? Number.POSITIVE_INFINITY
+      : latest.expiresYearIndex * 365 + latest.expiresDay;
+  return {
+    id: latest.id,
+    confidence: latest.confidence ?? 0,
+    suggestion: latest.suggestion,
+    stale: now >= expires,
+  };
+}
+
+/**
+ * Wage decision gate derived from the latest union-rep labour advice.
+ * Purpose: converts a poor or stale paid reply into a real payroll block instead
+ * of a stored label, without touching any caller-supplied wage amount.
+ * Owner: consultation domain. Sync: absent advice is neutral; every block names
+ * the rebooking tool `manage_consultation`.
+ */
+export function unionRepLabourBlock(state: FarmState): {
+  readonly code: 'ADVICE_EXPIRED' | 'BELOW_ACTION_THRESHOLD';
+  readonly enablingTool: 'manage_consultation';
+  readonly reason: string;
+  readonly consultId: string;
+} | null {
+  const advice = unionRepLabourAdvice(state);
+  if (advice === undefined) return null;
+  if (advice.stale) {
+    return {
+      code: 'ADVICE_EXPIRED',
+      enablingTool: 'manage_consultation',
+      reason: `union-rep advice ${advice.id} is stale; rebook before setting wages`,
+      consultId: advice.id,
+    };
+  }
+  if (advice.suggestion === 'seek_second_opinion' || advice.confidence < 0.6) {
+    return {
+      code: 'BELOW_ACTION_THRESHOLD',
+      enablingTool: 'manage_consultation',
+      reason: `union-rep advice ${advice.id} advises verification before setting wages`,
+      consultId: advice.id,
+    };
+  }
+  return null;
+}
+
+/** Latest resolved contract-review advice, including its freshness. */
+export function contractReviewFor(state: FarmState):
+  | {
+      readonly id: string;
+      readonly verdict: ContractReviewVerdict;
+      readonly stale: boolean;
+    }
+  | undefined {
+  const latest = consultationsFor(state)
+    .filter(
+      (request) =>
+        request.topic === 'contract' && request.suggestion !== undefined,
+    )
+    .sort(
+      (left, right) =>
+        right.arrivalYearIndex * 365 +
+        right.arrivalDay -
+        (left.arrivalYearIndex * 365 + left.arrivalDay),
+    )[0];
+  if (latest === undefined) return undefined;
+  return {
+    id: latest.id,
+    verdict:
+      latest.contractReview ??
+      contractReviewVerdict(latest.confidence, latest.suggestion),
+    stale: !consultationIsFresh(latest, state.clock),
+  };
+}
+
+/**
+ * Sale/contract gate derived from the latest paid contract review.
+ * Purpose: makes a poor legal draw change a real outcome instead of only a
+ * stored string. Owner: consultation domain. Sync: absent advice is neutral;
+ * stale advice and a blocked verdict both name `manage_consultation`.
+ */
+export function contractReviewBlock(state: FarmState): {
+  readonly code: 'CONTRACT_REVIEW_REQUIRED' | 'CONSULT_STALE';
+  readonly enablingTool: 'manage_consultation';
+  readonly reason: string;
+} | null {
+  const review = contractReviewFor(state);
+  if (review === undefined) return null;
+  if (review.stale) {
+    return {
+      code: 'CONSULT_STALE',
+      enablingTool: 'manage_consultation',
+      reason: `contract review ${review.id} is stale; rebook before relying on it`,
+    };
+  }
+  if (review.verdict === 'blocked') {
+    return {
+      code: 'CONTRACT_REVIEW_REQUIRED',
+      enablingTool: 'manage_consultation',
+      reason: `contract review ${review.id} advises verification before settling`,
+    };
+  }
+  return null;
+}
+
+/** One observation alert for a pending or ready paid consultation. */
+export interface ConsultationAlert {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
-}[] {
+  readonly enablingTool?: string;
+  readonly deadlineDay?: number;
+  readonly arrivalDay: number;
+  readonly arrivalYearIndex: number;
+  readonly briefQuality: number;
+  readonly conflictOfInterest: boolean;
+  readonly costCents: number;
+  readonly used: number;
+  readonly max: number;
+  readonly perSpecialist: number;
+  readonly maxPerSpecialist: number;
+  readonly suggestion?: string | undefined;
+  readonly confidence?: number | undefined;
+}
+
+/** Outstanding and ready consultations for the agent. */
+export function consultationAlerts(
+  state: FarmState,
+): readonly ConsultationAlert[] {
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  return consultationsFor(state)
+  const requests = consultationsFor(state);
+  const perSpecialist = (id: string): number =>
+    requests.filter((request) => request.specialistId === id).length;
+  const shared = (request: ConsultationRecord) => ({
+    arrivalDay: request.arrivalDay,
+    arrivalYearIndex: request.arrivalYearIndex,
+    briefQuality: request.briefQuality,
+    conflictOfInterest: request.conflictOfInterest,
+    costCents: request.costCents,
+    used: requests.length,
+    max: MAX_CONSULTATIONS,
+    perSpecialist: perSpecialist(request.specialistId),
+    maxPerSpecialist: MAX_CONSULTS_PER_SPECIALIST,
+    deadlineDay: request.arrivalDay,
+  });
+  const pending = requests
     .filter((request) => request.suggestion === undefined)
-    .map((request) => {
+    .map((request): ConsultationAlert => {
       const arrived =
         now >= request.arrivalYearIndex * 365 + request.arrivalDay;
+      const enablingTool = consultEnablingTool(request);
       return {
         id: `consult:${request.id}`,
-        kind: 'event' as const,
+        kind: 'event',
         message: arrived
-          ? `Consult reply pending from ${request.specialistId}`
-          : `Consult requested from ${request.specialistId}`,
-        severity: arrived ? ('medium' as const) : ('low' as const),
+          ? `Consult reply pending from ${request.specialistId} (reply day ${request.arrivalDay}); use ${enablingTool}`
+          : `Consult requested from ${request.specialistId}; reply day ${request.arrivalDay}, brief quality ${request.briefQuality}`,
+        severity: arrived ? 'medium' : 'low',
+        enablingTool,
+        ...shared(request),
       };
     });
+  const advice = requests
+    .filter(
+      (request) =>
+        request.specialistId === 'agronomist' &&
+        request.topic === 'crop' &&
+        request.suggestion !== undefined &&
+        consultationIsFresh(request, state.clock),
+    )
+    .map((request): ConsultationAlert => {
+      const enablingTool = consultEnablingTool(request);
+      return {
+        id: `consult:${request.id}:advice`,
+        kind: 'event',
+        message: `Crop consult ${request.id} advises ${request.suggestion}; enabling tool ${enablingTool}${request.conflictOfInterest ? ' (conflict disclosed)' : ''}`,
+        severity: 'medium',
+        enablingTool,
+        suggestion: request.suggestion,
+        confidence: request.confidence,
+        ...shared(request),
+      };
+    });
+  const expired = requests
+    .filter(
+      (request) =>
+        request.specialistId === 'union_rep' &&
+        request.topic === 'labour' &&
+        request.suggestion !== undefined &&
+        !consultationIsFresh(request, state.clock),
+    )
+    .map(
+      (request): ConsultationAlert => ({
+        id: `consult:${request.id}:expired`,
+        kind: 'event',
+        message: `CONSULT_REPLY_EXPIRED: union-rep advice ${request.id} is stale; rebook before relying on it`,
+        severity: 'medium',
+        enablingTool: 'manage_consultation action=request',
+        ...shared(request),
+      }),
+    );
+  return [...pending, ...advice, ...expired];
+}
+
+/**
+ * Cancels one unreplied consult by id.
+ * Purpose: gives a booked-but-unused engagement a recovery path before arrival.
+ * Owner: consultation domain. Sync: accountant and union-rep reversals use a
+ * balanced posting and re-derive cash from the ledger; other specialists keep
+ * the legacy no-refund policy so committed standing tests stay valid.
+ */
+export function cancelConsultation(
+  state: FarmState,
+  id: string,
+): ConsultationResult {
+  const requests = consultationsFor(state);
+  const target = requests.find((request) => request.id === id);
+  if (target === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND', data: { id } };
+  }
+  if (target.suggestion !== undefined) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED', data: { id } };
+  }
+  const refundable =
+    (target.specialistId === 'accountant' ||
+      target.specialistId === 'union_rep') &&
+    target.costCents > 0;
+  const ledger = refundable
+    ? postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Consultation cancel: ${SPECIALISTS[target.specialistId].label}`,
+        [
+          {
+            accountId: 'professional_fees',
+            direction: 'credit',
+            amountCents: target.costCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'debit',
+            amountCents: target.costCents,
+          },
+        ],
+      )
+    : state.ledger;
+  const cancelled: FarmState = {
+    ...withConsultations(
+      state,
+      requests.filter((request) => request.id !== id),
+    ),
+    ...(refundable
+      ? {
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        }
+      : {}),
+  };
+  return {
+    ok: true,
+    state: cancelled,
+    data: { id, costCents: refundable ? target.costCents : 0 },
+  };
+}
+
+/** State-derived vet standing and price/terms multipliers for agent readouts. */
+export function vetConsultStanding(state: FarmState): {
+  readonly score: number;
+  readonly price: number;
+  readonly terms: number;
+} {
+  return counterpartyReputationMultipliers(state, COUNTERPARTY.vet);
+}
+
+/** State-derived nutritionist standing, band and multipliers for agent readouts. */
+export function nutritionistConsultStanding(state: FarmState): {
+  readonly score: number;
+  readonly band: string;
+  readonly price: number;
+  readonly terms: number;
+} {
+  const score = getReputationScore(state, COUNTERPARTY.nutritionist);
+  return {
+    ...counterpartyReputationMultipliers(state, COUNTERPARTY.nutritionist),
+    band: reputationBand(score),
+  };
+}
+
+/** State-derived agronomist standing, band and multipliers for agent readouts. */
+export function cropConsultantStanding(state: FarmState): {
+  readonly score: number;
+  readonly band: string;
+  readonly price: number;
+  readonly terms: number;
+} {
+  const score = getReputationScore(state, COUNTERPARTY.agronomist);
+  return {
+    ...counterpartyReputationMultipliers(state, COUNTERPARTY.agronomist),
+    score,
+    band: reputationBand(score),
+  };
+}
+
+/**
+ * Projection document keys backed by resolved, quality-passing accountant replies.
+ * Purpose: the lender gate must never accept a caller-named projection marker.
+ * Owner: consultation domain. Sync: derived from ConsultationRecord.deliverable.
+ */
+export function verifiedProjectionDocumentKeys(
+  state: FarmState,
+): ReadonlySet<string> {
+  const applications = state.programsState?.applications ?? [];
+  return new Set(
+    consultationsFor(state)
+      .filter(
+        (request) =>
+          request.specialistId === 'accountant' &&
+          request.topic === 'finance' &&
+          request.suggestion !== undefined &&
+          request.deliverable?.kind === 'cash_flow_projection' &&
+          request.deliverable.quality >= MIN_PROJECTION_QUALITY &&
+          applications.includes(request.deliverable.documentKey),
+      )
+      .map((request) => request.deliverable?.documentKey)
+      .filter((key): key is string => key !== undefined),
+  );
+}
+
+/** Resolves a caller-supplied projection artifact id against persisted truth. */
+export function resolveProjectionArtifact(
+  state: FarmState,
+  artifactId: string,
+): { readonly consultId: string; readonly quality: number } | null {
+  const prefix = `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:`;
+  if (!artifactId.startsWith(prefix)) return null;
+  const consultId = artifactId.slice(prefix.length);
+  if (consultId.length === 0) return null;
+  const request = consultationsFor(state).find((item) => item.id === consultId);
+  if (
+    request === undefined ||
+    request.specialistId !== 'accountant' ||
+    request.topic !== 'finance' ||
+    request.suggestion === undefined ||
+    request.deliverable?.kind !== 'cash_flow_projection' ||
+    request.deliverable.documentKey !== artifactId ||
+    request.deliverable.quality < MIN_PROJECTION_QUALITY
+  ) {
+    return null;
+  }
+  return { consultId, quality: request.deliverable.quality };
 }

@@ -13,6 +13,7 @@ import {
   resolveCertificationSale,
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
+import { contractReviewBlock } from '../../engine/consultation.ts';
 import {
   acceptCustomJob,
   quoteCustomJob,
@@ -27,7 +28,16 @@ import {
   directStandingDelta,
 } from '../../engine/direct-channels.ts';
 import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
-import { apiarySaleBlocked } from '../../engine/food-safety.ts';
+import {
+  effectiveGradeForLot,
+  mycotoxinRiskIndex,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+} from '../../engine/drying.ts';
+import { assertLotSaleable } from '../../engine/elevator.ts';
+import {
+  apiarySaleBlocked,
+  honeyResidueViolationActive,
+} from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
@@ -310,6 +320,19 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const reviewBlock = contractReviewBlock(state);
+        if (reviewBlock !== null) {
+          return {
+            state,
+            code: reviewBlock.code,
+            data: {
+              channel: channelId,
+              crop,
+              enablingTool: reviewBlock.enablingTool,
+              reason: reviewBlock.reason,
+            },
+          };
+        }
         const finishedPrice = finishedGoodPriceCentsPerKg(crop);
         // Lien lock: pledged collateral without a recorded release cannot settle.
         const lien = lienSaleGuard(
@@ -427,6 +450,35 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, quantity, available },
           };
         }
+        const moistureSaleGate = assertLotSaleable(
+          lot,
+          context?.catalog?.grainHandling,
+        );
+        if (moistureSaleGate !== null) {
+          return {
+            state,
+            code: 'ELEVATOR_REJECTED',
+            data: { lotId: lot.id, crop, ...moistureSaleGate },
+          };
+        }
+        // Outlet parity with sell_spot/settle_elevator: a hot or long-held
+        // grain lot is downgraded to sample here too, and a persisted DON
+        // rejection cannot keep a premium grade through a direct channel.
+        const directMycotoxinRisk =
+          finishedPrice === undefined
+            ? mycotoxinRiskIndex(
+                typeof lot.moisturePct === 'number' ? lot.moisturePct : 14,
+                20,
+                lot.wetHoldingHours ?? 0,
+              )
+            : 0;
+        const directEffectiveGrade =
+          finishedPrice === undefined &&
+          (lot.fusariumRejected === true ||
+            effectiveGradeForLot(lot) === 'sample' ||
+            directMycotoxinRisk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD)
+            ? 'sample'
+            : lot.grade;
         if (finishedPrice !== undefined) {
           const spoiled = state.extendedSystems?.valueAdded?.batches.some(
             (batch) => batch.outputLotId === lot.id && batch.spoiled,
@@ -491,10 +543,19 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const standing = buyerStanding.score;
         if (livestockProduct) {
           if (apiarySaleBlocked(state, crop)) {
+            const residueViolation = honeyResidueViolationActive(state);
             return {
               state,
-              code: 'HONEY_WITHDRAWAL_ACTIVE',
-              data: { channel: channelId, crop, enablingTool: 'extract_honey' },
+              code: residueViolation
+                ? 'HONEY_RESIDUE_VIOLATION'
+                : 'HONEY_WITHDRAWAL_ACTIVE',
+              data: {
+                channel: channelId,
+                crop,
+                enablingTool: residueViolation
+                  ? 'clear_honey_residue'
+                  : 'extract_honey',
+              },
             };
           }
           const labourMinutes = channel.labour_minutes_per_unit ?? 0;
@@ -648,12 +709,16 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'no reference price available' },
           };
         }
+        const preAuditState = state;
         const certificationOutcome = resolveCertificationSale({
           state,
           definitions,
           cropId: crop,
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
+          saleUnits: quantity,
+          outletRequiresCertification:
+            channel.requires_certification !== undefined,
           recordViolation,
         });
         let working = certificationOutcome.state;
@@ -665,7 +730,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const settledPrice = settledLotPriceCents({
           quantity: lot.quantity,
           valueCents: lot.valueCents,
-          ...(finishedPrice === undefined ? { grade: lot.grade } : {}),
+          ...(finishedPrice === undefined
+            ? { grade: directEffectiveGrade }
+            : {}),
           marketPriceCentsPerUnit: channelPrice,
           ...(priorSales?.counterpartyStanding?.[channelId] === undefined
             ? {}
@@ -679,7 +746,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const labourCents = directLabourCostCents(labourMinutes, quantity);
         if (labourCents > working.finance.cashCents) {
           return {
-            state: working,
+            state: preAuditState,
             code: 'INSUFFICIENT_FUNDS',
             data: { requiredCents: labourCents, labourCents },
           };
@@ -769,6 +836,17 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               labourCents,
               certificationPremiumPct: certificationOutcome.premiumPct,
               certificationFraudCaught: certificationOutcome.fraudCaught,
+              ...(certificationOutcome.premiumWithheldReason === null
+                ? {}
+                : {
+                    premiumWithheldReason:
+                      certificationOutcome.premiumWithheldReason,
+                    recordsIncompleteApplicationIds:
+                      certificationOutcome.recordsIncompleteApplicationIds,
+                    suspendedApplicationIds:
+                      certificationOutcome.suspendedApplicationIds,
+                    enablingTool: 'log_certification_record',
+                  }),
               revenueCents: sale.revenueCents,
               ...(finishedPrice === undefined ? {} : { ignoredArgs }),
               remainingCapacity:
@@ -779,7 +857,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         } catch (error) {
           return {
-            state: working,
+            state: preAuditState,
             code: 'INVALID_SALE',
             data: { message: errorMessage(error) },
           };

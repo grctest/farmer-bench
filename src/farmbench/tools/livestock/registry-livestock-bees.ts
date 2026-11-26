@@ -1,3 +1,7 @@
+import {
+  APIARY_CHORE_PHASE_CAP,
+  allocateColonyId,
+} from '../../engine/apiary-gates.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -25,32 +29,69 @@ import {
   manageBeesWater,
 } from './registry-livestock-bees-actions.ts';
 
-declare module '../../engine/state/types.ts' {
-  interface ExtendedSystemsState {
-    /** Monotonic high-water mark for apiary colony ids after losses. */
-    readonly apiaryColonyHighWater?: number;
-  }
-}
+/** Chore actions that charge labour directly instead of binding a crew slot. */
+const DIRECT_CHARGE_CHORE_ACTIONS = new Set([
+  'place',
+  'feed',
+  'water',
+  'treat',
+  'requeen',
+  'split',
+  'reposition',
+  'harvest',
+  'clean_storage',
+  'ventilate_storage',
+]);
 
-function nextColonyId(state: FarmState): {
-  readonly id: string;
-  readonly highWater: number;
-} {
-  const fromIds = state.apiary.reduce((highest, entry) => {
-    const match = /^B-(\d+)$/.exec(entry.colony.id);
-    const sequence = match?.[1] === undefined ? 0 : Number(match[1]);
-    return Number.isSafeInteger(sequence)
-      ? Math.max(highest, sequence)
-      : highest;
-  }, 0);
-  const highWater =
-    Math.max(fromIds, state.extendedSystems?.apiaryColonyHighWater ?? 0) + 1;
-  return { id: `B-${String(highWater).padStart(3, '0')}`, highWater };
+/**
+ * Records a bounded per-phase counter for direct-charge bee chores so the
+ * advertised capacity is represented in state even though these handlers do
+ * not create a scheduler work order.
+ */
+function withApiaryChoreCount(
+  result: ToolInvocationResult,
+  state: FarmState,
+  input: Record<string, unknown>,
+  colonyId: string,
+): ToolInvocationResult {
+  if (
+    result.code !== 'OK' ||
+    result.state === state ||
+    !DIRECT_CHARGE_CHORE_ACTIONS.has(stringArg(input, 'action'))
+  ) {
+    return result;
+  }
+  const phaseKey = `${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`;
+  const apiary = result.state.apiary.map((entry) =>
+    entry.colony.id === colonyId
+      ? {
+          ...entry,
+          chorePhaseKey: phaseKey,
+          choreCount:
+            (entry.chorePhaseKey === phaseKey ? (entry.choreCount ?? 0) : 0) +
+            1,
+        }
+      : entry,
+  );
+  const latest = apiary.find((entry) => entry.colony.id === colonyId);
+  const choreCount = latest?.choreCount ?? 0;
+  return {
+    ...result,
+    state: { ...result.state, apiary },
+    data: {
+      ...(typeof result.data === 'object' && result.data !== null
+        ? result.data
+        : {}),
+      directCharge: true,
+      choreCount,
+      choreCapacityBound: choreCount > APIARY_CHORE_PHASE_CAP,
+    },
+  };
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /** Applies the requested changes to bees and reports the resulting state. */
-export function manageBees(
+function manageBeesCore(
   state: FarmState,
   args: unknown,
   context?: ToolInvocationContext,
@@ -140,7 +181,7 @@ export function manageBees(
     };
   }
 
-  const { id: colonyId, highWater } = nextColonyId(state);
+  const { id: colonyId, highWater } = allocateColonyId(state);
   const colony = {
     id: colonyId,
     healthPct: rules.starting_health_pct,
@@ -192,4 +233,19 @@ export function manageBees(
     code: 'OK',
     data: apiary,
   };
+}
+
+/** Dispatches a bee action and records direct-charge chore capacity. */
+export function manageBees(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const result = manageBeesCore(state, args, context);
+  const colonyId =
+    stringArg(input, 'colonyId') || stringArg(input, 'colony_id');
+  const chosen =
+    colonyId.length > 0 ? colonyId : (result.state.apiary[0]?.colony.id ?? '');
+  return withApiaryChoreCount(result, state, input, chosen);
 }

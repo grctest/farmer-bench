@@ -86,11 +86,13 @@ export const TASK_KINDS = [
   'parts_run',
   'forage_cut_check',
   'feeding_assist',
+  'spray',
   'spray_guard',
   'harvest_support',
   'fence_patrol',
   'ditch_mowing',
   'lane_culvert_check',
+  'milking',
 ] as const;
 /** Named task kind variant used across foundation seams. */
 export type TaskKind = (typeof TASK_KINDS)[number];
@@ -141,12 +143,31 @@ export const SPRAYER_BOUNDS = {
   maxWaterVolumeLPerAc: 400,
 } as const;
 
-/** Machine physics bounds for wet-ground compaction uplift. */
+/**
+ * Machine physics bounds for wet-ground compaction uplift and deep tillage.
+ * Purpose: the single validation authority for till depth and shank spacing so
+ * a caller cannot claim an impossible deep rip. Owner: machinery/soil domains;
+ * work-order creation validates against these before stamping the effect, and
+ * the completion handler derives relief from the stamped values. Sync: depth is
+ * in centimetres, spacing in centimetres, and a pass outside these bounds is
+ * rejected without touching field state.
+ */
 export const MACHINE_PHYSICS_BOUNDS = {
   minImplementWeightKg: 0,
   maxImplementWeightKg: 20000,
   minTyrePressureKpa: 40,
   maxTyrePressureKpa: 300,
+  minTillDepthCm: 5,
+  maxTillDepthCm: 60,
+  minShankSpacingCm: 15,
+  maxShankSpacingCm: 120,
+} as const;
+
+/** Default settings for a legacy till order with no explicit depth seam. */
+export const TILL_SETTINGS_DEFAULTS = {
+  workingDepthCm: 30,
+  shankSpacingCm: 30,
+  passes: 1,
 } as const;
 
 /** Identity + germination of one seed lot. Consumed via plant effect seedLotId. */
@@ -204,12 +225,23 @@ export interface SoilCeilingState {
   readonly ceilingMult?: number;
 }
 
-/** Malting protein inputs: N rate/timing/soil supply feeding maltingBarleyQuality. */
+/**
+ * Malting protein inputs: accumulated N rate/timing/soil supply feeding
+ * maltingBarleyQuality. Purpose: survives across split fertilize passes so the
+ * protein gate reads the whole program rather than only the last pass.
+ * Owner: crop operations; Sync: `passes` rates are timing-weighted by the same
+ * uplifts as barleyProteinPctFromNitrogen, and `proteinPct` is derived from
+ * their sum.
+ */
 export interface ProteinInputState {
   readonly nitrogenRateLbAc?: number;
   readonly nitrogenTiming?: GrowthStageAtApplication;
   readonly soilNSupplyLbAc?: number;
   readonly proteinPct?: number;
+  readonly passes?: readonly {
+    readonly rateLbAc: number;
+    readonly timing: GrowthStageAtApplication;
+  }[];
 }
 
 /** Bounded combine settings carried on the harvest effect. */
@@ -226,6 +258,13 @@ export interface FeedLotIdentityState {
   readonly rationId?: string;
   readonly feedLotId?: string;
   readonly components?: readonly string[];
+  /**
+   * State-derived ration-setting debit captured from the mixer's calibration
+   * when this feed lot was filled. Purpose: an overdue wagon cannot be hidden
+   * by re-labelling the ration later; the nightly husbandry multiplier reads
+   * this seam. Owner: the feed handler; Sync: 0..1 share, absent means no debit.
+   */
+  readonly rationOutputDebitPct?: number;
   readonly phase?: FeedPhase;
   readonly phaseDueYearIndex?: number;
   readonly phaseDueDay?: number;
@@ -283,6 +322,13 @@ export interface MachineConfigureState {
   readonly trafficLaneId?: string;
   readonly downForcePsi?: number;
   readonly tenderCleanoutVerified?: boolean;
+  /**
+   * Factory options physically fitted to the unit. Purpose: seeding quality
+   * must follow the installed precision meter rather than a caller label.
+   * Owner: machinery configure/acquisition tools; Sync: ids match
+   * MACHINE_FACTORY_OPTIONS and are never priced again at plant time.
+   */
+  readonly installedOptions?: readonly string[];
 }
 
 /** Lead time / parts / workshop reservation for acquisition + repair-as-time. */
@@ -332,6 +378,16 @@ export interface WorkerSeamState {
   readonly warningCount?: number;
   /** Last lifecycle task id already folded into the rolling score. */
   readonly lastScoredTaskId?: string;
+  /** Manager review of the operator's most recent haul work order. */
+  readonly haulReview?: {
+    readonly orderId: string;
+    readonly outcome: 'ok' | 'bad';
+    readonly reviewerId: string;
+    readonly day: number;
+    readonly yearIndex: number;
+  };
+  /** Last haul order id already folded into the rolling quality score. */
+  readonly lastScoredHaulId?: string;
   /** Review policy: 0..1 quality floor and optional manager self-review. */
   readonly reviewThreshold?: number;
   readonly autoVerify?: boolean;
@@ -341,6 +397,17 @@ export interface WorkerSeamState {
   readonly spendLimitCents?: number | undefined;
   /** Count of paid certification exam attempts. */
   readonly certAttempts?: number | undefined;
+  /**
+   * Earliest crop-year day a failed exam may be retried, and its year.
+   * Purpose: the advertised 7-day cooldown must survive ticks and year rollover
+   * so an early retry cannot be bought. Owner: engine/workforce exam path;
+   * Sync: compare against `SimClock` as an absolute `yearIndex * 365 + day`
+   * ordinal, and stamp only on a failed attempt.
+   */
+  readonly nextAttemptDay?: number | undefined;
+  readonly nextAttemptYearIndex?: number | undefined;
+  /** Night-work chores completed by this hired hand; owner exposure stays separate. */
+  readonly nightExposureCount?: number | undefined;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */

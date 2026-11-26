@@ -18,11 +18,19 @@ import {
   cropShareSettlement,
   GRAZING_ACRES_PER_AUM,
   LEASE_INSTALLMENT_DAYS,
+  LEASE_NOTICE_DAY,
+  type LeaseAgreement,
   type LeaseStructure,
+  leaseAuctionReserveCentsPerAcre,
   leaseStructureSettlement,
 } from '../../engine/lease-engine.ts';
+import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import {
+  negotiationAcceptedOffer,
+  negotiationAgreedPriceCents,
+} from '../../engine/negotiation.ts';
 import {
   grazingLeaseCents,
   parcelCapitalGainCents,
@@ -36,9 +44,11 @@ import {
   programStackingConflict,
 } from '../../engine/programs.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { landBasisKey, recordPurchaseBasis } from '../../engine/tax.ts';
 import {
   asRecord,
+  hasLeaseBindingAuthority,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
@@ -85,6 +95,51 @@ function soilTextureForClass(soilClass: string): SoilTexture {
   return 'loam';
 }
 
+/** Drops a satisfied conservation duty from a lease without changing other terms. */
+function withoutConservationRestriction(lease: LeaseAgreement): LeaseAgreement {
+  const { conservationRestriction, ...rest } = lease;
+  void conservationRestriction;
+  return rest;
+}
+
+/**
+ * Derives per-acre cash rent from the catalog parcel and market state.
+ * Purpose: keeps caller-supplied rent out of lease economics while preserving
+ * the published Story County band. Owner: tools/registry/leases.ts.
+ * Sync: uses the parcel's catalog rent or auction reserve and the canonical
+ * band from engine/lease-engine.ts.
+ */
+function catalogLeaseRentPerAcreCents(
+  state: FarmState,
+  parcel: {
+    readonly soil_class: string;
+    readonly annual_rent_cents_per_acre: number | null;
+    readonly purchase_price_cents_per_acre: number | null;
+  },
+): number {
+  const stated = parcel.annual_rent_cents_per_acre;
+  if (typeof stated === 'number' && Number.isFinite(stated) && stated > 0) {
+    return clampLeaseRentPerAcreCents(stated);
+  }
+  const purchasePrice = parcel.purchase_price_cents_per_acre;
+  if (
+    typeof purchasePrice === 'number' &&
+    Number.isFinite(purchasePrice) &&
+    purchasePrice > 0
+  ) {
+    return clampLeaseRentPerAcreCents(
+      leaseAuctionReserveCentsPerAcre({
+        purchasePriceCentsPerAcre: purchasePrice,
+        soilClass: parcel.soil_class,
+        commodityCycleIndex: commodityCycleIndex(state.market),
+      }),
+    );
+  }
+  return clampLeaseRentPerAcreCents(
+    STORY_COUNTY_LAND.cashRentCentsPerAcre.overall,
+  );
+}
+
 function standBlocksLandSale(stand: {
   readonly stage: string;
   readonly valuation?: { readonly kind?: string };
@@ -118,6 +173,20 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         'Lease a catalog parcel for cash rent. Requires parcelId; materializes a leased parcel and a plantable field. Rent defaults to the Story County cash-rent band when no rate is supplied.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'lease binding is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
         if (parcelId.length === 0) {
           return {
@@ -143,23 +212,26 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'acres', acres, parcelAcres: parcel.acres },
           };
         }
-        const rawRentPerAcre = numberArg(
-          input,
-          'annualRentCentsPerAcre',
-          STORY_COUNTY_LAND.cashRentCentsPerAcre.overall,
+        const annualRentCentsPerAcre = catalogLeaseRentPerAcreCents(
+          state,
+          parcel,
         );
-        if (!Number.isFinite(rawRentPerAcre) || rawRentPerAcre <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              field: 'annualRentCentsPerAcre',
-              annualRentCentsPerAcre: rawRentPerAcre,
-            },
-          };
+        const namedLandlords = context?.catalog?.community.landlords ?? [];
+        const requestedLandlordId = stringArgAny(
+          input,
+          'landlordId',
+          'landlord_id',
+        );
+        const landlordId =
+          requestedLandlordId.length > 0
+            ? requestedLandlordId
+            : (namedLandlords[0]?.id ?? NAMED_LANDLORD_ID);
+        if (
+          namedLandlords.length > 0 &&
+          !namedLandlords.some((candidate) => candidate.id === landlordId)
+        ) {
+          return { state, code: 'UNKNOWN_LANDLORD', data: { landlordId } };
         }
-        const annualRentCentsPerAcre =
-          clampLeaseRentPerAcreCents(rawRentPerAcre);
         const structureRaw = stringArg(input, 'structure') || 'fixed';
         if (!LEASE_STRUCTURES.has(structureRaw)) {
           return {
@@ -177,6 +249,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           annualRentCentsPerAcre,
           structure,
           parcelId: parcel.id,
+          landlordId,
           source: 'negotiated',
         });
         const fieldId = nextFieldId(state);
@@ -224,6 +297,143 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 ? []
                 : ['annualRentCentsPerAcre'],
           },
+        };
+      },
+    },
+  },
+  {
+    order: 28.5,
+    tool: {
+      name: 'settle_negotiated_lease',
+      domain: 'leases',
+      action: 'settle_negotiated',
+      phase: 'M/A/E',
+      description:
+        'Bind an accepted lease negotiation to a real catalog parcel: creates a lease whose rent is the session agreed price bounded by the published band, records the session id and named lessor, and marks the session settled. A caller parcelId cannot override the session subject.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'lease binding is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
+        const sessionId = stringArg(input, 'sessionId');
+        const sessions = state.negotiation?.sessions ?? [];
+        const session = sessions.find(
+          (candidate) => candidate.id === sessionId,
+        );
+        if (session === undefined) {
+          return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
+        }
+        if (session.subjectKind !== 'lease') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              sessionId,
+              reason: 'only lease negotiations settle as leases',
+            },
+          };
+        }
+        const acceptedOffer = negotiationAcceptedOffer(session);
+        const agreedPriceCents = negotiationAgreedPriceCents(session);
+        if (acceptedOffer === null || agreedPriceCents === null) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { sessionId, status: session.status },
+          };
+        }
+        if (session.note === 'settled') {
+          return { state, code: 'ALREADY_SETTLED', data: { sessionId } };
+        }
+        const parcelId = session.subjectId ?? '';
+        const parcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === parcelId,
+        );
+        if (parcelId.length === 0 || parcel === undefined) {
+          return { state, code: 'UNKNOWN_PARCEL', data: { parcelId } };
+        }
+        if (state.land.parcels.some((held) => held.parcelId === parcel.id)) {
+          return { state, code: 'ALREADY_HELD', data: { parcelId } };
+        }
+        const namedLandlords = context?.catalog?.community.landlords ?? [];
+        const landlordId = namedLandlords.some(
+          (candidate) => candidate.id === session.counterpartyId,
+        )
+          ? session.counterpartyId
+          : (namedLandlords[0]?.id ?? NAMED_LANDLORD_ID);
+        const annualRentCentsPerAcre =
+          clampLeaseRentPerAcreCents(agreedPriceCents);
+        const lease = createLeaseAgreement({
+          leaseId:
+            stringArg(input, 'leaseId') ||
+            `LEASE-${(state.leases?.agreements.length ?? 0) + 1}`,
+          acres: parcel.acres,
+          annualRentCentsPerAcre,
+          structure: 'fixed',
+          parcelId: parcel.id,
+          landlordId,
+          sessionId,
+          source: 'negotiated',
+        });
+        const fieldId = nextFieldId(state);
+        const sideM = Math.max(
+          10,
+          Math.round(Math.sqrt(parcel.acres * 4046.8564224)),
+        );
+        return {
+          state: {
+            ...state,
+            leases: {
+              agreements: [...(state.leases?.agreements ?? []), lease],
+            },
+            land: {
+              parcels: [
+                ...state.land.parcels,
+                {
+                  parcelId: parcel.id,
+                  acres: parcel.acres,
+                  soilClass: parcel.soil_class,
+                  tenure: 'leased' as const,
+                  annualRentCents: lease.annualRentCents,
+                },
+              ],
+            },
+            fields: [
+              ...state.fields,
+              {
+                id: fieldId,
+                parcelId: parcel.id,
+                acres: parcel.acres,
+                widthM: sideM,
+                lengthM: sideM,
+                soilClass: parcel.soil_class,
+                trafficable: true,
+                gddAccrued: 0,
+                soil: createSoil(soilTextureForClass(parcel.soil_class)),
+              },
+            ],
+            negotiation: {
+              ...state.negotiation,
+              sessions: sessions.map((candidate) =>
+                candidate.id === session.id
+                  ? { ...candidate, note: 'settled' }
+                  : candidate,
+              ),
+            },
+          },
+          code: 'OK',
+          data: { ...lease, fieldId, sessionId, agreedPriceCents },
         };
       },
     },
@@ -1203,7 +1413,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const signedLease = (state.leases?.agreements ?? []).find(
           (candidate) =>
             candidate.leaseId === leaseId &&
-            candidate.parcelId === parcelId &&
+            (candidate.parcelId ?? candidate.leaseId) === parcelId &&
             !candidate.terminated,
         );
         const eligible =
@@ -1256,10 +1466,30 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               applications: [...applications, key],
               funds: state.programsState?.funds ?? {},
             },
+            ...(signedLease === undefined
+              ? {}
+              : {
+                  leases: {
+                    agreements: (state.leases?.agreements ?? []).map((lease) =>
+                      lease.leaseId === signedLease.leaseId &&
+                      lease.conservationRestriction === undefined
+                        ? {
+                            ...lease,
+                            conservationRestriction: {
+                              code: 'CRP_COVER',
+                              noticeDay: LEASE_NOTICE_DAY,
+                              clawbackCents: 25000,
+                            },
+                          }
+                        : lease,
+                    ),
+                  },
+                }),
           },
           code: 'OK',
           data: {
             parcelId,
+            leaseId: signedLease?.leaseId,
             annualPaymentCents: (held?.acres ?? 0) * CRP_PAYMENT_CENTS_PER_ACRE,
           },
         };
@@ -1294,6 +1524,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 (candidate) => candidate !== key,
               ),
               funds: state.programsState?.funds ?? {},
+            },
+            leases: {
+              agreements: (state.leases?.agreements ?? []).map((lease) =>
+                (lease.parcelId ?? lease.leaseId) === parcelId &&
+                lease.conservationRestriction?.code === 'CRP_COVER'
+                  ? withoutConservationRestriction(lease)
+                  : lease,
+              ),
             },
           },
           code: 'OK',

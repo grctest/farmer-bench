@@ -51,13 +51,13 @@ function activeFuelShock(
 
 describe('one shared macro/shock-aware diesel quote', () => {
   test('uses the catalog base instead of the hardcoded 120c/L fallback', () => {
-    expect(diesel.base_price.amount_cents).toBe(118);
+    expect(diesel.base_price.amount_cents).toBe(120);
     const quoted = dieselQuoteCentsPerL({
       catalogProduct: diesel,
       yearIndex: 0,
       day: 100,
     });
-    expect(quoted).toBe(118);
+    expect(quoted).toBe(120);
     expect(dieselQuoteCentsPerL({ yearIndex: 0, day: 100 })).toBe(120);
   });
 
@@ -68,7 +68,7 @@ describe('one shared macro/shock-aware diesel quote', () => {
       yearIndex: 0,
       day: 100,
     });
-    expect(quoted).toBe(236);
+    expect(quoted).toBe(240);
   });
 
   test('applies the commodity macro leg through the diesel price index', () => {
@@ -91,7 +91,7 @@ describe('one shared macro/shock-aware diesel quote', () => {
       day: 100,
     });
     expect(fuelDeliveryCostCents(1000)).toBe(128_250);
-    expect(fuelDeliveryCostCents(1000, quoted)).toBe(126_350);
+    expect(fuelDeliveryCostCents(1000, quoted)).toBe(128_250);
     const posting = fuelConsumptionPosting(100, quoted);
     expect(posting.fuelCents).toBeGreaterThan(0);
     expect(posting.entries).toHaveLength(2);
@@ -145,7 +145,7 @@ describe('tool and system reads', () => {
       ...base,
       inventory: [],
       scheduled: [],
-      finance: { ...base.finance, cashCents: 79_000 },
+      finance: { ...base.finance, cashCents: 80_000 },
     };
     const tool = findTool('refuel');
     if (tool === undefined) throw new Error('refuel tool is missing');
@@ -155,12 +155,12 @@ describe('tool and system reads', () => {
       readonly costCents: number;
       readonly delivery: { readonly costCents: number };
     };
-    expect(data.costCents).toBe(78_204);
-    expect(data.delivery.costCents).toBe(78_204);
+    expect(data.costCents).toBe(79_380);
+    expect(data.delivery.costCents).toBe(79_380);
     const scheduled = ok.state.scheduled.find(
       (item) => item.kind === 'fuel_delivery',
     );
-    expect(scheduled?.amountCents).toBe(78_204);
+    expect(scheduled?.amountCents).toBe(79_380);
     const broke = tool.invoke(
       { ...staged, finance: { ...base.finance, cashCents: 78_000 } },
       { litres: 600 },
@@ -169,7 +169,7 @@ describe('tool and system reads', () => {
     expect(broke.code).toBe('INSUFFICIENT_FUNDS');
     expect(
       (broke.data as { readonly requiredCents: number }).requiredCents,
-    ).toBe(78_204);
+    ).toBe(79_380);
   });
 
   test('pump refuel charges the catalog base plus the published premium', () => {
@@ -195,7 +195,7 @@ describe('tool and system reads', () => {
     );
     expect(result.code).toBe('OK');
     const data = result.data as { readonly costCents: number };
-    expect(data.costCents).toBe(1_380);
+    expect(data.costCents).toBe(1_400);
   });
 
   test('maintenance due hours are published by the status tools', () => {

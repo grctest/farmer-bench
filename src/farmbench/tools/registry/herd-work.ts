@@ -12,6 +12,7 @@ import {
   scheduleHerdWorkDay,
   vaccineEfficacy,
 } from '../../engine/herd-work.ts';
+import { stockOperatorQualified } from '../../engine/routine-husbandry.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -74,6 +75,15 @@ function derivedFec(
   };
 }
 
+/** Herd-work actions that mutate state and therefore need a stock operator. */
+const MUTATING_HERD_WORK_ACTIONS: ReadonlySet<string> = new Set([
+  'schedule',
+  'weigh',
+  'trim',
+  'hoof_trim',
+  'drench',
+]);
+
 /** Single entry point for the opt-in herd-work domain. */
 export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -92,6 +102,28 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
       ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
+        const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+        const ignoredOperatorArgs =
+          input['skill'] === undefined && input['operatorSkill'] === undefined
+            ? []
+            : ['skill'];
+        if (
+          MUTATING_HERD_WORK_ACTIONS.has(action) &&
+          !stockOperatorQualified(state, operatorId)
+        ) {
+          return {
+            state,
+            code: 'OPERATOR_NOT_QUALIFIED',
+            data: {
+              operatorId,
+              action,
+              enablingTool: 'manage_workforce',
+              ...(ignoredOperatorArgs.length === 0
+                ? {}
+                : { ignoredArgs: ignoredOperatorArgs }),
+            },
+          };
+        }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         switch (action) {
@@ -145,18 +177,34 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
             const sessionId = stringArgAny(input, 'sessionId', 'session_id');
             const product = stringArgAny(input, 'product', 'product_id');
             const derived = derivedFec(state, sessionId);
-            const fecEpg = numberArg(input, 'fecEpg', derived?.fecEpg ?? 0);
-            const daysSinceFec = numberArg(
-              input,
-              'daysSinceFec',
-              derived?.daysSinceFec ?? 99,
-            );
+            const ignoredArgs = [
+              ...(input['fecEpg'] === undefined &&
+              input['fec_epg'] === undefined
+                ? []
+                : ['fecEpg']),
+              ...(input['daysSinceFec'] === undefined &&
+              input['days_since_fec'] === undefined
+                ? []
+                : ['daysSinceFec']),
+            ];
+            const ignored = ignoredArgs.length === 0 ? {} : { ignoredArgs };
+            if (derived === null) {
+              return {
+                state,
+                code: 'PRECONDITION_FAILED',
+                data: {
+                  sessionId,
+                  enablingTool: 'run_herd_diagnostic',
+                  ...ignored,
+                },
+              };
+            }
             const result = runDrenchDecision(
               state,
               sessionId,
               product,
-              fecEpg,
-              daysSinceFec,
+              derived.fecEpg,
+              derived.daysSinceFec,
               state.clock,
               seed,
             );
@@ -164,9 +212,13 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { ...result.data, id: sessionId },
+                  data: { ...result.data, id: sessionId, ...ignored },
                 }
-              : { state: result.state, code: result.code, data: { sessionId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { sessionId, ...ignored },
+                };
           }
           case 'status': {
             const work = herdWorkFor(state);

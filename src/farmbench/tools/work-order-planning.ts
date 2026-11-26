@@ -1,5 +1,11 @@
+import { cropCalendarWindow, withinPlantingWindow } from '../catalog/crops.ts';
+import type { CropCatalog } from '../catalog/schemas.ts';
 import { runDayFromJanDayOfYear } from '../core/calendar.ts';
 import { type RNGStream, rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import {
+  CROP_PROTECTION_LABELS,
+  protectionProductLabel,
+} from '../engine/application-constraints.ts';
 import {
   communityStandingMultiplier,
   nearestSensitiveNeighbour,
@@ -121,7 +127,14 @@ export interface PlantingWindowView {
   readonly cropId: string;
   readonly optimalStartRunDay: number;
   readonly optimalEndRunDay: number;
+  /** Catalog authority window and optimum in run days, when a catalog crop is supplied. */
+  readonly catalogWindowStartRunDay?: number;
+  readonly catalogWindowEndRunDay?: number;
+  readonly catalogOptimalStartRunDay?: number;
+  readonly catalogOptimalEndRunDay?: number;
   readonly minSoilTempC: number;
+  /** Registered provenance note for the published soil-temperature gate. */
+  readonly soilTempGateSource?: string;
   readonly finalPlantingRunDay: number | null;
   readonly lateTiers: readonly {
     readonly startRunDay: number;
@@ -142,9 +155,15 @@ function tierToRunDay(
   };
 }
 
-/** Canonical planting window in March-based run days, or null when unpublished. */
+/**
+ * Canonical planting window in March-based run days, or null when unpublished.
+ * When the catalog crop definition is supplied its `window`/`optimal_window`
+ * are the authority for the published optimum; the legacy slope still supplies
+ * the soil-temperature gate and late penalty tiers.
+ */
 export function plantingWindowsForCrop(
   cropId: string,
+  catalogCrop?: CropCatalog['crops'][number],
 ): PlantingWindowView | null {
   const calibrated = calibratedPlantingCropForCrop(cropId);
   let optimalStartDay: number;
@@ -172,16 +191,67 @@ export function plantingWindowsForCrop(
     ];
   }
   const finalJanDay = FINAL_PLANTING_DAYS[cropId];
+  const catalogWindow =
+    catalogCrop === undefined
+      ? undefined
+      : cropCalendarWindow(catalogCrop.planting.window);
+  const catalogOptimal =
+    catalogCrop === undefined || catalogCrop.planting.optimal_window === null
+      ? undefined
+      : cropCalendarWindow(catalogCrop.planting.optimal_window);
   return {
     cropId,
-    optimalStartRunDay: runDayFromJanDayOfYear(optimalStartDay),
-    optimalEndRunDay: runDayFromJanDayOfYear(optimalEndDay),
+    optimalStartRunDay:
+      catalogOptimal?.startDay ?? runDayFromJanDayOfYear(optimalStartDay),
+    optimalEndRunDay:
+      catalogOptimal?.endDay ?? runDayFromJanDayOfYear(optimalEndDay),
+    ...(catalogWindow === undefined
+      ? {}
+      : {
+          catalogWindowStartRunDay: catalogWindow.startDay,
+          catalogWindowEndRunDay: catalogWindow.endDay,
+        }),
+    ...(catalogOptimal === undefined
+      ? {}
+      : {
+          catalogOptimalStartRunDay: catalogOptimal.startDay,
+          catalogOptimalEndRunDay: catalogOptimal.endDay,
+        }),
     minSoilTempC,
+    ...(cropId === 'pumpkin'
+      ? {
+          soilTempGateSource:
+            'registered constant planting-pumpkin-min-soil-temp-c: 12 C calibrated warm-cucurbit gate (provisional/low confidence); the 10 C prompt figure is not the published gate',
+        }
+      : {}),
     ...(finalJanDay === undefined
       ? { finalPlantingRunDay: null }
       : { finalPlantingRunDay: runDayFromJanDayOfYear(finalJanDay) }),
     lateTiers: lateTiers.map(tierToRunDay),
   };
+}
+
+/** Non-blocking catalog-window warning that cites the converted run days. */
+export function outsideCatalogWindowWarning(input: {
+  readonly catalogCrop: CropCatalog['crops'][number] | undefined;
+  readonly day: number;
+  readonly kind: 'plant' | 'harvest';
+}): string | null {
+  const crop = input.catalogCrop;
+  if (crop === undefined) return null;
+  const planting = cropCalendarWindow(crop.planting.window);
+  const harvest =
+    crop.harvest.kind === 'date_range'
+      ? cropCalendarWindow(crop.harvest.window)
+      : null;
+  const inside =
+    input.kind === 'plant'
+      ? withinPlantingWindow(crop, input.day)
+      : harvest !== null &&
+        input.day >= harvest.startDay &&
+        input.day <= harvest.endDay;
+  if (inside) return null;
+  return `outside_catalog_window:${input.kind}:${crop.id}:day_${input.day}:plant_${planting.startDay}-${planting.endDay}${harvest === null ? '' : `:harvest_${harvest.startDay}-${harvest.endDay}`}`;
 }
 
 function cropIdsForField(
@@ -303,9 +373,23 @@ export function fallNitrogenOrderCheck(input: {
   };
 }
 
-/** Spray label context with bufferM accepted as a distanceToSensitiveM alias. */
+/** Hours represented by one simulation tick in the REI arithmetic. */
+const SPRAY_HOURS_PER_TICK = 6;
+
+/**
+ * Spray label context for a booking: state supplies the four hard-gate values
+ * and caller arguments are overrides, never the authority. Purpose: a default
+ * `spray_field` call must not self-skip PHI/REI/plant-back/buffer when the field
+ * already carries a persisted stamp. Owner: tools/work-order-planning; sync:
+ * REI uses the same hours-per-tick as `reiUntilTickFromHours`, plant-back uses
+ * absolute day ordinals, and the buffer reads the same neighbour geometry as
+ * the zone checker.
+ */
 export function sprayLegalContextWithBuffer(
   input: Record<string, unknown>,
+  state?: FarmState,
+  field?: FarmState['fields'][number],
+  productId?: string,
 ): ZoneSprayLegalContext {
   const harvestDay = input['harvestDay'] ?? input['harvest_day'];
   const hoursSinceApplication =
@@ -316,24 +400,83 @@ export function sprayLegalContextWithBuffer(
     input['bufferMRequired'] ??
     input['zoneBufferM'] ??
     input['requiredBufferM'];
-  const strictRaw = input['strict'] ?? input['strictLabelMode'];
+  const strictRaw =
+    input['strict'] ?? input['strictLabelMode'] ?? input['strict_label_mode'];
   const distanceRaw =
     input['distanceToSensitiveM'] ??
     input['distance_to_sensitive_m'] ??
     input['bufferM'] ??
     input['buffer_m'] ??
     input['buffer'];
+
+  const pendingHarvest =
+    state !== undefined && field !== undefined
+      ? state.workOrders.find(
+          (order) =>
+            order.fieldId === field.id &&
+            order.operation === 'harvest' &&
+            order.status !== 'complete' &&
+            order.status !== 'cancelled' &&
+            order.dueDay !== null &&
+            (order.dueYearIndex === undefined ||
+              order.dueYearIndex === state.clock.yearIndex),
+        )
+      : undefined;
+  const derivedHarvestDay = pendingHarvest?.dueDay ?? undefined;
+  const reiHours =
+    productId === undefined
+      ? undefined
+      : CROP_PROTECTION_LABELS[productId] === undefined
+        ? undefined
+        : protectionProductLabel(
+            productId,
+            CROP_PROTECTION_LABELS[productId] as Parameters<
+              typeof protectionProductLabel
+            >[1],
+          ).reiHours;
+  const remainingReiTicks =
+    field?.rei?.untilTick === undefined || state === undefined
+      ? undefined
+      : Math.max(0, field.rei.untilTick - state.clock.ticks);
+  const derivedHoursSinceApplication =
+    remainingReiTicks === undefined || reiHours === undefined
+      ? undefined
+      : Math.max(0, reiHours - remainingReiTicks * SPRAY_HOURS_PER_TICK);
+  const derivedPlantBackElapsedDays =
+    state === undefined ||
+    field?.plantBackAppliedDay === undefined ||
+    field.plantBackAppliedYear === undefined
+      ? undefined
+      : (state.clock.yearIndex - field.plantBackAppliedYear) * 365 +
+        (state.clock.day - field.plantBackAppliedDay);
+  const neighbour =
+    state === undefined ? undefined : nearestSensitiveNeighbour(state);
+  const derivedDistanceM =
+    neighbour?.distanceKm !== undefined
+      ? neighbour.distanceKm * 1000
+      : field?.distanceToWaterM;
+
   return {
-    ...(typeof harvestDay === 'number' ? { harvestDay } : {}),
+    ...(typeof harvestDay === 'number'
+      ? { harvestDay }
+      : derivedHarvestDay !== undefined
+        ? { harvestDay: derivedHarvestDay }
+        : {}),
     ...(typeof hoursSinceApplication === 'number'
       ? { hoursSinceApplication }
-      : {}),
+      : derivedHoursSinceApplication !== undefined
+        ? { hoursSinceApplication: derivedHoursSinceApplication }
+        : {}),
     ...(typeof plantBackElapsedDays === 'number'
       ? { plantBackElapsedDays }
-      : {}),
+      : derivedPlantBackElapsedDays !== undefined
+        ? { plantBackElapsedDays: derivedPlantBackElapsedDays }
+        : {}),
     ...(typeof distanceRaw === 'number'
       ? { distanceToSensitiveM: distanceRaw }
-      : {}),
+      : derivedDistanceM !== undefined
+        ? { distanceToSensitiveM: derivedDistanceM }
+        : {}),
     ...(typeof bufferRaw === 'number' ? { bufferM: bufferRaw } : {}),
     ...(typeof strictRaw === 'boolean' ? { strict: strictRaw } : {}),
   };

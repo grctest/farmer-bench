@@ -4,6 +4,7 @@ import { uniform } from '../core/rng.ts';
 import {
   activeCertifications,
   type CertificationDefinition,
+  certificationAuditFires,
   certificationExpectedRecords,
   certificationRecordsComplete,
   suspendCertification,
@@ -117,6 +118,31 @@ export const TRAINING_SKILL_GAIN = 0.1;
 
 /** Hard ceiling on worker skill. */
 export const MAX_WORKER_SKILL = 2;
+
+/** Hireable worker roles from the `hire_worker` tool vocabulary. */
+export type WorkerRole =
+  | 'operator'
+  | 'field'
+  | 'livestock'
+  | 'logistics'
+  | 'foreman';
+
+/**
+ * Maps a hire role to the catalogue wage-band skill it is paid from.
+ *
+ * Purpose: the role string `operator` has no band of its own in
+ * `catalog/data/labour/labour.json`, so hiring and wage readouts must resolve
+ * it to `machinery` instead of falling back to the widest published band.
+ * Owner: engine/labour-management.ts. Sync: every key must remain a
+ * `WorkerRole` and every value must name a `wage_bands[].skill` in the catalogue.
+ */
+export const ROLE_WAGE_BAND: Readonly<Record<WorkerRole, string>> = {
+  operator: 'machinery',
+  field: 'field',
+  livestock: 'livestock',
+  logistics: 'logistics',
+  foreman: 'machinery',
+};
 
 declare module './state/advanced-systems-state.ts' {
   interface RunConfigState {
@@ -418,18 +444,23 @@ export function compileInspectionPacket(
   };
 }
 
-/** Applies a deterministic inspection: incomplete claims are suspended. */
+/** Applies the seeded certification draw: incomplete claims caught by the draw are suspended. */
 export function applyCertificationInspection(
   state: FarmState,
   definitions: readonly CertificationDefinition[],
   clock: SimClock,
+  seed: string,
 ): {
   readonly state: FarmState;
   readonly passedApplicationIds: readonly string[];
   readonly suspendedApplicationIds: readonly string[];
+  readonly auditDrawFiredApplicationIds: readonly string[];
+  readonly auditDrawMissedApplicationIds: readonly string[];
 } {
   const passedApplicationIds: string[] = [];
   const suspendedApplicationIds: string[] = [];
+  const auditDrawFiredApplicationIds: string[] = [];
+  const auditDrawMissedApplicationIds: string[] = [];
   let certifications = state.extendedSystems?.certifications;
   for (const { application, definition } of activeCertifications(
     state.extendedSystems?.certifications,
@@ -440,6 +471,12 @@ export function applyCertificationInspection(
       passedApplicationIds.push(application.id);
       continue;
     }
+    if (!certificationAuditFires(seed, application.id, definition, clock)) {
+      auditDrawMissedApplicationIds.push(application.id);
+      passedApplicationIds.push(application.id);
+      continue;
+    }
+    auditDrawFiredApplicationIds.push(application.id);
     suspendedApplicationIds.push(application.id);
     certifications = suspendCertification(
       certifications,
@@ -448,7 +485,13 @@ export function applyCertificationInspection(
     );
   }
   if (suspendedApplicationIds.length === 0 || certifications === undefined) {
-    return { state, passedApplicationIds, suspendedApplicationIds };
+    return {
+      state,
+      passedApplicationIds,
+      suspendedApplicationIds,
+      auditDrawFiredApplicationIds,
+      auditDrawMissedApplicationIds,
+    };
   }
   const nextCertifications: import('./state/types.ts').CertificationState =
     certifications;
@@ -462,6 +505,8 @@ export function applyCertificationInspection(
     },
     passedApplicationIds,
     suspendedApplicationIds,
+    auditDrawFiredApplicationIds,
+    auditDrawMissedApplicationIds,
   };
 }
 

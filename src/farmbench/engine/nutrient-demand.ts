@@ -29,6 +29,18 @@ const SHARED_CORN_SHAPES: CropUptakeShapes = {
   potassium: { alpha: 3, beta: 4 },
 };
 
+/**
+ * Sorghum uptake is broader and flatter than corn's: a wider beta spreads N
+ * demand across grain fill instead of concentrating it at VT, matching the
+ * crop's drought-tolerant, determinate response. Owner: nutrient-demand;
+ * Sync: pairs with sorghum's 145 kg N/ha baseline and 100 lb/ac catalog ref.
+ */
+const SORGHUM_UPTAKE_SHAPES: CropUptakeShapes = {
+  nitrogen: { alpha: 4.2, beta: 3.0 },
+  phosphorus: { alpha: 4.1, beta: 2.4 },
+  potassium: { alpha: 3.2, beta: 3.8 },
+};
+
 const SHAPES: Readonly<Record<string, CropUptakeShapes>> = {
   corn: SHARED_CORN_SHAPES,
   corn_early: SHARED_CORN_SHAPES,
@@ -72,7 +84,7 @@ const SHAPES: Readonly<Record<string, CropUptakeShapes>> = {
     phosphorus: { alpha: 3.7, beta: 2.3 },
     potassium: { alpha: 2.7, beta: 4.1 },
   },
-  sorghum: SHARED_CORN_SHAPES,
+  sorghum: SORGHUM_UPTAKE_SHAPES,
   dry_bean: {
     nitrogen: { alpha: 3.8, beta: 2.6 },
     phosphorus: { alpha: 4.1, beta: 2.2 },
@@ -191,9 +203,15 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
   dry_bean: {
     targetYield: 25,
     targetYieldUnit: 'cwt/ac',
+    // Gross uptake stays at the 126 kg/ha literature baseline; biological
+    // fixation supplies the gap to the catalog's 40 lb/ac (~45 kg/ha) soil
+    // fertilizer reference, so a 40 lb/ac plan meets sufficiency without
+    // stressing the crop against nearly three times the advertised demand.
     nitrogenKgHa: 126,
     phosphorusP2O5KgHa: 34,
     potassiumK2OKgHa: 98,
+    includesBiologicalNitrogenFixation: true,
+    biologicalNitrogenFixationFraction: 0.64,
   },
   pumpkin: {
     targetYield: 25,
@@ -223,6 +241,7 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     phosphorusP2O5KgHa: 101,
     potassiumK2OKgHa: 403,
     includesBiologicalNitrogenFixation: true,
+    biologicalNitrogenFixationFraction: 1,
   },
   cover_mix: {
     targetYield: 2.5,
@@ -231,6 +250,12 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     phosphorusP2O5KgHa: 30,
     potassiumK2OKgHa: 95,
     returnsToOrganicPoolAtTermination: true,
+    // Crimson-clover share of the 70/16/7 blend. Source-provisional
+    // estimate/low from the cover_mix catalog seeding and nitrogen blocks;
+    // a nitrogen application suppresses this fraction through
+    // `cropNitrogenFixationFraction`.
+    includesBiologicalNitrogenFixation: true,
+    biologicalNitrogenFixationFraction: 0.3,
   },
 };
 
@@ -364,6 +389,8 @@ export function cropNutrientYieldScale(input: {
   readonly cropId: string;
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
+  /** Stand thermal fraction used for biomass-only cover crops (null yield). */
+  readonly biomassFraction?: number;
 }): number {
   if (
     !Number.isFinite(input.yieldPotentialPerAcre) ||
@@ -374,6 +401,19 @@ export function cropNutrientYieldScale(input: {
   const baseline = cropUptakeBaseline(input.cropId);
   if (baseline === null) {
     throw new TypeError(`crop ${input.cropId} has no nutrient uptake baseline`);
+  }
+  // A null-yield cover crop has no harvestable yield to scale by; its uptake
+  // runs on realized biomass (thermal fraction) instead. This keeps the
+  // 2.5 dry t/ac baseline live without inventing a sale price or yield.
+  if (
+    input.yieldPotentialPerAcre === 0 &&
+    baseline.returnsToOrganicPoolAtTermination === true
+  ) {
+    const fraction = input.biomassFraction ?? 0;
+    if (!Number.isFinite(fraction) || fraction < 0) {
+      throw new RangeError('cover biomass fraction must be non-negative');
+    }
+    return Math.min(1, fraction);
   }
   const targetUnit = baseline.targetYieldUnit.replace(/\/ac$/, '');
   const targetInYieldUnits = convertYieldUnits(
@@ -425,8 +465,11 @@ export function cropNutrientRemovalKgHa(input: {
   };
 }
 
-/** Returns the explicit user-supplied fraction of N demand supplied by fixation. */
-export function cropNitrogenFixationFraction(cropId: string): number {
+/** Returns the fraction of N demand supplied by fixation, suppressed by soil N. */
+export function cropNitrogenFixationFraction(
+  cropId: string,
+  soilNitrogenKgHa?: number,
+): number {
   const baseline = cropUptakeBaseline(cropId);
   if (baseline === null) {
     throw new TypeError(`crop ${cropId} has no nutrient uptake baseline`);
@@ -436,6 +479,20 @@ export function cropNitrogenFixationFraction(cropId: string): number {
     throw new RangeError(
       `crop ${cropId} has an invalid nitrogen fixation rate`,
     );
+  }
+  // Legumes fix less when plant-available N is already abundant. State-derived
+  // from soil N, so an applied-N record suppresses the credit without a caller
+  // label and without ever pushing fixation below zero.
+  if (
+    baseline.returnsToOrganicPoolAtTermination === true &&
+    baseline.includesBiologicalNitrogenFixation === true &&
+    soilNitrogenKgHa !== undefined
+  ) {
+    if (!Number.isFinite(soilNitrogenKgHa) || soilNitrogenKgHa < 0) {
+      throw new RangeError('soil nitrogen for fixation must be non-negative');
+    }
+    const suppression = Math.max(0, Math.min(1, (soilNitrogenKgHa - 60) / 120));
+    return fraction * (1 - suppression);
   }
   return fraction;
 }

@@ -5,6 +5,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   bloomBonusForField,
   buyerChannelGate,
+  FORAGE_DEARTH_FLOOR,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
 import { createApiarySystem } from '../../../src/farmbench/engine/bees.ts';
 import {
@@ -1164,7 +1165,7 @@ describe('hive-livestock interaction and the shared forage record', () => {
       cutOrdinal: (cutField?.lastForageCutYearIndex ?? 0) * 365 + forageDay,
       clockOrdinal: forageDay,
     });
-    expect(bonus.nectarMultiplier).toBe(0.7);
+    expect(bonus.nectarMultiplier).toBe(FORAGE_DEARTH_FLOOR);
     expect(
       tickApiary(uncut, 'chunk-f-forage').apiary[0]?.colony.honeyKg,
     ).toBeGreaterThan(

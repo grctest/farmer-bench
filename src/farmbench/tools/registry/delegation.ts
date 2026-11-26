@@ -49,7 +49,17 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK',
               data: { workerId, managerId },
             }
-          : { state, code: result.code, data: { workerId, managerId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                workerId,
+                managerId,
+                ...(result.code === 'MANAGER_EXHAUSTED'
+                  ? { enablingTool: 'set_worker_schedule' }
+                  : {}),
+              },
+            };
       },
     },
   },
@@ -63,16 +73,24 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       available: (state) =>
         state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Review a delegated lifecycle task as ok or bad. Only the owner or the task foreman may review; critical unreviewed work fails closed at Night.',
+        'Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const taskId =
           stringArg(input, 'taskId') || stringArg(input, 'task_id');
         const outcome = stringArg(input, 'outcome') === 'bad' ? 'bad' : 'ok';
-        const reviewerId =
+        const explicitReviewer =
           stringArg(input, 'reviewerId') ||
           stringArg(input, 'reviewer_id') ||
-          ORG_OWNER_ID;
+          undefined;
+        const task = (state.taskAssignments ?? []).find(
+          (entry) => entry.id === taskId,
+        );
+        const managerReviewer =
+          task?.managerId !== undefined && task.managerId !== ORG_OWNER_ID
+            ? task.managerId
+            : undefined;
+        const reviewerId = explicitReviewer ?? managerReviewer ?? ORG_OWNER_ID;
         const result = verifyTask(state, taskId, outcome, reviewerId);
         return result.ok
           ? {
@@ -80,7 +98,19 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK',
               data: { taskId, outcome, reviewerId },
             }
-          : { state, code: result.code, data: { taskId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                taskId,
+                ...(result.code === 'FOREMAN_NOT_AUTHORISED' ||
+                result.code === 'AUTONOMY_POLICY_BLOCKED'
+                  ? { reviewerId, enablingTool: 'set_autonomy_policy' }
+                  : result.code === 'MANAGER_EXHAUSTED'
+                    ? { reviewerId, enablingTool: 'set_worker_schedule' }
+                    : {}),
+              },
+            };
       },
     },
   },
@@ -285,8 +315,10 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
                   : result.code === 'WORK_ORDER_NOT_QUEUED'
                     ? { enablingTool: 'activate_work_order' }
                     : result.code === 'OPERATOR_EXHAUSTED'
-                      ? { enablingTool: 'rest_until_fit' }
-                      : {}),
+                      ? { enablingTool: 'rest_worker' }
+                      : result.code === 'OPERATOR_NOT_QUALIFIED'
+                        ? { enablingTool: 'manage_workforce' }
+                        : {}),
               },
             };
       },

@@ -8,6 +8,7 @@
  */
 
 import { uniqueNoticeId } from '../core/ids.ts';
+import { assertWithholdingReconciled, workerAvailable } from './labor.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { TaskAssignmentState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
@@ -56,6 +57,15 @@ export function canSupervise(state: FarmState, managerId: string): boolean {
         worker.id === managerId && worker.employed && worker.role === 'foreman',
     ) === true
   );
+}
+
+/** A foreman may only supervise while rested and uninjured; the owner is exempt. */
+function supervisorAvailable(state: FarmState, managerId: string): boolean {
+  if (managerId === ORG_OWNER_ID) return true;
+  const manager = state.labour?.workers.find(
+    (worker) => worker.id === managerId && worker.employed,
+  );
+  return manager !== undefined && workerAvailable(manager, manager.shiftHours);
 }
 
 /** Returns the standing manager for a worker; heals to the owner when the
@@ -126,8 +136,15 @@ export function delegationView(state: FarmState): {
   };
 }
 
-/** Rejects unknown managers, cycles, non-foreman supervisors and over-span. */
+/** Rejects duplicate owners, unknown managers, cycles, non-foreman supervisors and over-span. */
 export function assertOrgHierarchy(state: FarmState): void {
+  if (
+    (state.labour?.workers ?? []).some(
+      (worker) => worker.employed && worker.id === ORG_OWNER_ID,
+    )
+  ) {
+    throw new TypeError(`duplicate owner worker id ${ORG_OWNER_ID}`);
+  }
   const nodes = orgChart(state);
   for (const node of nodes) {
     if (node.workerId === ORG_OWNER_ID) continue;
@@ -171,6 +188,9 @@ export function assignReport(
   if (!canSupervise(state, managerId)) {
     return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
   }
+  if (!supervisorAvailable(state, managerId)) {
+    return { ok: false, code: 'MANAGER_EXHAUSTED' };
+  }
   const current = managerFor(state, workerId);
   if (
     current !== managerId &&
@@ -187,7 +207,17 @@ export function assignReport(
   return { ok: true, state: next };
 }
 
-/** Marks a lifecycle task reviewed; legacy one-day tickets are left alone. */
+/**
+ * Marks a lifecycle task reviewed; legacy one-day tickets are left alone.
+ * Purpose: manual foreman review obeys the same `set_autonomy_policy` grant as
+ * night auto-verification — `autoVerify` must be enabled and the task's review
+ * score must clear the seam's floor. Owner review stays unconditional and may
+ * re-open a failed critical ticket, releasing its wage hold on an `ok` outcome.
+ * Owner: engine/delegation.ts. Sync: shares `taskReviewScore` with the Night
+ * pass so a hand cannot approve work the policy would fail closed on. Haul
+ * work orders are reviewed through the same entry point and score on the
+ * operator seam.
+ */
 export function verifyTask(
   state: FarmState,
   taskId: string,
@@ -198,13 +228,55 @@ export function verifyTask(
     (entry) => entry.id === taskId,
   );
   if (task === undefined || task.status === undefined) {
-    return { ok: false, code: 'UNKNOWN_TASK' };
+    // Hauls are work orders, not lifecycle tickets. A `taskId` naming a haul
+    // order records the manager's outcome on the operator seam so the night
+    // quality pass can score it; chore tickets keep their existing path.
+    const order = state.workOrders.find(
+      (candidate) => candidate.id === taskId && candidate.operation === 'haul',
+    );
+    if (order === undefined || order.operatorId === null) {
+      return { ok: false, code: 'UNKNOWN_TASK' };
+    }
+    if (!canSupervise(state, reviewerId)) {
+      return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
+    }
+    if (!supervisorAvailable(state, reviewerId)) {
+      return { ok: false, code: 'MANAGER_EXHAUSTED' };
+    }
+    if (reviewerId !== ORG_OWNER_ID) {
+      const reviewerSeam = state.workerSeams?.find(
+        (entry) => entry.workerId === reviewerId,
+      );
+      if (reviewerSeam?.autoVerify !== true) {
+        return { ok: false, code: 'AUTONOMY_POLICY_BLOCKED' };
+      }
+    }
+    return {
+      ok: true,
+      state: upsertWorkerSeam(state, {
+        workerId: order.operatorId,
+        haulReview: {
+          orderId: order.id,
+          outcome,
+          reviewerId,
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+        },
+      }),
+    };
   }
+  const failedCritical =
+    task.status === 'failed' && TASK_KIND_SPECS[task.kind]?.critical === true;
+  if (failedCritical && reviewerId !== ORG_OWNER_ID) {
+    return { ok: false, code: 'NOT_TASK_MANAGER' };
+  }
+  const reopeningFailed = failedCritical && reviewerId === ORG_OWNER_ID;
   if (
-    task.status === 'done' ||
-    task.status === 'verified' ||
-    task.status === 'failed' ||
-    task.status === 'refused'
+    (task.status === 'done' ||
+      task.status === 'verified' ||
+      task.status === 'failed' ||
+      task.status === 'refused') &&
+    !reopeningFailed
   ) {
     return { ok: false, code: 'TASK_NOT_REVIEWABLE' };
   }
@@ -218,19 +290,89 @@ export function verifyTask(
   ) {
     return { ok: false, code: 'NOT_TASK_MANAGER' };
   }
+  if (!supervisorAvailable(state, reviewerId)) {
+    return { ok: false, code: 'MANAGER_EXHAUSTED' };
+  }
+  if (reviewerId !== ORG_OWNER_ID) {
+    const seam = state.workerSeams?.find(
+      (entry) => entry.workerId === reviewerId,
+    );
+    if (
+      seam === undefined ||
+      (seam.reviewThreshold === undefined && seam.autoVerify === undefined)
+    ) {
+      return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
+    }
+    const reviewFloor = seam.reviewThreshold ?? 0;
+    if (
+      seam.autoVerify !== true ||
+      taskReviewScore(state, task) < reviewFloor
+    ) {
+      return { ok: false, code: 'AUTONOMY_POLICY_BLOCKED' };
+    }
+  }
+  const reviewState: 'reviewed_ok' | 'reviewed_bad' =
+    outcome === 'ok' ? 'reviewed_ok' : 'reviewed_bad';
   const tasks = (state.taskAssignments ?? []).map((entry) =>
     entry.id === taskId
       ? {
           ...entry,
           status: 'verified' as const,
           reviewSource: 'manager' as const,
-          reviewState: (outcome === 'ok' ? 'reviewed_ok' : 'reviewed_bad') as
-            | 'reviewed_ok'
-            | 'reviewed_bad',
+          reviewState,
         }
       : entry,
   );
-  return { ok: true, state: { ...state, taskAssignments: tasks } };
+  const labour = state.labour;
+  const subject = labour?.workers.find((worker) => worker.id === task.workerId);
+  // A successful owner review reopens the failed ticket, so wages escrowed for
+  // it return to the payable bill. The release is bounded by the amounts this
+  // task could have withheld and by what the worker seam still holds.
+  const releaseCents =
+    reopeningFailed && outcome === 'ok' && subject !== undefined
+      ? Math.min(
+          subject.withheldPayCents ?? 0,
+          Math.max(0, Math.round((task.hours ?? 0) * subject.hourlyWageCents)),
+        )
+      : 0;
+  const workers =
+    labour !== undefined && task.workerId !== undefined
+      ? labour.workers.map((worker) =>
+          worker.id === task.workerId
+            ? {
+                ...worker,
+                reviewState,
+                ...(releaseCents > 0
+                  ? {
+                      withheldPayCents:
+                        (worker.withheldPayCents ?? 0) - releaseCents,
+                    }
+                  : {}),
+              }
+            : worker,
+        )
+      : undefined;
+  const next: FarmState = {
+    ...state,
+    ...(labour === undefined || workers === undefined
+      ? {}
+      : {
+          labour: {
+            ...labour,
+            workers,
+            ...(releaseCents > 0
+              ? {
+                  wagesPayableCents: labour.wagesPayableCents + releaseCents,
+                }
+              : {}),
+          },
+        }),
+    taskAssignments: tasks,
+  };
+  if (task.workerId !== undefined) {
+    assertWithholdingReconciled(next, task.workerId);
+  }
+  return { ok: true, state: next };
 }
 
 /** Closes overdue lifecycle tasks; critical unreviewed work fails closed. */
@@ -303,8 +445,13 @@ export function foremanCanAssign(kind: string): boolean {
 /** Work-order operations a foreman may not hand off without owner sign-off. */
 export const FOREMAN_BLOCKED_OPERATIONS = ['spray', 'harvest'] as const;
 
-/** True when a foreman may delegate a work-order operation. */
-function foremanCanAssignOrder(operation: string): boolean {
+/**
+ * True when a foreman may delegate a work-order operation.
+ * Purpose: single blocklist predicate shared by the delegation handler and the
+ * scheduler qualification gate so a foreman can never be bound to spray/harvest
+ * through a different path. Owner: engine/delegation.ts.
+ */
+export function foremanCanAssignOrder(operation: string): boolean {
   return !(FOREMAN_BLOCKED_OPERATIONS as readonly string[]).includes(operation);
 }
 

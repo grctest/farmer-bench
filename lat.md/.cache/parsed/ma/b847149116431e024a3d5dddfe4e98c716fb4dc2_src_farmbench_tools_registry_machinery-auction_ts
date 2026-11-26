@@ -1,2 +1,2 @@
-v6:16c2d10af6e23405b1421860f91f5af31afd0ec3
-{"path":"src/farmbench/tools/registry/machinery-auction.ts","symbols":[{"name":"auctionToolEntries","kind":"const","startLine":25,"endLine":428,"signature":"const auctionToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.234957000000577,"hashMs":0.033779999997932464,"cacheReadMs":2.246569000002637,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.226918000000296}}
+v6:57daef46456757a04fab684dbdbaa107d568679c
+{"path":"src/farmbench/tools/registry/machinery-auction.ts","symbols":[{"name":"auctionToolEntries","kind":"const","startLine":24,"endLine":453,"signature":"const auctionToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.2511279999998806,"hashMs":0.031171999999060063,"cacheReadMs":2.3133820000002743,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.384196000002703}}

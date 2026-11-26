@@ -425,6 +425,7 @@ describe('standing band, guarantees, returned payments and holds', () => {
     ).toBe(true);
     const cleared = invokeFinance(blocked.state, 'clear_supplier_hold', {
       supplierId: 'SUP-1',
+      reinstate: true,
     });
     expect(cleared.code).toBe('OK');
     const reopened = invokeFinance(cleared.state, 'request_credit', {

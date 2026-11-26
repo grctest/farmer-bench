@@ -170,6 +170,40 @@ export function isPriceForecastVariable(variable: ForecastVariable): boolean {
   return variable === 'price';
 }
 
+/** One bounded, published advice read retained for freshness and work gates. */
+export interface AdviceRead {
+  /** Stable id derived from seed, day, source and topic; never caller-supplied. */
+  readonly id: string;
+  readonly sourceId: string;
+  readonly topic: string;
+  /** Engine-derived observed value in the topic's published units. */
+  readonly value: number;
+  /** Fidelity-scaled published upper bound on plausible error. */
+  readonly errorBand: number;
+  readonly observedAt: InfoDate;
+  readonly expiresAt: InfoDate;
+  /** Forecast overnight minimum in Celsius, for topic-driven frost gates. */
+  readonly minTempC?: number;
+  /** Dealer equipment recommendation, present only on equipment-topic reads. */
+  readonly recommendation?: EquipmentAdviceRecommendation;
+}
+
+/**
+ * State-derived dealer equipment recommendation carried by an advice read.
+ * Purpose: the buy tool can consume a persisted recommendation id instead of a
+ * caller-supplied label. Owner: info-state domain. Sync: equipmentId must name
+ * a catalog machine and enablingTool must remain the registered buy tool.
+ */
+export interface EquipmentAdviceRecommendation {
+  readonly equipmentId: string;
+  readonly newOrUsed: 'new' | 'used';
+  readonly confidence: number;
+  readonly enablingTool: 'buy_machine';
+}
+
+/** Upper bound on retained advice reads so the seam stays bounded and JSON-safe. */
+export const MAX_ADVICE_READS = 16;
+
 /** Optional information-economy fields merged onto `extendedSystems.infoNetwork`. */
 export interface InfoEconomyExtension {
   readonly sensors?: readonly InstalledSensor[];
@@ -178,6 +212,44 @@ export interface InfoEconomyExtension {
   readonly stripTrials?: readonly StripTrialRecord[];
   readonly marketingPlan?: MarketingPlanRecord | null;
   readonly forecastSubmissions?: readonly ForecastSubmission[];
+  /** Retained advice reads: the only seam work gates may consume. */
+  readonly adviceReads?: readonly AdviceRead[];
+}
+
+/** Builds the stable id of an advice read without trusting caller input. */
+export function adviceReadId(input: {
+  readonly seed: string;
+  readonly current: InfoDate;
+  readonly sourceId: string;
+  readonly topic: string;
+}): string {
+  return `advice:${input.seed}:${input.current.yearIndex}-${input.current.day}:${input.sourceId}:${input.topic}`;
+}
+
+/** Retains a read, replacing the same-day read and evicting the oldest first. */
+export function recordAdviceRead(
+  reads: readonly AdviceRead[] | undefined,
+  read: AdviceRead,
+): readonly AdviceRead[] {
+  const kept = (reads ?? []).filter((entry) => entry.id !== read.id);
+  kept.push(read);
+  return kept.slice(-MAX_ADVICE_READS);
+}
+
+/** Lists advice reads that have not passed their published expiry date. */
+export function activeAdviceReads(
+  reads: readonly AdviceRead[] | undefined,
+  current: InfoDate,
+): readonly AdviceRead[] {
+  return (reads ?? []).filter((read) =>
+    infoNotExpired(
+      {
+        expiresYearIndex: read.expiresAt.yearIndex,
+        expiresDay: read.expiresAt.day,
+      },
+      current,
+    ),
+  );
 }
 
 // @lat: [[information-programs#Information, programs, and insurance#Information dating]]

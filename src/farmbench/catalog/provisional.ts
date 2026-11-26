@@ -836,12 +836,12 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
   ),
   provisional(
     'fish-cents-per-lb',
-    '180',
+    '500',
     'animal-enterprises',
     'fish-price-unverified',
     15,
     'cents/lb',
-    'Published provisional aquaculture price; the catalog is the single price authority and the engine fallback is no longer needed.',
+    'Published provisional aquaculture price, recalibrated so a carefully managed pond clears a positive margin over fingerling, feed and care costs; the catalog is the single price authority.',
   ),
 ];
 

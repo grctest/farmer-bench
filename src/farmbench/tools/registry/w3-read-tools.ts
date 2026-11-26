@@ -8,7 +8,10 @@ import {
   seedPopulationBandFor,
   seedPopulationForCrop,
 } from '../../catalog/seed-populations.ts';
-import { fishPondStatus } from '../../engine/animal-enterprises.ts';
+import {
+  fishPondStatus,
+  POND_WATER_L_PER_ACRE_DAY,
+} from '../../engine/animal-enterprises.ts';
 import {
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
@@ -104,7 +107,26 @@ export function aquacultureForField(
   const pond = (state.extendedSystems?.aquaculture?.ponds ?? []).find(
     (candidate) => candidate.fieldId === field.id,
   );
-  return pond === undefined ? null : fishPondStatus(pond, state.clock);
+  if (pond !== undefined) return fishPondStatus(pond, state.clock);
+  // Pre-build siting preview: publish the water demand and whether a metered
+  // source exists before capital is committed. No hidden outcome is revealed.
+  const water = state.water;
+  const meteredSources =
+    (water?.wells?.length ?? 0) + (water?.rights?.length ?? 0);
+  return {
+    fieldId: field.id,
+    pondBuildable:
+      field.energyUse === undefined &&
+      field.enterpriseUse === undefined &&
+      field.acres > 0,
+    acresAvailable: field.acres,
+    waterLPerAcreDay: POND_WATER_L_PER_ACRE_DAY,
+    waterLPerDay: field.acres * POND_WATER_L_PER_ACRE_DAY,
+    meteredWaterSources: meteredSources,
+    seasonStartDay: AQUACULTURE_SEASON_CHAIN.seasonStartDay,
+    seasonEndDay: AQUACULTURE_SEASON_CHAIN.seasonEndDay,
+    basis: 'field and metered water sources; no pond has been built',
+  };
 }
 
 /** Seven-day standing-moisture estimate from catalog and generated weather (D-01). */
@@ -116,11 +138,33 @@ export function predictedHarvestMoistureFor(
   const stand = field.cropStand;
   if (stand === undefined || context?.seed === undefined) return null;
   const profile = context.catalog?.grainHandling.profiles.find(
-    (entry) => entry.crop_id === stand.cropId,
+    (entry) =>
+      entry.crop_id === stand.cropId ||
+      (stand.cropId === 'corn_early' && entry.crop_id === 'corn'),
   );
+  if (profile === undefined) return null;
+  if (profile.handling_class === 'produce') {
+    // Fruit water is catalog-derived, not a field-drydown forecast. Publishing
+    // the typical and ideal bands lets an agent see the immature-grade risk
+    // before booking hand labour.
+    const typical = profile.typical_harvest_moisture_pct;
+    const ideal = profile.ideal_harvest_moisture_pct;
+    if (typical === null && ideal === null) return null;
+    return {
+      pct:
+        typical === null
+          ? (ideal as { min: number; max: number }).max
+          : (typical.min + typical.max) / 2,
+      horizonDays: 7,
+      basis: 'catalog produce fruit-water profile (no field drydown)',
+      enablingTool: 'harvest_field',
+      idealBandPct: ideal,
+      maturityBandPct: profile.maturity_moisture_pct,
+    };
+  }
   if (
-    profile === undefined ||
-    (profile.handling_class !== 'grain' && profile.handling_class !== 'oilseed')
+    profile.handling_class !== 'grain' &&
+    profile.handling_class !== 'oilseed'
   ) {
     return null;
   }

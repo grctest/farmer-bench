@@ -4,6 +4,7 @@ import {
   type CalibrationKind,
   calibrationFuelUpliftPct,
   calibrationOverdue,
+  mowerCutQualityLossPct,
   overlapWastePct,
   planterSeedErrorPct,
   sprayerOverapplyPct,
@@ -11,8 +12,15 @@ import {
 } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
+import { truckLoadsForBushels } from './elevator.ts';
 import { hasCombineLossApplied } from './harvest.ts';
 import {
+  SHED_SQ_FT_PER_IMPLEMENT,
+  STRUCTURE_FAILED_CONDITION_PCT,
+} from './infrastructure-assets.ts';
+import { ppeHazardFactor } from './labour-compliance.ts';
+import {
+  accumulateMachineOdometerKm,
   applyMachineWear,
   breakdownHazard,
   COLD_WEAR_MULTIPLIER,
@@ -24,28 +32,35 @@ import {
   FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
   fuelBurnAgainstReserve,
-  fullConditionValueCents,
   isFreezingSeason,
   lowFuelReserveObservation,
   type MachineWeatherContext,
   machineAvailableOrdinal,
   machineColdExposureLossPct,
   machineFuelBurnL,
+  machineGrounded,
   machineMaintenanceCostCents,
   machineryNeglectUpliftPct,
   machineryNeglectUpliftWithLedger,
+  machineServiceOverdue,
   machineWeightFuelUpliftPct,
   readyTickAfterDays,
-  recordMachineDistanceKm,
   repairMachine,
-  repairQuoteCents,
   rollBreakdown,
+  sprayerWaterFreezeRisk,
   terrainFuelUplift,
+  withRecomputedResale,
 } from './machinery.ts';
-import { pauseWorkOrder } from './scheduler/work-orders.ts';
+import {
+  pauseWorkOrder,
+  type WorkOrderEffectData,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
 import { soilTrafficabilityReason } from './soil.ts';
+import { drainSprayerForLayUp, hygieneFor } from './sprayer-hygiene.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
+import { haulDistanceKmForDest } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepDebtByCategory } from './upkeep.ts';
 import { weatherForRunDay } from './weather.ts';
@@ -57,6 +72,7 @@ export interface MachineryEquipmentView {
     readonly kind: string;
     readonly tier: string;
     readonly fuel_l_per_hour: number | null;
+    readonly fuel_l_per_km: number | null;
     readonly fuel_capacity_l: number | null;
   }[];
 }
@@ -139,6 +155,63 @@ function workWeatherContext(
   };
 }
 
+/** Resolves the working implement of an order, falling back to its power unit. */
+function workingMachineId(
+  state: FarmState,
+  order: WorkOrderState,
+  boundMachineId: string | null | undefined,
+): string | undefined {
+  const sprayerMachineId =
+    order.effectData?.kind === 'spray_field'
+      ? order.effectData.sprayerMachineId
+      : undefined;
+  const bound = state.machinery.machines.find(
+    (candidate) => candidate.machineId === boundMachineId,
+  );
+  const candidates = [
+    sprayerMachineId,
+    order.configuredAttachmentId,
+    bound?.attachmentId,
+    bound?.configure?.attachmentId,
+  ];
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate.length === 0) continue;
+    const match = state.machinery.machines.find(
+      (candidateMachine) =>
+        candidateMachine.machineId === candidate ||
+        candidateMachine.equipmentId === candidate,
+    );
+    if (match !== undefined) return match.machineId;
+  }
+  return boundMachineId ?? undefined;
+}
+
+/**
+ * Resolves a harvest order's header machine from its persisted binding.
+ * Purpose: a header is inventoried separately from the combine, so it must
+ * receive wear/hazard from the same progressed hours as its power unit.
+ * Owner: engine/machinery-system; reads only the order's state stamps and the
+ * fleet, never catalog labels supplied by a caller. Sync: the id lookup must
+ * accept both machineId and equipmentId, matching `workingMachineId`.
+ */
+function workingHeaderMachineId(
+  state: FarmState,
+  order: WorkOrderState,
+): string | undefined {
+  const headerId =
+    order.operation !== 'harvest'
+      ? undefined
+      : order.effectData?.kind === 'harvest_crop'
+        ? (order.effectData.headerId ?? order.configuredHeaderId)
+        : order.configuredHeaderId;
+  if (headerId === undefined || headerId.length === 0) return undefined;
+  const match = state.machinery.machines.find(
+    (candidate) =>
+      candidate.machineId === headerId || candidate.equipmentId === headerId,
+  );
+  return match?.machineId;
+}
+
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Creates the system that applies machine wear and breakdowns to active work. */
 export function createMachinerySystem(
@@ -156,16 +229,67 @@ export function createMachinerySystem(
       const broken = new Set<string>();
       const dry = new Set<string>();
       const lowReserve = new Set<string>();
-      const nextMachines = next.machinery.machines.map((machine) => {
-        const operatingOrder = next.workOrders.find(
-          (order) =>
-            order.machineId === machine.machineId &&
-            order.status === 'active' &&
-            order.lastProgressTick === clock.ticks,
+      // A field that freezes after a valid order was created is paused, not
+      // simply worn harder. Resolve trafficability from persisted soil at the
+      // wear pass so a late freeze stops the job before wear/fuel are applied;
+      // a disclosed trafficOverride deliberately continues on the priced
+      // forced-work path.
+      const frozenPaused = new Set<string>();
+      for (const order of next.workOrders) {
+        if (
+          order.status !== 'active' ||
+          order.lastProgressTick !== clock.ticks ||
+          (order.lastProgressHours ?? 0) <= 0 ||
+          order.fieldId.length === 0
+        ) {
+          continue;
+        }
+        const override =
+          order.trafficOverride === true ||
+          (
+            order.effectData as
+              | { readonly trafficOverride?: boolean }
+              | undefined
+          )?.trafficOverride === true;
+        if (override) continue;
+        const field = next.fields.find(
+          (candidate) => candidate.id === order.fieldId,
         );
+        if (
+          field !== undefined &&
+          soilTrafficabilityReason(field.soil) === 'frozen'
+        ) {
+          frozenPaused.add(order.id);
+        }
+      }
+      const nextMachines = next.machinery.machines.map((machine) => {
+        const operatingOrder = next.workOrders.find((order) => {
+          if (frozenPaused.has(order.id)) return false;
+          if (order.lastProgressTick !== clock.ticks) return false;
+          if ((order.lastProgressHours ?? 0) <= 0) return false;
+          const boundId =
+            order.status === 'complete' ? order.lastMachineId : order.machineId;
+          return (
+            boundId === machine.machineId ||
+            workingMachineId(next, order, boundId) === machine.machineId ||
+            workingHeaderMachineId(next, order) === machine.machineId
+          );
+        });
         const hours = operatingOrder?.lastProgressHours ?? 0;
-        if (hours <= 0 || machine.outOfService === true) return machine;
+        if (
+          hours <= 0 ||
+          machine.outOfService === true ||
+          machineGrounded(machine)
+        ) {
+          return machine;
+        }
+        const boundId =
+          operatingOrder?.status === 'complete'
+            ? operatingOrder.lastMachineId
+            : operatingOrder?.machineId;
+        const isPowerUnit = boundId === machine.machineId;
         const trafficOverride =
+          operatingOrder?.trafficOverride === true ||
           (
             operatingOrder?.effectData as
               | { readonly trafficOverride?: boolean }
@@ -189,19 +313,37 @@ export function createMachinerySystem(
         // Fuel draw for machines that entered the fuel regime via refuel.
         let burnL = 0;
         let fuelUplift = 0;
-        if (machine.fuelTankL !== undefined && operatingOrder !== undefined) {
+        if (
+          isPowerUnit &&
+          machine.fuelTankL !== undefined &&
+          operatingOrder !== undefined
+        ) {
+          const terrainUplift = terrainFuelUplift(weather);
           fuelUplift = Math.min(
             1,
             regimeFuelUplift(machine, operatingOrder.operation, clock) +
-              terrainFuelUplift(weather),
+              terrainUplift,
           );
-          burnL = machineFuelBurnL(
-            hours,
-            fuelRateLPerHour(machine, options.equipment),
-            fuelUplift,
+          const roadBurnL = roadHaulBurnL(
+            machine,
+            options.equipment,
+            operatingOrder.operation,
+            operatingOrder.effectData,
+            terrainUplift,
           );
+          burnL =
+            roadBurnL ??
+            machineFuelBurnL(
+              hours,
+              fuelRateLPerHour(machine, options.equipment),
+              fuelUplift,
+            );
         }
-        let probability = breakdownHazard(machine, hours);
+        // Issued PPE lowers the bound operator's exposure to the same hazard
+        // that drives the global injury roll, so it discounts the machine's
+        // breakdown probability without inventing a new calibrated constant.
+        let probability =
+          breakdownHazard(machine, hours) * ppeHazardFactor(next);
         if (inRegime) {
           const rulesetId = next.runConfig?.rulesetId;
           probability +=
@@ -229,8 +371,8 @@ export function createMachinerySystem(
           broken.add(machine.machineId);
           const tankBefore = machine.fuelTankL ?? 0;
           return {
-            ...applyMachineWear(machine, { hours, wearFactor: 2, weather }),
-            ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk } : {}),
+            ...applyMachineWear(machine, { hours, wearFactor, weather }),
+            ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
             outOfService: true,
             readyTick: readyTickAfterDays(
               clock.ticks,
@@ -248,7 +390,7 @@ export function createMachinerySystem(
         }
         let worn = applyMachineWear(machine, { hours, wearFactor, weather });
         if (coldRisk > 0) {
-          worn = { ...worn, coldStartRiskPct: coldRisk };
+          worn = { ...worn, coldStartRiskPct: coldRisk * 100 };
         }
         if (machine.fuelTankL !== undefined) {
           const draw = fuelBurnAgainstReserve(machine.fuelTankL, burnL);
@@ -260,9 +402,23 @@ export function createMachinerySystem(
       });
 
       const nextWorkOrders = next.workOrders.map((order) => {
+        if (frozenPaused.has(order.id)) {
+          return pauseWorkOrder(
+            order,
+            'operator',
+            'frozen_ground',
+            clock.day,
+            clock.yearIndex,
+          );
+        }
+        const workingId = workingMachineId(next, order, order.machineId);
+        // Either half of a tractor/implement pair can break; a healthy
+        // attachment must not keep a broken power unit working, and vice versa.
+        const brokenUnit =
+          (order.machineId !== null && broken.has(order.machineId)) ||
+          (workingId !== undefined && broken.has(workingId));
         if (
-          order.machineId !== null &&
-          broken.has(order.machineId) &&
+          brokenUnit &&
           (order.status === 'active' || order.status === 'reserved')
         ) {
           return pauseWorkOrder(
@@ -294,6 +450,18 @@ export function createMachinerySystem(
         machinery: { machines: nextMachines },
         workOrders: nextWorkOrders,
       };
+      for (const orderId of frozenPaused) {
+        next = addNoticeOnce(next, {
+          id: `NOTICE-FROZEN-GROUND-${clock.yearIndex}-${clock.day}-${orderId}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'FROZEN_GROUND',
+          message:
+            `Work order ${orderId} paused: frozen, non-trafficable ground. ` +
+            'Run get_field_status before resuming.',
+        });
+      }
       next = applyCalibrationConsequences(next, clock, seed);
       next = applyCombineLoss(next, clock);
       next = applyFuelColdNotice(next, clock, seed);
@@ -306,6 +474,7 @@ export function createMachinerySystem(
         next = applyMachineOdometer(next, clock);
         next = applyMachineLayUp(next, clock);
         next = applyMachineColdExposure(next, clock, seed);
+        next = repossessExpiredLeases(next, clock);
       }
       // Delivery arrivals key off the completed tick (the Night tick that
       // just elapsed), not the persisted clock.
@@ -398,6 +567,52 @@ function fuelRateLPerHour(
 }
 
 /**
+ * Distance-based tank burn for a road haul, or null when the operation belongs
+ * on the hours-based field-work basis. Purpose: make the catalog's published
+ * `fuel_l_per_km` the live rate for trucks instead of the 10 L/h fallback, so
+ * distance and tank draw agree. Owner: the machinery/fuel domain; distance is
+ * derived from the order's persisted destination and loads from its bushels,
+ * never from caller economics. Sync: the destination table must match
+ * `haulDistanceKmForDest`, and the load count must match `truckLoadsForBushels`.
+ */
+function roadHaulBurnL(
+  machine: FarmState['machinery']['machines'][number],
+  equipment: MachineryEquipmentView | undefined,
+  operation: string,
+  effectData: WorkOrderEffectData | undefined,
+  terrainUplift: number,
+): number | null {
+  if (operation !== 'haul' && operation !== 'transport_machine') return null;
+  const catalog = equipment?.machines.find(
+    (item) => item.id === machine.equipmentId,
+  );
+  const rate = catalog?.fuel_l_per_km;
+  if (
+    rate === null ||
+    rate === undefined ||
+    !Number.isFinite(rate) ||
+    rate <= 0
+  ) {
+    return null;
+  }
+  const dest = effectData?.kind === 'haul_grain' ? effectData.dest : 'elevator';
+  const loads =
+    effectData?.kind === 'haul_grain'
+      ? truckLoadsForBushels(effectData.bushels)
+      : 1;
+  if (loads <= 0) return 0;
+  return (
+    Math.round(
+      haulDistanceKmForDest(dest) *
+        rate *
+        loads *
+        (1 + Math.max(0, terrainUplift)) *
+        100,
+    ) / 100
+  );
+}
+
+/**
  * Capacity for a machine tank, in catalogue litres.
  *
  * The catalogue marks implements that burn through a tractor with a null
@@ -423,11 +638,18 @@ export interface WorkOrderBurnInput {
   readonly seed?: string;
   readonly equipment?: MachineryEquipmentView;
   readonly trafficOverride?: boolean;
+  readonly effectData?: WorkOrderEffectData | undefined;
 }
 
 /**
  * Litres burned by a progressed work order, priced nowhere but shared with
  * the machinery tick's tank draw so fuel cost and physical burn agree.
+ *
+ * Purpose: implements whose catalog row publishes neither a tank nor a burn
+ * rate (the mechanical weeder among them) draw diesel from the bound tractor,
+ * not from a phantom on-board tank. Owner: machinery/fuel domain. Sync: the
+ * null-capacity rows in `catalog/data/equipment.json` are the authority; a
+ * machine that was actually refuelled keeps its legacy burn basis.
  */
 export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
   const { state, machineId, operation, hours, clock } = input;
@@ -443,15 +665,32 @@ export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
     input.fieldId ?? null,
     input.trafficOverride ?? false,
   );
+  const equipment = input.equipment ?? activeEquipmentView;
+  const catalogRow = equipment?.machines.find(
+    (item) => item.id === machine.equipmentId,
+  );
+  if (
+    catalogRow !== undefined &&
+    catalogRow.fuel_capacity_l == null &&
+    catalogRow.fuel_l_per_hour == null &&
+    machine.fuelTankL === undefined
+  ) {
+    return 0;
+  }
+  const terrainUplift = terrainFuelUplift(weather);
+  const roadBurnL = roadHaulBurnL(
+    machine,
+    equipment,
+    operation,
+    input.effectData,
+    terrainUplift,
+  );
+  if (roadBurnL !== null) return roadBurnL;
   const uplift = Math.min(
     1,
-    regimeFuelUplift(machine, operation, clock) + terrainFuelUplift(weather),
+    regimeFuelUplift(machine, operation, clock) + terrainUplift,
   );
-  return machineFuelBurnL(
-    hours,
-    fuelRateLPerHour(machine, input.equipment ?? activeEquipmentView),
-    uplift,
-  );
+  return machineFuelBurnL(hours, fuelRateLPerHour(machine, equipment), uplift);
 }
 
 /** Whether the farm holds a spare-parts lot for the dealer queue. */
@@ -459,6 +698,23 @@ function hasSpareParts(state: FarmState): boolean {
   return state.inventory.some(
     (lot) => lot.productId === 'spare-parts' && lot.quantity >= 1,
   );
+}
+
+/**
+ * True when a machine is a catalogue combine (or carries the grain-tank seam
+ * a combine alone publishes). Purpose: keeps grain rotor/dockage physics off
+ * root lifters that never had a concave. Owner: machinery system; Sync: reads
+ * the active catalog view registered by `createMachinerySystem`, and stays
+ * neutral for direct engine callers with no catalog registered.
+ */
+function isCatalogCombine(
+  machine: FarmState['machinery']['machines'][number],
+): boolean {
+  const entry = activeEquipmentView?.machines.find(
+    (item) => item.id === machine.equipmentId,
+  );
+  if (entry === undefined) return machine.grainTankCapacityBu !== undefined;
+  return entry.kind === 'combine' || machine.grainTankCapacityBu !== undefined;
 }
 
 /** Combined calibration fuel uplift for an active order's operation. */
@@ -473,8 +729,12 @@ function regimeFuelUplift(
   const calibration = calibrationFuelUpliftPct({
     planterOverdue: operation === 'plant' && overdue('planter'),
     sprayerOverdue: operation === 'spray' && overdue('sprayer'),
-    combineOverdue: operation === 'harvest' && overdue('combine'),
+    combineOverdue:
+      operation === 'harvest' &&
+      isCatalogCombine(machine) &&
+      overdue('combine'),
     tyresOverdue: overdue('tyres'),
+    cultivatorDepthOverdue: operation === 'till' && overdue('cultivator_depth'),
   });
   // Configured weight pulls harder: option/ballast mass moves fuel burn
   // through the same draw (planting compaction shape reused, not forked).
@@ -506,6 +766,8 @@ function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
       partsStatus: _parts,
       workshopJobId: _job,
       expressRequested: _express,
+      repairTimeDays: _repairDays,
+      repairVendor: _repairVendor,
       ...rest
     } = machine;
     return { ...rest, outOfService: false };
@@ -592,6 +854,9 @@ function deliverDueFuel(state: FarmState): FarmState {
           quantity: order.quantity,
           unit: order.unit,
           valueCents: order.amountCents,
+          ...(order.productId === 'diesel'
+            ? { storageStructureId: 'fuel_tank' }
+            : {}),
         },
       ],
       scheduled: ledger.scheduled.filter((item) => item.id !== order.id),
@@ -625,19 +890,33 @@ function applyCalibrationConsequences(
   void seed;
   const now = dayOrdinal(clock.yearIndex, clock.day);
   let next = state;
+  const efficacyStamps = new Map<
+    string,
+    { overapplyPct: number; overlapPct: number }
+  >();
   for (const order of next.workOrders) {
     if (
-      order.status !== 'active' ||
       order.lastProgressTick !== clock.ticks ||
-      order.machineId === null ||
-      (order.lastProgressHours ?? 0) <= 0
+      (order.lastProgressHours ?? 0) <= 0 ||
+      (order.status !== 'active' && order.status !== 'complete')
     ) {
       continue;
     }
+    const boundMachineId =
+      order.status === 'complete' ? order.lastMachineId : order.machineId;
+    if (boundMachineId === null || boundMachineId === undefined) continue;
+    const workingId = workingMachineId(next, order, boundMachineId);
+    if (workingId === undefined) continue;
     const machine = next.machinery.machines.find(
-      (candidate) => candidate.machineId === order.machineId,
+      (candidate) => candidate.machineId === workingId,
     );
-    if (machine === undefined || machine.calibrationDays === undefined) {
+    if (
+      machine === undefined ||
+      (machine.calibrationDays === undefined && order.operation !== 'plant')
+    ) {
+      // A never-calibrated planter is overdue by construction: calibrationOverdue
+      // treats a missing stamp as never calibrated, so the debit must be visible
+      // there too. Other kinds keep their legacy "no seam, no consequence" path.
       continue;
     }
     const overdue = (kind: CalibrationKind): boolean =>
@@ -649,13 +928,21 @@ function applyCalibrationConsequences(
     ) {
       const errorPct = sprayerOverapplyPct(true);
       const overlap = overlapWastePct(true);
+      efficacyStamps.set(order.id, {
+        overapplyPct: errorPct,
+        overlapPct: overlap,
+      });
       const extraL =
         (order.lastProgressHours ?? 0) *
         order.areaRateAcH *
         order.effectData.rateLPerAcre *
         (errorPct + overlap);
       const unitCents = unitValueCents(next, order.effectData.productId, 'L');
-      if (extraL > 0 && unitCents !== null) {
+      const noticeId = `NOTICE-SPRAY-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`;
+      const alreadyPosted = next.notices.some(
+        (notice) => notice.id === noticeId,
+      );
+      if (extraL > 0 && unitCents !== null && !alreadyPosted) {
         const wasteCents = Math.max(1, Math.round(extraL * unitCents));
         next = applyEffects(next, [
           {
@@ -677,7 +964,7 @@ function applyCalibrationConsequences(
         ]);
       }
       next = addNoticeOnce(next, {
-        id: `NOTICE-SPRAY-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        id: noticeId,
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
@@ -697,7 +984,87 @@ function applyCalibrationConsequences(
         code: 'PLANTER_UNCALIBRATED',
         message:
           `Uncalibrated planter seeds with ${(errorPct * 100).toFixed(0)}% population ` +
-          `error; uneven-emergence penalty ${(unevenEmergencePenaltyPct(errorPct) * 100).toFixed(2)}%`,
+          `error; uneven-emergence penalty ${(unevenEmergencePenaltyPct(errorPct) * 100).toFixed(2)}%` +
+          ` — run calibrate_equipment {kind:'planter'} to restore the stand`,
+      });
+    }
+    if (
+      order.operation === 'irrigate_run' &&
+      order.effectData?.kind === 'irrigate_field' &&
+      overdue('irrigation')
+    ) {
+      const fieldIndex = next.fields.findIndex(
+        (field) => field.id === order.fieldId,
+      );
+      const field = next.fields[fieldIndex];
+      if (field !== undefined) {
+        const current = field.pivotUniformityPct ?? 95;
+        const reduced = Math.max(60, current - 10);
+        if (reduced < current) {
+          const fields = [...next.fields];
+          fields[fieldIndex] = { ...field, pivotUniformityPct: reduced };
+          next = { ...next, fields };
+        }
+        next = addNoticeOnce(next, {
+          id: `NOTICE-IRRIGATION-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'IRRIGATION_UNCALIBRATED',
+          message:
+            `Stale irrigation calibration lowers pivot uniformity to ${reduced}% ` +
+            '(recalibrate_equipment with kind irrigation)',
+        });
+      }
+    }
+    if (order.operation === 'till' && overdue('cultivator_depth')) {
+      next = addNoticeOnce(next, {
+        id: `NOTICE-CULTIVATOR-DEPTH-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'CULTIVATOR_DEPTH_UNCALIBRATED',
+        message:
+          'Stale cultivator depth gauge adds draft/fuel burn and coarsens the seedbed; calibrate_equipment with kind cultivator_depth',
+      });
+    }
+    if (order.operation === 'mow_forage' && overdue('mower')) {
+      const qualityLossPct = mowerCutQualityLossPct(machine.mowerSettings);
+      const currentForage = next.extendedSystems?.forage;
+      const windrowIndex =
+        currentForage?.fields.findIndex(
+          (field) =>
+            field.fieldId === order.fieldId && field.status !== 'baled',
+        ) ?? -1;
+      const windrow =
+        windrowIndex >= 0 ? currentForage?.fields[windrowIndex] : undefined;
+      if (
+        currentForage !== undefined &&
+        windrow !== undefined &&
+        qualityLossPct > 0
+      ) {
+        const fields = [...currentForage.fields];
+        fields[windrowIndex] = {
+          ...windrow,
+          qualityPct: Math.max(0, windrow.qualityPct - qualityLossPct),
+        };
+        next = {
+          ...next,
+          extendedSystems: {
+            ...next.extendedSystems,
+            forage: { ...currentForage, fields },
+          },
+        };
+      }
+      next = addNoticeOnce(next, {
+        id: `NOTICE-MOWER-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'MOWER_UNCALIBRATED',
+        message:
+          `Uncalibrated mower took ${qualityLossPct.toFixed(1)}% forage quality ` +
+          'from out-of-tolerance cutting height/conditioner setup; calibrate_equipment with kind mower',
       });
     }
     if (overdue('tyres')) {
@@ -711,6 +1078,21 @@ function applyCalibrationConsequences(
           'Soft/wrong-pressure tyres raise fuel burn and compaction risk',
       });
     }
+  }
+  if (efficacyStamps.size > 0) {
+    next = {
+      ...next,
+      workOrders: next.workOrders.map((order) => {
+        const stamp = efficacyStamps.get(order.id);
+        if (stamp === undefined || order.effectData?.kind !== 'spray_field') {
+          return order;
+        }
+        return {
+          ...order,
+          effectData: { ...order.effectData, ...stamp },
+        };
+      }),
+    };
   }
   return next;
 }
@@ -738,21 +1120,33 @@ function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
   let next = state;
   for (const order of next.workOrders) {
     if (
-      order.operation !== 'harvest' ||
-      order.status !== 'complete' ||
       order.lastProgressTick !== clock.ticks ||
-      order.machineId === null
+      (order.lastProgressHours ?? 0) <= 0 ||
+      (order.status !== 'active' && order.status !== 'complete')
     ) {
       continue;
     }
+    const machineId =
+      order.status === 'complete' ? order.lastMachineId : order.machineId;
+    if (machineId === null || machineId === undefined) continue;
     const machine = next.machinery.machines.find(
-      (candidate) => candidate.machineId === order.machineId,
+      (candidate) => candidate.machineId === machineId,
     );
     if (
       machine === undefined ||
       (machine.calibrationDays === undefined &&
         machine.combineSettings === undefined)
     ) {
+      continue;
+    }
+    // Rotor/dockage loss belongs to a combine only. A cutter with a
+    // calibration stamp doing a harvest must not take combine loss; the
+    // catalog kind is the authority, and a missing view stays neutral for
+    // direct engine callers.
+    const catalogEntry = activeEquipmentView?.machines.find(
+      (entry) => entry.id === machine.equipmentId,
+    );
+    if (catalogEntry !== undefined && catalogEntry.kind !== 'combine') {
       continue;
     }
     const settings = {
@@ -832,6 +1226,53 @@ function addNoticeOnce(
     return state;
   }
   return { ...state, notices: [...state.notices, notice] };
+}
+
+/**
+ * Night-tick lease expiry. Purpose: a leased machine is never owned, so once
+ * its stored expiry ordinal has elapsed the lessor takes it back and it must
+ * leave the fleet (no sale/auction proceeds, no NAV asset). Owner: machinery
+ * system; the lease handler is the only writer of the expiry seam. Sync: the
+ * ordinal comparison must use `dayOrdinal` so expiry survives year rollover.
+ */
+function repossessExpiredLeases(state: FarmState, clock: SimClock): FarmState {
+  const today = dayOrdinal(clock.yearIndex, clock.day);
+  const expired = state.machinery.machines.filter((machine) => {
+    if (machine.leased !== true) return false;
+    if (
+      machine.leaseExpiryYearIndex === undefined ||
+      machine.leaseExpiryDay === undefined
+    ) {
+      return false;
+    }
+    return (
+      dayOrdinal(machine.leaseExpiryYearIndex, machine.leaseExpiryDay) <= today
+    );
+  });
+  if (expired.length === 0) return state;
+  const removed = new Set(expired.map((machine) => machine.machineId));
+  return {
+    ...state,
+    machinery: {
+      machines: state.machinery.machines.filter(
+        (machine) => !removed.has(machine.machineId),
+      ),
+    },
+    notices: [
+      ...state.notices,
+      ...expired.map((machine) => ({
+        id: uniqueNoticeId(
+          `NOTICE-LEASE-EXPIRED-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'LEASE_EXPIRED',
+        message: `Leased machine ${machine.machineId} returned at expiry`,
+      })),
+    ],
+  };
 }
 
 /**
@@ -971,20 +1412,84 @@ export const MACHINE_LAY_UP_COST_CENTS = 8_500;
 export const MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP';
 
 function applyMachineOdometer(state: FarmState, clock: SimClock): FarmState {
-  if (state.runConfig?.rulesetId !== 'realism_v1') return state;
   const machines = state.machinery.machines.map((machine) => {
-    const order = state.workOrders.find(
-      (candidate) =>
-        candidate.machineId === machine.machineId &&
-        candidate.status === 'active' &&
-        candidate.lastProgressTick === clock.ticks &&
-        (candidate.lastProgressHours ?? 0) > 0,
-    );
+    const order = state.workOrders.find((candidate) => {
+      if (
+        candidate.lastProgressTick !== clock.ticks ||
+        (candidate.lastProgressHours ?? 0) <= 0
+      ) {
+        return false;
+      }
+      const boundId =
+        candidate.status === 'complete'
+          ? candidate.lastMachineId
+          : candidate.machineId;
+      // A tractor-drawn implement has no engine-hours clock; its field
+      // distance still wears the 500 km service seam in every ruleset.
+      return (
+        boundId === machine.machineId ||
+        workingMachineId(state, candidate, boundId) === machine.machineId
+      );
+    });
     const hours = order?.lastProgressHours ?? 0;
     if (hours <= 0) return machine;
-    return recordMachineDistanceKm(machine, hours, 'realism_v1');
+    return accumulateMachineOdometerKm(machine, hours);
   });
   return { ...state, machinery: { machines } };
+}
+
+/** True while a stored machine's winter protection still covers this year. */
+function layUpProtectionActive(
+  machine: FarmState['machinery']['machines'][number],
+  yearIndex: number,
+): boolean {
+  if (machine.laidUp !== true) return false;
+  return (
+    machine.layUpYearIndex === yearIndex ||
+    (machine.layUpThroughYearIndex !== undefined &&
+      machine.layUpThroughYearIndex >= yearIndex)
+  );
+}
+
+/**
+ * Cold exposure only spares a machine whose referenced shed still stands.
+ * Purpose: cover is a service of a real structure, so a failed or sold shed
+ * resumes cold soak. Owner: machinery system. Sync: legacy lay-ups with no
+ * structure id keep their existing behaviour; the threshold is the published
+ * structure failure threshold.
+ */
+function layUpCoverActive(
+  state: FarmState,
+  machine: FarmState['machinery']['machines'][number],
+  yearIndex: number,
+): boolean {
+  if (!layUpProtectionActive(machine, yearIndex)) return false;
+  if (machine.layUpStructureId === undefined) return true;
+  const shed = state.structures.find(
+    (structure) => structure.id === machine.layUpStructureId,
+  );
+  return shed !== undefined && shed.condition > STRUCTURE_FAILED_CONDITION_PCT;
+}
+
+/**
+ * Resolves a covered shed with room for one more implement in the Night pass.
+ * Purpose: automatic lay-up must not grant cover when no shed exists or the
+ * published shed is failed/full. Owner: machinery system. Sync: the same
+ * footprint constant and structure id the tool path uses.
+ */
+function coveredShedForNightLayUp(state: FarmState): string | null {
+  const shed = state.structures.find(
+    (structure) =>
+      structure.id === 'machine_shed' &&
+      structure.capacityUnit === 'sq_ft' &&
+      structure.condition > STRUCTURE_FAILED_CONDITION_PCT,
+  );
+  if (shed === undefined) return null;
+  const occupied = state.machinery.machines.filter(
+    (machine) =>
+      machine.layUpStructureId === shed.id && machine.laidUp === true,
+  ).length;
+  return occupied * SHED_SQ_FT_PER_IMPLEMENT < shed.capacity ? shed.id : null;
 }
 
 function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
@@ -999,9 +1504,9 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
   let next = state;
   for (const machine of next.machinery.machines) {
     if (!automatic && machine.layUpRequested !== true) continue;
-    if (machine.laidUp === true && machine.layUpYearIndex === clock.yearIndex) {
-      continue;
-    }
+    if (layUpProtectionActive(machine, clock.yearIndex)) continue;
+    const shedId = coveredShedForNightLayUp(next);
+    if (shedId === null) continue;
     if (machine.outOfService === true) continue;
     const busy = next.workOrders.some(
       (order) =>
@@ -1009,6 +1514,13 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
         (order.status === 'active' || order.status === 'reserved'),
     );
     if (busy) continue;
+    const carriedResidue =
+      machine.equipmentId?.includes('sprayer') === true &&
+      (hygieneFor(next)?.machines ?? []).some(
+        (record) =>
+          record.machineId === machine.machineId &&
+          record.residueProductId !== undefined,
+      );
     const posted = applyEffects(next, [
       {
         type: 'post',
@@ -1034,24 +1546,49 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
         ? {
             ...candidate,
             laidUp: true,
+            layUpRequested: false,
+            layUpStructureId: shedId,
             layUpYearIndex: clock.yearIndex,
+            layUpThroughYearIndex: clock.yearIndex + 1,
             layUpDay: clock.day,
+            ...(candidate.equipmentId?.includes('sprayer') === true
+              ? {
+                  sprayerLayUp: {
+                    tankDrained: true,
+                    chemicalSegregated: true,
+                    layUpYearIndex: clock.yearIndex,
+                  },
+                }
+              : {}),
           }
         : candidate,
     );
-    next = addNoticeOnce(
-      { ...posted, machinery: { machines: laid } },
-      {
-        id: `NOTICE-LAY-UP-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+    const stored = { ...posted, machinery: { machines: laid } };
+    const drained = carriedResidue
+      ? drainSprayerForLayUp(stored, machine.machineId, clock)
+      : stored;
+    next = addNoticeOnce(drained, {
+      id: `NOTICE-LAY-UP-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: MACHINE_LAY_UP_NOTICE,
+      message:
+        `Machine ${machine.machineId} laid up for winter ` +
+        `(${MACHINE_LAY_UP_COST_CENTS} cents storage prep)`,
+    });
+    if (carriedResidue) {
+      next = addNoticeOnce(next, {
+        id: `NOTICE-SPRAYER-DRAIN-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
-        code: MACHINE_LAY_UP_NOTICE,
+        code: 'SPRAYER_BOOM_DRAINED',
         message:
-          `Machine ${machine.machineId} laid up for winter ` +
-          `(${MACHINE_LAY_UP_COST_CENTS} cents storage prep)`,
-      },
-    );
+          `Boom residue on ${machine.machineId} was drained and segregated at lay-up; ` +
+          'manage_sprayer clean can be used for an out-of-season cleanout',
+      });
+    }
   }
   return next;
 }
@@ -1084,17 +1621,23 @@ function applyMachineColdExposure(
   let changed = false;
   const exposed: string[] = [];
   const machines = state.machinery.machines.map((machine) => {
-    if (machine.fuelTankL === undefined) return machine;
-    if (machine.laidUp === true && machine.layUpYearIndex === clock.yearIndex) {
+    if (
+      machine.fuelTankL === undefined &&
+      machine.winterExposureEligible !== true
+    ) {
       return machine;
     }
+    if (layUpCoverActive(state, machine, clock.yearIndex)) return machine;
     if (
       machine.lastColdExposureYearIndex === clock.yearIndex &&
       machine.lastColdExposureDay === clock.day
     ) {
       return machine;
     }
-    const risk = coldStartFailureRisk(machine.winterDiesel === true, true);
+    const risk =
+      machine.fuelTankL === undefined
+        ? sprayerWaterFreezeRisk(true)
+        : coldStartFailureRisk(machine.winterDiesel === true, true);
     const exposureCount =
       machine.lastColdExposureYearIndex === clock.yearIndex
         ? (machine.coldExposureCount ?? 0)
@@ -1106,12 +1649,8 @@ function applyMachineColdExposure(
     exposed.push(machine.machineId);
     const condition = Math.max(0, machine.condition - loss);
     return {
-      ...machine,
-      condition,
-      resaleValueCents: Math.round(
-        (fullConditionValueCents(machine) * condition) / 100,
-      ),
-      coldStartRiskPct: risk,
+      ...withRecomputedResale(machine, condition),
+      coldStartRiskPct: risk * 100,
       lastColdExposureYearIndex: clock.yearIndex,
       lastColdExposureDay: clock.day,
       coldExposureCount: exposureCount + 1,
@@ -1138,9 +1677,36 @@ function applyMachineColdExposure(
 /** Run scheduled maintenance. */
 function runScheduledMaintenance(state: FarmState): FarmState {
   let next = state;
+  // An explicit booking or a crossed 100-hour/500-km interval both owe the
+  // published service at Night. The alert threshold is therefore a live
+  // debit, not an opt-in reminder; insufficient cash still defers with no
+  // partial posting.
   const scheduledMachineIds = next.machinery.machines
-    .filter((machine) => machine.maintenanceScheduled === true)
+    .filter(
+      (machine) =>
+        machine.maintenanceScheduled === true ||
+        (machine.outOfService !== true && machineServiceOverdue(machine)),
+    )
     .map((machine) => machine.machineId);
+
+  // A crossed 100-hour/500-km interval is observable the moment it is due,
+  // not only after the Night service posts. The notice names the enabling
+  // tool so an agent can schedule the routine explicitly if cash is short.
+  for (const machine of next.machinery.machines) {
+    if (machine.outOfService === true || !machineServiceOverdue(machine)) {
+      continue;
+    }
+    next = addNoticeOnce(next, {
+      id: `NOTICE-SERVICE-DUE-${next.clock.yearIndex}-${next.clock.day}-${machine.machineId}`,
+      day: next.clock.day,
+      yearIndex: next.clock.yearIndex,
+      phase: next.clock.phase,
+      code: 'SERVICE_DUE',
+      message:
+        `${machine.machineId} is due for its 100 h / 500 km service ` +
+        'by 2% of value + 12,000c; use schedule_maintenance',
+    });
+  }
 
   for (const machineId of scheduledMachineIds) {
     const machine = next.machinery.machines.find(
@@ -1148,20 +1714,11 @@ function runScheduledMaintenance(state: FarmState): FarmState {
     );
     if (machine === undefined) continue;
 
-    const appliedGain = Math.max(0, 100 - machine.condition);
-    const partsCents =
-      appliedGain > 0
-        ? repairQuoteCents(fullConditionValueCents(machine), appliedGain, false)
-        : 0;
-    const fixedFeeCents = machineMaintenanceCostCents({
-      ...machine,
-      purchaseCostCents: 0,
-      resaleValueCents: 0,
-    });
-    const costCents = Math.max(
-      partsCents + fixedFeeCents,
-      machineMaintenanceCostCents(machine),
-    );
+    // Charge the exact published routine-service quote the scheduling tool
+    // reports. A condition-gain repair quote belongs to `repair_machine`, not
+    // to preventive maintenance, so a quoted and a debited service agree at
+    // every condition (BT-05).
+    const costCents = machineMaintenanceCostCents(machine);
     if (costCents > next.finance.cashCents) {
       next = {
         ...next,
@@ -1191,6 +1748,7 @@ function runScheduledMaintenance(state: FarmState): FarmState {
       ...repairMachine(machine, 100 - machine.condition, 0).machine,
       outOfService: false,
       lastServiceEngineHours: machine.engineHours ?? 0,
+      odometerKm: 0,
       maintenanceScheduled: false,
     };
     const posted = applyEffects(next, [

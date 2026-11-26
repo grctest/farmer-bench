@@ -4,6 +4,8 @@ import {
   ageClassForAge,
   ageFromWeightDays,
   dailyGainCeilingKg,
+  FEEDLOT_PURCHASE_WEIGHT_KG,
+  SPECIES_GROWTH_CURVES,
   speciesStageReport,
 } from './livestock-growth.ts';
 import { applyMortalityWriteDown } from './livestock-value.ts';
@@ -165,6 +167,7 @@ export const COHORT_DAILY_GAIN_KG: Readonly<Record<string, number>> = {
   broiler: 0.06,
   feedlot: 1.5,
   swine: 0.85,
+  beef_cow_calf: SPECIES_GROWTH_CURVES['beef_cow_calf']?.peakDailyGainKg ?? 0,
 };
 
 /** Market weight (kg/head) and typical days on feed for growth-species batches. */
@@ -172,12 +175,13 @@ export const COHORT_MARKET_WEIGHT_KG: Readonly<Record<string, number>> = {
   broiler: 3.5,
   feedlot: 650,
   swine: 140,
+  beef_cow_calf: SPECIES_GROWTH_CURVES['beef_cow_calf']?.marketWeightKg ?? 0,
 };
 
 /** Shared cohort start weight kg constant used across livestock health calculations. */
 export const COHORT_START_WEIGHT_KG: Readonly<Record<string, number>> = {
   broiler: 0.05,
-  feedlot: 380,
+  feedlot: FEEDLOT_PURCHASE_WEIGHT_KG,
   swine: 60,
 };
 
