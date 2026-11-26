@@ -10,9 +10,14 @@
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
-import { uniqueNoticeId } from '../core/ids.ts';
+import {
+  canonicalForageInventoryLotId,
+  canonicalForageLotId,
+  uniqueNoticeId,
+} from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { harvestQualityOverlay } from './crop-quality.ts';
 import { isEventActive } from './events.ts';
 import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
 import { foragePriceFactor } from './harvest.ts';
@@ -611,6 +616,37 @@ export function advanceForageNight(
   );
 }
 
+/**
+ * Bounded bale-quality multiplier from settled work-order truth.
+ * Purpose: a worn machine and a partial pass must not mint the same premium
+ * lot as a well-maintained full pass. Owner: engine/forage. Sync: the two
+ * published floors keep the factor in 0.75..1 and never amplify quality;
+ * callers without settlement context keep factor 1 so legacy paths are intact.
+ */
+export interface ForageWorkOrderQuality {
+  readonly machineConditionPct?: number;
+  readonly completedFraction?: number;
+}
+
+/** Bale-quality multiplier in [0.75, 1] from machine condition and coverage. */
+export function forageBaleQualityFactor(
+  quality?: ForageWorkOrderQuality,
+): number {
+  const bounded = (value: number | undefined, fallback: number): number =>
+    value === undefined || !Number.isFinite(value)
+      ? fallback
+      : Math.max(0, Math.min(1, value));
+  const condition = bounded(
+    quality?.machineConditionPct === undefined
+      ? undefined
+      : quality.machineConditionPct / 100,
+    1,
+  );
+  const completed = bounded(quality?.completedFraction, 1);
+  const factor = (0.75 + 0.25 * condition) * (0.85 + 0.15 * completed);
+  return Math.round(factor * 10_000) / 10_000;
+}
+
 /** Bales one ready windrow into inventory and a provenance lot. */
 function baleForage(
   state: FarmState,
@@ -619,6 +655,7 @@ function baleForage(
   storageId: ForageStorageId,
   clock: SimClock,
   _seed: string,
+  qualityFactor = 1,
 ): ForageResult {
   const current = forageFor(state);
   const index =
@@ -647,7 +684,13 @@ function baleForage(
   // dry cut earns 1.08, a delayed cut loses 1.5%/day, and rain on the windrow
   // takes a further haircut. No caller-supplied economics enter this path.
   const basePrice = 18;
-  const qualityFactor = windrow.qualityPct / 100;
+  // Settlement quality is applied once to the windrow's state-derived quality
+  // before both pricing and yield; it can only discount, never inflate.
+  const settledQuality = Math.max(
+    0,
+    Math.min(100, windrow.qualityPct * Math.max(0, Math.min(1, qualityFactor))),
+  );
+  const windrowQualityFactor = settledQuality / 100;
   const moistureFactor =
     windrow.moisturePct <= profile.safeMoistureBandPct[1] ? 1 : 0.75;
   const salvageFactor = salvage ? 0.5 : 1;
@@ -665,7 +708,7 @@ function baleForage(
     6,
     Math.round(
       basePrice *
-        qualityFactor *
+        windrowQualityFactor *
         moistureFactor *
         salvageFactor *
         pricingFactor,
@@ -678,7 +721,7 @@ function baleForage(
         2.47105 *
         profile.yieldKgHa *
         0.85 *
-        qualityFactor *
+        windrowQualityFactor *
         (salvage ? 0.7 : 1),
     ),
   );
@@ -734,11 +777,35 @@ function baleForage(
           ),
         )
       : 0;
-  const inventoryLotId = `L-FORAGE-${clock.yearIndex}-${clock.day}-${current?.lots.length ?? 0}`;
+  // One canonical id seam mints the row and its provenance record together;
+  // neither path allocates a second id or a second inventory row.
+  const inventoryLotId = canonicalForageInventoryLotId(
+    clock.yearIndex,
+    clock.day,
+    current?.lots.length ?? 0,
+  );
   const productId =
     (windrow.cropId as string) === 'corn_silage' ? 'silage' : 'hay';
+  // The graded `harvest_crop` loop takes stand age and rain through
+  // harvestQualityOverlay. The bale loop stamps that same state-derived grade
+  // on its single hay row so sell_forage prices identical provenance. Windrow
+  // rain hits are the cut-side proxy for pre-cut rain damage (two hits saturate
+  // the overlay's 0..1 band); no extra row, cash move or NAV change is made.
+  const hayGrade =
+    windrow.cropId === 'alfalfa' && field.cropStand !== undefined
+      ? harvestQualityOverlay({
+          cropId: 'alfalfa',
+          stand: field.cropStand,
+          field,
+          daysDelayed,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          harvestMoisturePct: windrow.moisturePct,
+          rainDamagePct: Math.min(1, windrow.rainHits * 0.5),
+        }).grade
+      : null;
   const lot: ForageLotRecord = {
-    id: `FORAGE-${inventoryLotId}`,
+    id: canonicalForageLotId(inventoryLotId),
     inventoryLotId,
     fieldId,
     cropId: windrow.cropId,
@@ -746,7 +813,7 @@ function baleForage(
     harvestedYearIndex: clock.yearIndex,
     harvestedDay: clock.day,
     moisturePct: windrow.moisturePct,
-    qualityPct: windrow.qualityPct,
+    qualityPct: Math.round(settledQuality * 100) / 100,
     quantityKg,
     valueCentsPerKg,
     combustionRiskPct,
@@ -780,6 +847,7 @@ function baleForage(
           quantity: quantityKg,
           unit: 'kg',
           valueCents: quantityKg * valueCentsPerKg,
+          ...(hayGrade === null ? {} : { grade: hayGrade }),
           foragePriceFactor: pricingFactor,
           storageQuality: {
             cropId: windrow.cropId,
@@ -807,6 +875,21 @@ function baleForage(
   };
 }
 
+/**
+ * Structured notice carried when a bale order cannot mint a lot; the windrow
+ * is retained and the order is returned to the resumable queue by the caller.
+ * Purpose: the scheduler must be able to consume a typed block result instead
+ * of inferring a failed completion from a bare message. Owner: engine/forage.
+ * Sync: the notice keeps the published `FORAGE_BALE_BLOCKED` code for readers,
+ * while `blockedOrderId`/`blockedCode`/`resumable` carry the settlement seam.
+ */
+export interface ForageBaleBlockedResult extends NoticeState {
+  readonly blockedOrderId: string;
+  readonly blockedCode: string;
+  readonly resumable: true;
+  readonly enablingTool?: string;
+}
+
 /** Notice carried when a bale order cannot mint a lot; the windrow is retained. */
 export function forageBaleBlockedNotice(
   order: WorkOrderState,
@@ -814,7 +897,8 @@ export function forageBaleBlockedNotice(
   clock: SimClock,
   notices: readonly NoticeState[],
   detail?: string,
-): NoticeState {
+  enablingTool?: string,
+): ForageBaleBlockedResult {
   return {
     id: uniqueNoticeId(
       `NOTICE-FORAGE-BALE-BLOCKED-${clock.yearIndex}-${clock.day}-${order.id}`,
@@ -824,10 +908,25 @@ export function forageBaleBlockedNotice(
     yearIndex: clock.yearIndex,
     phase: clock.phase,
     code: 'FORAGE_BALE_BLOCKED',
+    blockedOrderId: order.id,
+    blockedCode: code,
+    resumable: true,
+    ...(enablingTool === undefined ? {} : { enablingTool }),
     message:
       `Bale order ${order.id} blocked (${code}); windrow kept for rescheduling` +
       (detail === undefined ? '' : `; ${detail}`),
   };
+}
+
+/** True when a notice is a structured forage bale block for settlement. */
+export function isForageBaleBlockedResult(
+  notice: NoticeState,
+): notice is ForageBaleBlockedResult {
+  return (
+    notice.code === 'FORAGE_BALE_BLOCKED' &&
+    typeof (notice as ForageBaleBlockedResult).blockedOrderId === 'string' &&
+    (notice as ForageBaleBlockedResult).resumable === true
+  );
 }
 
 /** True only when a three-day forecast offers a dry cutting window. */
@@ -855,6 +954,7 @@ export function applyForageWorkOrderCompletion(
   >,
   clock: SimClock,
   seed: string,
+  quality?: ForageWorkOrderQuality,
 ): FarmState {
   if (effectData.operation === 'mow_forage') {
     if (!isForageCropId(effectData.cropId)) return state;
@@ -897,6 +997,7 @@ export function applyForageWorkOrderCompletion(
     storageId,
     clock,
     seed,
+    forageBaleQualityFactor(quality),
   );
   if (!baled.ok) {
     // A failed bale must never look like a complete zero-lot order.
@@ -913,6 +1014,10 @@ export function applyForageWorkOrderCompletion(
           ]
             .filter((part): part is string => part !== undefined)
             .join('; ') || undefined;
+    const enablingTool =
+      baled.data?.['enablingTool'] === undefined
+        ? undefined
+        : String(baled.data['enablingTool']);
     return {
       ...state,
       notices: [
@@ -923,6 +1028,7 @@ export function applyForageWorkOrderCompletion(
           clock,
           state.notices,
           detail,
+          enablingTool,
         ),
       ],
     };

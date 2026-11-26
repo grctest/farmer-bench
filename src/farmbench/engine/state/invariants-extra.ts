@@ -1329,6 +1329,24 @@ export function assertForageState(state: FarmState): void {
   if (lotIds.size !== forage.lots.length) {
     throw new TypeError('forage lot ids must be unique');
   }
+  // One-to-one seam: every provenance lot names one inventory row and no two
+  // provenance lots claim the same row. A sold row may be gone while its record
+  // is retained, so the row is validated only when it is still present.
+  const inventoryById = new Map(state.inventory.map((item) => [item.id, item]));
+  const mappedInventoryIds = new Set<string>();
+  for (const lot of forage.lots) {
+    if (lot.inventoryLotId.length === 0) {
+      throw new TypeError('forage lot must name one inventory lot');
+    }
+    if (mappedInventoryIds.has(lot.inventoryLotId)) {
+      throw new TypeError('forage lots must map one-to-one to inventory lots');
+    }
+    mappedInventoryIds.add(lot.inventoryLotId);
+    const row = inventoryById.get(lot.inventoryLotId);
+    if (row !== undefined && row.unit !== 'kg') {
+      throw new TypeError('forage inventory row must be a kilogram lot');
+    }
+  }
   if (
     forage.tests.some((item) => item.lotId.length === 0 || item.resultDay < 0)
   ) {

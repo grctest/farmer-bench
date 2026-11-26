@@ -10,6 +10,7 @@
  * feedLot, breedingInputs) and post money through the ledger.
  */
 
+import { absoluteRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { pairedDisposalClear } from './care.ts';
 import type { SimClock } from './clock.ts';
@@ -982,6 +983,82 @@ export const RESTRICTED_PRODUCTS: readonly string[] = ['controlled-sedative'];
 
 /** Weight-estimated dose band (mg/kg) when no product label is on file. */
 export const WEIGHT_DOSE_BAND_MG_PER_KG = { min: 1, max: 15 } as const;
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly vetScripts?: readonly VetScriptState[];
+  }
+}
+
+/** One vet-issued script on file for a named herd and procedure. */
+export interface VetScriptState {
+  readonly id: string;
+  readonly herdId: string;
+  readonly kind: 'euthanasia' | 'vet_visit';
+  readonly issuedYearIndex: number;
+  readonly issuedDay: number;
+  readonly validThroughYearIndex: number;
+  readonly validThroughDay: number;
+  /** Bounded source id (for example a settled vet consultation). */
+  readonly sourceId?: string;
+}
+
+/** How long an issued vet script stays valid. */
+export const VET_SCRIPT_VALID_DAYS = 7;
+/** Published fee for one vet visit; issuance reuses it rather than a new price. */
+export const VET_VISIT_FEE_CENTS = 8000;
+/** Maximum number of scripts retained on state. */
+const MAX_VET_SCRIPTS = 24;
+
+/** Returns a live, state-derived vet script for a herd and procedure. */
+export function vetScriptFor(
+  state: FarmState,
+  herdId: string,
+  kind: VetScriptState['kind'],
+): VetScriptState | undefined {
+  const now = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  return (state.extendedSystems?.vetScripts ?? []).find(
+    (script) =>
+      script.herdId === herdId &&
+      script.kind === kind &&
+      absoluteRunDay(script.validThroughYearIndex, script.validThroughDay) >=
+        now,
+  );
+}
+
+/** Persists one issued vet script, bounded by id and record count. */
+export function issueVetScriptForState(input: {
+  readonly state: FarmState;
+  readonly herdId: string;
+  readonly kind: VetScriptState['kind'];
+  readonly sourceId?: string;
+}): FarmState {
+  const { state, herdId, kind } = input;
+  const through =
+    absoluteRunDay(state.clock.yearIndex, state.clock.day) +
+    VET_SCRIPT_VALID_DAYS -
+    1;
+  const script: VetScriptState = {
+    id: `VETS-${state.clock.yearIndex}-${state.clock.day}-${herdId}-${kind}`,
+    herdId,
+    kind,
+    issuedYearIndex: state.clock.yearIndex,
+    issuedDay: state.clock.day,
+    validThroughYearIndex: Math.floor(through / 365),
+    validThroughDay: (through % 365) + 1,
+    ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
+  };
+  const scripts = (state.extendedSystems?.vetScripts ?? []).filter(
+    (entry) => entry.id !== script.id,
+  );
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      vetScripts: [...scripts, script].slice(-MAX_VET_SCRIPTS),
+    },
+  };
+}
 
 /** Named dose assessment variant used across livestock husbandry. */
 export type DoseAssessment =

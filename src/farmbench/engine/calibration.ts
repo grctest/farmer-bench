@@ -38,7 +38,9 @@ export function uncalibratedRatePenalty(
  * calibrations rather than labels; `mower` covers the cutter's cutting-height
  * and conditioner band so an uncalibrated cut is disclosed before acreage.
  * Owner: engine/calibration. Sync: every kind needs an entry in both tables
- * and in the calibrationDays seam doc comment.
+ * and in the calibrationDays seam doc comment. `baler` covers the bale
+ * density/pickup setting and `mulcher` the residue-incorporation setting;
+ * both are provisional estimate/low routines with bounded effects.
  */
 export const CALIBRATION_KINDS = [
   'planter',
@@ -51,6 +53,8 @@ export const CALIBRATION_KINDS = [
   'thermostat',
   'milking_parlor',
   'mower',
+  'baler',
+  'mulcher',
 ] as const;
 
 /** One machine calibration kind. */
@@ -70,6 +74,8 @@ export const CALIBRATION_WORKER_HOURS: Readonly<
   thermostat: 1,
   milking_parlor: 1.5,
   mower: 1,
+  baler: 1,
+  mulcher: 1,
 };
 
 /** Days between a kind's calibration and the next due routine. */
@@ -86,6 +92,8 @@ export const CALIBRATION_INTERVAL_DAYS: Readonly<
   thermostat: 180,
   milking_parlor: 180,
   mower: 365,
+  baler: 365,
+  mulcher: 365,
 };
 
 /**
@@ -128,6 +136,30 @@ export function mowerCutQualityLossPct(settings: MowerSettings = {}): number {
     MOWER_MAX_QUALITY_LOSS_PCT,
     Math.round((excess * 0.2 + conditionerPenalty) * 10) / 10,
   );
+}
+
+/**
+ * Maximum disclosed bale quality loss from an overdue baler pickup/density
+ * setting. Provisional estimate/low; bounded so a missed routine cannot erase
+ * a whole forage lot. Owner: engine/calibration; no new price is introduced.
+ */
+export const BALER_MAX_QUALITY_LOSS_PCT = 6;
+
+/** Bounded bale quality loss from the baler calibration debit. */
+export function balerCalibrationLossPct(overdue: boolean): number {
+  return overdue ? BALER_MAX_QUALITY_LOSS_PCT : 0;
+}
+
+/**
+ * Maximum disclosed residue-incorporation loss from an overdue mulcher
+ * setting. Provisional estimate/low; bounded and price-free. Owner:
+ * engine/calibration.
+ */
+export const MULCHER_MAX_RESIDUE_LOSS_PCT = 5;
+
+/** Bounded residue-incorporation loss from the mulcher calibration debit. */
+export function mulcherCalibrationLossPct(overdue: boolean): number {
+  return overdue ? MULCHER_MAX_RESIDUE_LOSS_PCT : 0;
 }
 
 /** Whether the kind's calibration is due on a given day. */

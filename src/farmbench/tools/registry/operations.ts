@@ -1,5 +1,6 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
 import { errorMessage } from '../../core/errors.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 
 import {
   AUTOMATION_ASSET_PROFILES,
@@ -9,9 +10,19 @@ import {
   isAutomationAssetKind,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
-import { binDustFireRisk, recordBinEntry } from '../../engine/bin-entry.ts';
+import {
+  binDustFireRisk,
+  recordBinEntry,
+  resolveBinEntrySafety,
+} from '../../engine/bin-entry.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
+import {
+  isRunOverByOwnerDeath,
+  ownerLifecycleOf,
+  recordOwnerDeath,
+  retireOwner,
+} from '../../engine/owner-lifecycle.ts';
 import { powerAvailable, reportGridOutage } from '../../engine/power-system.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
 import {
@@ -493,22 +504,14 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const oxygenPct = numberArg(input, 'oxygenPct', Number.NaN);
-        const crustedGrain = input['crustedGrain'] === true;
-        const harnessUsed = input['harnessUsed'] === true;
-        const standbyObserver = input['standbyObserver'] === true;
-        if (!Number.isFinite(oxygenPct)) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'oxygenPct' },
-          };
-        }
+        // Same state-derived authority as manage_storage/enter_bin (GB-07):
+        // caller-attested oxygen/harness/observer is ignored and disclosed.
+        const safety = resolveBinEntrySafety(state, input);
         const gate = binEntryAllowed(
-          oxygenPct,
-          crustedGrain,
-          harnessUsed,
-          standbyObserver,
+          safety.oxygenPct,
+          safety.crustedGrain,
+          safety.harnessUsed,
+          safety.standbyObserver,
         );
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
         const lot = state.inventory.find((candidate) => candidate.id === lotId);
@@ -538,7 +541,14 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: next,
             code: 'ENTRY_DENIED',
-            data: { allowed: false, reasons: gate.reasons, dustFireRiskIndex },
+            data: {
+              allowed: false,
+              reasons: gate.reasons,
+              dustFireRiskIndex,
+              ...(safety.ignoredArgs.length > 0
+                ? { ignoredArgs: safety.ignoredArgs }
+                : {}),
+            },
           };
         }
         const recorded = recordBinEntry(
@@ -573,6 +583,9 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               dustFireRiskIndex > 40
                 ? 'wet warm grain: aerate or unload before entry; dust/fire risk elevated'
                 : 'confined-space gates cleared',
+            ...(safety.ignoredArgs.length > 0
+              ? { ignoredArgs: safety.ignoredArgs }
+              : {}),
           },
         };
       },
@@ -629,6 +642,103 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             state: next,
             code: 'OK',
             data: { kind, successor, estateCostCents, configured: true },
+          };
+        } catch (error) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { message: errorMessage(error) },
+          };
+        }
+      },
+    },
+  },
+  {
+    order: 59.95,
+    tool: {
+      name: 'settle_owner_lifecycle',
+      domain: 'operations',
+      action: 'settle_owner_lifecycle',
+      phase: 'M/A/E',
+      description:
+        'Explicitly settle the owner lifecycle within the run: retire into landlord/manager mode, or report a death that ends the run. Both need confirm and a named successor; unlike plan_succession, this books no estate charge.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const successor = stringArgAny(input, 'successor', 'successorId');
+        const action =
+          stringArgAny(input, 'action', 'kind', 'event') || 'retire';
+        if (input['confirm'] !== true || successor.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { required: ['confirm: true', 'successor'], successor },
+          };
+        }
+        if (action !== 'retire' && action !== 'report_death') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { action, allowed: ['retire', 'report_death'] },
+          };
+        }
+        const current = ownerLifecycleOf(state);
+        if (current.status === 'deceased') {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { reason: 'owner lifecycle is already terminal' },
+          };
+        }
+        if (action === 'retire' && current.status === 'retired') {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { reason: 'owner is already retired' },
+          };
+        }
+        try {
+          const lifecycle =
+            action === 'retire'
+              ? retireOwner({ day: state.clock.day, current })
+              : recordOwnerDeath({
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  current,
+                });
+          const code = action === 'retire' ? 'OWNER_RETIRED' : 'OWNER_DECEASED';
+          const noticeId = uniqueNoticeId(
+            `NOTICE-${code}-${state.clock.yearIndex}-${state.clock.day}`,
+            state.notices,
+          );
+          return {
+            state: {
+              ...state,
+              extendedSystems: {
+                ...state.extendedSystems,
+                ownerLifecycle: lifecycle,
+              },
+              notices: [
+                ...state.notices,
+                {
+                  id: noticeId,
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  phase: state.clock.phase,
+                  code,
+                  message:
+                    action === 'retire'
+                      ? `Owner retired to landlord/manager mode; ${successor} is the named successor`
+                      : `Owner death recorded; ${successor} is the named successor and the run ends`,
+                },
+              ],
+            },
+            code: 'OK',
+            data: {
+              action,
+              successor,
+              status: lifecycle.status,
+              runOver: isRunOverByOwnerDeath(lifecycle),
+            },
           };
         } catch (error) {
           return {

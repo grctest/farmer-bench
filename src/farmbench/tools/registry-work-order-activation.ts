@@ -15,7 +15,11 @@ import {
   truckCapacityBu,
 } from '../engine/elevator.ts';
 import { combineSettingsInBounds } from '../engine/harvest.ts';
-import { OWNER_OPERATOR_BANDS } from '../engine/labor.ts';
+import {
+  HOURS_PER_ORDER_PHASE_TICK,
+  OWNER_OPERATOR_BANDS,
+  workerWithinDailyShiftCap,
+} from '../engine/labor.ts';
 import {
   ppeHazardFactor,
   sprayPPEStocked,
@@ -334,6 +338,24 @@ export function activateOperationWorkOrder(
             operatorId,
             reason: 'worker_injured',
             enablingTool: 'rest_worker',
+          },
+        };
+      }
+      // Booking reserves one phase tick of the hand's day. The accumulated
+      // hours from earlier progressed orders plus this reservation must stay
+      // inside the published shift band; `end_day` clears the seam at Night.
+      if (
+        !workerWithinDailyShiftCap(state, worker, HOURS_PER_ORDER_PHASE_TICK)
+      ) {
+        return {
+          state,
+          code: 'DAILY_HOURS_EXCEEDED',
+          data: {
+            operatorId,
+            requestedHours: HOURS_PER_ORDER_PHASE_TICK,
+            shiftHours: worker.shiftHours,
+            dailyCapHours: worker.shiftHours * 1.5,
+            enablingTool: 'end_day',
           },
         };
       }

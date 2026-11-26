@@ -35,6 +35,7 @@ import {
 import {
   assessTreatmentPrecision,
   TREATMENT_PRODUCT_RULES,
+  vetScriptFor,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
@@ -560,6 +561,9 @@ function breedLivestock(
     id: `BREED-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
     dueDay: ((dueOrdinal - 1) % 365) + 1,
     kind: 'parturition',
+    // Forecast only: calving authority stays with `breeding.daysBred` at
+    // Night; this due-date row must never be settled into a second birth.
+    forecastOnly: true as const,
     amountCents: null,
     dueYearIndex: Math.floor((dueOrdinal - 1) / 365),
     productId: herd.speciesId,
@@ -925,6 +929,15 @@ function callVetLivestock(
   _context: ToolInvocationContext | undefined,
 ): ToolInvocationResult {
   const herdId = herd.id;
+  // A vet visit is a vet-signed procedure: the persisted script must be on
+  // file before any fee or health change. `issue_vet_script` is the path.
+  if (vetScriptFor(state, herdId, 'vet_visit') === undefined) {
+    return {
+      state,
+      code: 'VET_SCRIPT_REQUIRED',
+      data: { herdId, enablingTool: 'issue_vet_script' },
+    };
+  }
   // Farm visit: +10 health (capped at 100) for a flat $80 fee. A visit also
   // clears an active disease/quarantine (the test-and-treat path).
   if ((herd.healthPct ?? 100) >= 100 && herd.disease === undefined) {

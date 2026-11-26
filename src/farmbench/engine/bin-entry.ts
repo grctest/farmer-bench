@@ -3,13 +3,103 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { binEntryAllowed, mycotoxinRiskIndex } from './drying.ts';
+import { usablePPEQuantity } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly binEntries?: readonly BinEntryState[];
+    /** Optional persisted bin-atmosphere probe reading (GB-07). */
+    readonly binEntrySafety?: BinEntrySafetyState;
   }
+}
+
+/** Persisted confined-space prerequisites for one bin entry (GB-07). */
+export interface BinEntrySafetyState {
+  /** Probe-measured oxygen; authoritative when present, else safe-air default. */
+  readonly oxygenPct?: number;
+  /** Inventory lot id of an owned fall-protection harness. */
+  readonly harnessLotId?: string;
+  /** Persisted worker id assigned as the standby observer. */
+  readonly standbyObserverId?: string;
+}
+
+/**
+ * Fresh-air oxygen authority when no probe reading is persisted. A caller may
+ * never supply this value: an agent-attested oxygen reading is not evidence.
+ */
+export const BIN_ENTRY_SAFE_OXYGEN_PCT = 21;
+
+/** State-derived, caller-independent confined-space safety inputs. */
+export interface ResolvedBinEntrySafety {
+  readonly oxygenPct: number;
+  readonly crustedGrain: boolean;
+  readonly harnessUsed: boolean;
+  readonly standbyObserver: boolean;
+  readonly ignoredArgs: readonly string[];
+  readonly sources: {
+    readonly oxygen: string;
+    readonly harness: string;
+    readonly observer: string;
+  };
+}
+
+/**
+ * Resolves bin-entry safety from persisted state (GB-07). Oxygen comes from a
+ * persisted probe when one exists, otherwise the published fresh-air default;
+ * harness and standby observer come from persisted inventory/PPE and labour
+ * records. Caller-attested oxygen/harness/observer values are ignored and
+ * echoed in `ignoredArgs`, so a forged attestation cannot open a bin. Crusting
+ * remains an on-site physical observation.
+ */
+export function resolveBinEntrySafety(
+  state: FarmState,
+  input: Readonly<Record<string, unknown>>,
+): ResolvedBinEntrySafety {
+  const persisted = state.extendedSystems?.binEntrySafety;
+  const probe = persisted?.oxygenPct;
+  const oxygenPct =
+    typeof probe === 'number' && Number.isFinite(probe) && probe >= 0 && probe <= 100
+      ? probe
+      : BIN_ENTRY_SAFE_OXYGEN_PCT;
+  const harnessLot = state.inventory.find(
+    (lot) =>
+      lot.quantity > 0 &&
+      (lot.productId === persisted?.harnessLotId ||
+        /harness/i.test(lot.productId)),
+  );
+  const ppeStock = state.extendedSystems?.labourCompliance?.ppe ?? [];
+  const harnessStocked = ppeStock.some(
+    (line) => usablePPEQuantity(state, line) >= 1,
+  );
+  const harnessUsed = harnessLot !== undefined || harnessStocked;
+  const observerId = persisted?.standbyObserverId;
+  const standbyObserver =
+    state.labour?.workers.some(
+      (worker) =>
+        worker.employed &&
+        worker.injury === undefined &&
+        worker.resignedDay === undefined &&
+        (observerId === undefined || worker.id === observerId),
+    ) ?? false;
+  return {
+    oxygenPct,
+    crustedGrain: input['crustedGrain'] === true,
+    harnessUsed,
+    standbyObserver,
+    ignoredArgs: ['oxygenPct', 'harnessUsed', 'standbyObserver'].filter(
+      (key) => input[key] !== undefined,
+    ),
+    sources: {
+      oxygen:
+        typeof probe === 'number' && Number.isFinite(probe)
+          ? 'persisted_probe'
+          : 'engine_safe_air_default',
+      harness: harnessLot !== undefined ? 'persisted_harness_lot' : harnessStocked ? 'persisted_ppe_stock' : 'none',
+      observer: standbyObserver ? 'persisted_worker' : 'none',
+    },
+  };
 }
 
 /** One recorded bin-entry request. */
@@ -67,20 +157,18 @@ export function performBinEntry(
     readonly relativeHumidityPct: number;
   },
   clock: SimClock,
+  safety: ResolvedBinEntrySafety = resolveBinEntrySafety(state, input),
 ): {
   readonly state: FarmState;
   readonly code: 'OK' | 'ENTRY_DENIED' | 'UNKNOWN_LOT';
   readonly data: Readonly<Record<string, unknown>>;
 } {
   const lotId = typeof input['lotId'] === 'string' ? input['lotId'] : '';
-  const oxygenPct = input['oxygenPct'];
   const gate = binEntryAllowed(
-    typeof oxygenPct === 'number' && Number.isFinite(oxygenPct)
-      ? oxygenPct
-      : 21,
-    input['crustedGrain'] === true,
-    input['harnessUsed'] === true,
-    input['standbyObserver'] === true,
+    safety.oxygenPct,
+    safety.crustedGrain,
+    safety.harnessUsed,
+    safety.standbyObserver,
   );
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   const risk =

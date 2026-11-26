@@ -109,6 +109,14 @@ export interface ScheduledItemState {
     readonly seedUnit?: string;
     readonly seedLotId?: string;
   };
+  /**
+   * True for a parturition row that is only a due-date forecast. Purpose: real
+   * births are driven by `breeding.daysBred` at Night, so this row must never
+   * be read as a birth event or resolved into a second calf. Owner: breeding
+   * and acquisition tool writers; Sync: legacy rows without the flag are still
+   * forecasts, as the Night sweep has always treated them.
+   */
+  readonly forecastOnly?: true;
   /** True once a liability has been paid or forfeited and must not be counted again. */
   readonly settled?: boolean;
   /** named seed lot minted at order time; lands on the inventory lot at delivery. */

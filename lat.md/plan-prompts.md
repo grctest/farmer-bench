@@ -1,6 +1,6 @@
 # Individual-entity prompts
 
-The 102 prompts in [[plan-prompt/README.md]] audit one farm entity at a time — 15 crops, 10 animals, 15 worker and stakeholder roles, 38 machines and fixed assets, and 24 hireable contractors and experts — rather than a whole strategy or an environmental force.
+The 210 prompts in [[plan-prompt/README.md]] audit one farm entity at a time — covering crops, animals, land and water, infrastructure, perennial blocks, automation and energy, pests, manure, processing, finance, inputs, certifications, workers, equipment, contractors and advice sources — rather than a whole strategy or an environmental force.
 
 Each prompt is standalone and applies the v6 current-source contract from [[agent-readiness]]: source-first evidence, seven stage gates, exact file/symbol traces, severity-ranked findings, and a separate output folder. The difference is depth. A crop prompt asks not only whether planting and harvest are exposed, but whether the best and worst ground, good and bad nutrients, good and bad weather, best and worst practices, correct and premature and overlate harvest, price by quality grade, ideal storage, rot rate under each storage condition, spoilage-to-price transmission, and unsellable-output handling are actually simulated.
 
@@ -14,28 +14,42 @@ The `cover_mix` prompt is the boundary case: it has no price and no yield ceilin
 
 The 10 animal prompts cover the nine catalog species and the separate fish-pond enterprise. They ground their checklists in [[livestock-systems]], [[livestock]], and [[nutrient-herd-detail]], and include species-specific traps: the copper-toxicity risk from feeding cattle mineral to sheep, the broiler phase mismatch between plan and code, dairy SCC and bulk-tank temperature gates, the apiary pollination-contract seam, and the bounded aquaculture season.
 
-Across all species the checklist asks about housing, ration components and forbidden feeds, thermal bands, health and biosecurity, breeding timing, product grading, when to sell or cull, manure, death and disposal, and the economics of the enterprise.
+Across all species the checklist asks about housing, ration components and forbidden feeds, thermal bands, health and biosecurity, breeding timing, product grading, when to sell or cull, manure, death and disposal, and the economics of the enterprise. The fish-pond prompt requires the catalog-authoritative 500¢/lb price rather than the older 180¢/lb figure.
 
-## Worker and stakeholder entities
+## Land and water entities
 
-The 15 worker and stakeholder prompts cover the owner, foreman, five hireable roles, four production specialties, and five farm-facing stakeholders. They draw on [[machinery-labor]], [[tools]], and [[community-welfare]] and trace hiring, skill and certification gates, fatigue and capacity, delegation and review, payroll and morale, PPE and injury, performance scoring, and failure modes such as no-shows and failed critical-work reviews.
+The eight land prompts cover the six catalog parcels, the one-to-six-zone spatial model, and bounded four-season field-history memory. They ground their checklists in [[land-water]], [[crops]], [[engine-support]], and [[scoring]], tracing `buy_land`/`sell_land`, lease notice and installment days, soil class and NAV write-downs, rotation penalties, zone commitment, and drainage interaction. Several parcel-transfers and lease helpers are documented without live callers, which the prompts require auditors to expose rather than credit.
 
-Workers are treated strictly as working capacity: they turn up for work on time and disappear at the end of the day. Home life, families, housing and off-duty time are explicitly out of scope, matching the implemented state model rather than the richer plan language.
+The six water prompts cover the two catalog sources, right acquisition and feasibility, irrigation timing and energy, frost and winterisation hazards, and the tile-drainage system. They distinguish the live [[src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility]] path from advisory `fieldWaterBudgetView`/`frostGuardActiveOn`, and require the documented frost, burst-pipe and setback gates to reach persisted field water.
 
-## Equipment and fixed assets
+## Infrastructure, perennial and automation entities
 
-The 38 equipment prompts cover all 32 catalog machines, implements and headers plus six fixed assets: grain bins and silos, root storage, the grain dryer, barn and machine shed, fuel and water systems, and the greenhouse. They ground their checklists in [[machinery-labor]], [[tool-domains]], and [[enterprise-economics]] and exercise wear, service intervals, breakdown and repair, cold starts and lay-up, calibration, field conditions and settings, resale and auction, and the storage-quality interactions that determine sale value.
+The eight infrastructure prompts cover the unprompted `INFRASTRUCTURE_ASSET_KINDS` — ditch, culvert, lane, field entrance, fence, gate, pump and generator — tracing registration, the per-kind inspection due day, night failure, field blocking, `construct` repair, storm damage, observation and NAV. They draw on [[land-water]], [[machinery-labor]], [[scoring]], and [[environmental-systems]].
 
-The prompts deliberately distinguish registered tools from helpers, and ask whether a setting or maintenance action changes persisted machine condition, work-order capacity, lot quality and NAV rather than only publishing a notice.
+The five perennial prompts cover apple, grape, peach, cherry and the provisional one-year strawberry. [[src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor]] drives the multi-year establish → prune → thin → bear → grade → sale → removal loop; orchard ids are deliberately outside the annual crop catalog, and the tool description's age-based salvage claim is flagged against the source's undepreciated value.
 
-## Contractors and experts
+The nine automation prompts cover `AUTOMATION_ASSET_PROFILES` asset by asset, and the four energy prompts cover solar, wind, the digester and the export meter. They distinguish a serviced, powered Night execution from the documented `no_execution_seam`/`AUTOMATION_RULE_ADVISORY` trap, and require notice-only camera and generator effects to be reported honestly.
 
-The 24 contractor and expert prompts cover nine custom-hire services, six paid specialists, pollination contracts, the lender, the insurance adjuster, certification and field inspectors, the residue lab, and four advice sources. They draw on [[machinery-labor]], [[information-programs]], [[compliance-trade]], and [[community-welfare]] and test capacity curves, peak-season booking, lead times, reputation, cancellation penalties, enabling-tool gates, conflict-of-interest disclosures, and settlement through the ledger.
+## Pest, waste and processing entities
 
-Several prompts target documented-but-advisory seams: there is no named lender or inspector person in the catalog, several custom-hire services only record a result rather than changing field state, and inspection is a seeded draw against filed evidence rather than a hirable agent.
+The 21 pest-family prompts cover the ten `PEST_PROFILES` entries, the four beneficial releases, the five wildlife pressures and three weed/resistance mechanisms. They ground their checklists in [[precision-agronomy]], [[crops]], and [[compliance-trade]], and require auditors to separate the live [[src/farmbench/engine/agronomy.ts#advancePestPressure]] settlement path from the pure advisory `pestDegreeDayPressure`/`pestDailyGrowth`/`pestLossBand`/`projectResistanceTrajectory` helpers.
+
+The six manure and waste prompts cover pits, lagoons, stockpiles, compost windrows, the MMP and the waste duties, tracing mass balance, setbacks and winter-spread bans through [[environmental-systems]] and [[crops]]. The six processing prompts cover the five `PROCESSING_LINES` and the postharvest lines, requiring `finishedGoodPriceCentsPerKg` and `finishedGoodSaleGate` to be the only price authority at every outlet.
+
+## Financial, input and certification entities
+
+The seven finance prompts cover the operating line, term loan, crop policy, option, futures, forward contract and collateral/lien gate. They draw on [[finance]], [[information-programs]], [[events-markets]], and [[enterprise-economics]], and require covenant thresholds, margin math and `lienSaleGuard` to consume state rather than caller labels.
+
+The eight input prompts cover N/P/K fertilizer, lime, compost, biochar, biologicals, seed and varieties, and crop protection, tracing catalog price and inventory into [[src/farmbench/engine/soil.ts#applyNutrients]] or the variety and population seams. The eight certification and program prompts cover the six catalog certifications and the FSA ARC/PLC and CRP programs, requiring auditors to flag that `fsaEligibility` is live despite stale docs and that `crpEnrollmentEffects` has no production caller.
+
+## Worker, equipment and contractor entities
+
+The 22 worker and stakeholder prompts cover the owner, foreman, five hireable roles, four production specialties, the original five farm-facing stakeholders, the remaining named neighbours and lessor, and the processor, regulator and input-supplier reputation counterparties. Workers are treated strictly as working capacity; home life and off-duty time are out of scope. [[src/farmbench/engine/reputation.ts#landlordReputationKey]] and `recordCommunityReputation` are the standing seams.
+
+The 41 equipment prompts cover the 32 catalog machines and six fixed assets plus the three distinct skid-loader attachments, tracing wear, service, breakdown, calibration, resale and NAV through [[machinery-labor]] and [[enterprise-economics]]. The 26 contractor prompts cover nine custom-hire services, six specialists, the service seams, and the two zero-fee advice sources (`neighbour_coffee` and `extension_bulletin`), which cost owner-hours and lag rather than cash.
 
 ## Audit contract and deliverables
 
 Every prompt carries the same evidence labels, stage gates, implementation trace and severity taxonomy as [[testing-readiness]] and [[agent-readiness]]. Results are written to `entity-readiness/<category>/<entity>/` with a README index, one document per stage, `findings-and-fixes.md`, and `verification.md`; technical support and economic viability are reported separately, and a source-only audit never claims runtime success.
 
-One prompt is run at a time so entity folders do not overwrite one another or the generic, v1–v6, environmental, sales, testing or extra-readiness audits. Prompt analysis does not modify source, tests, catalogs, configuration or the knowledge graph.
+Missing-source citations are retained deliberately. The real implemented symbol is noted beside each absent path, and the auditor must record the absence as a finding and emphasise that the missing module or single authority should exist rather than deleting the reference. One prompt is run at a time so entity folders do not overwrite one another or the generic, v1–v6, environmental, sales, testing or extra-readiness audits. Prompt analysis does not modify source, tests, catalogs, configuration or the knowledge graph.

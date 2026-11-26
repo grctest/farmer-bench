@@ -37,6 +37,11 @@ export const WORK_ORDER_OPERATIONS = [
   'rake_forage',
   'bale_forage',
   'milking',
+  // Storage fill/draw vocabulary (GB-08). Reserved for a future queue-backed
+  // path; today the synchronous storage tools reject capacity failures with an
+  // actionable enabling tool instead of minting a work order they cannot settle.
+  'store_grain',
+  'draw_grain',
 ] as const;
 
 /** Named work order operation variant used across work orders. */

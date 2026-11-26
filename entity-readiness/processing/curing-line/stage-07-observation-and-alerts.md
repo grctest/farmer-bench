@@ -1,0 +1,43 @@
+# Stage 07 — Observation And Alerts (curing)
+
+Entity: `curing` (Curing, 6,800,000¢ capital, 90 kg/day raw capacity, 0.72 yield, 90-day shelf life, 3,000¢/kg register, `cured` grade, `meat` input; low-throughput specialty line). Verdict for this stage: **Partially functional**.
+
+**Audit posture.** Source-only; no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical `standard` opening (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), fixed seed `3`, horizon 365 days, building and operating this one line. No `bun test`, full check chain, dispatcher probe or live provider. Runtime behavior is **not re-probed**; no runtime success is claimed.
+
+**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated test/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
+
+**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+
+## Evidence matrix
+
+| Claim | Source symbol / artifact | Evidence class | Gate | Result |
+|---|---|---|---|---|
+| get_value_added_status exposes lines, batches, age fields and engine sale prices | tools/registry/value-added-processing.ts#get_value_added_status (65-96) | source-verified | Observable | PASS |
+| Spoilage alerts and compact value-added view have live buildObservation callers | engine/observe-alerts.ts#valueAddedAlerts (1349) / #valueAddedObservation (1365); observe-views.ts:2818; observe.ts:2502 | source-verified | Observable | PASS |
+| Notice enabling tool resolves to get_value_added_status | engine/observe-alerts.ts#noticeEnablingTool (2100) | source-verified | Recoverable | PASS |
+| Status omits published profile and the alert message does not name the sale tool | tools/registry/value-added-processing.ts:74-94; observe-alerts.ts:1356-1360 | source-verified | Observable | FAIL (F4) |
+
+## Stage focus
+
+Capacity, batches, produced day, shelf life and register price are disclosed by live observation paths. Profile disclosure and a sale-oriented enabling hint are missing (F4).
+
+## Full trace (source-verified unless labelled)
+
+1. **Registry / exposure** — `tools/registry.ts#TOOL_REGISTRY` (401-450) sorts domain entries and asserts unique names (453-462). `build_processing_line`/`process_value_added_batch`/`get_value_added_status` are registered once in `tools/registry/value-added-processing.ts` (18/40/65), `domain: field_work`, phases `M/A/E` / `*`; `providerVisibleTools` (541) and `exportToolSchemas` (607) publish them; no placeholder. [source-verified]
+2. **Schema** — closed generated schemas from `tools/input-schema-fallbacks.json` (`build_processing_line`: kind/lineKind/lotId; `process_value_added_batch`: lineId/line_id/lotId/lot_id; `sell_direct`: crop/lot_id/quantity/qty; `sell_product`: product/lot_id/quantity) via `#fallbackArgKeysFor` (709-728) and `registry.ts#fallbackInputSchema` (256-269); caller-price aliases are filtered by `#REJECTED_PRICE_ARG_KEYS` (94-104). `runner/tool-validation.ts#validateToolArgs` (39) enforces at dispatch; `tools/registry-types.ts#normalizeToolArgKeys` mirrors snake aliases. [source-verified]
+3. **Availability** — `tools/registry.ts#availableToolsForState` (519-538) filters by phase and state predicates. These tools declare no `prerequisite`, so the canonical opening reaches them in M/A/E and the `*` status read at any phase. `sell_product` is in `LIVESTOCK_ONLY_TOOLS` (506-516): it is advertised only when `engine/active-domains.ts#hasDomain(state,'livestock')` is true (F6). [source-verified]
+4. **Dispatcher** — `runner/dispatcher.ts#invokeTool` (805-827) -> `#invokeToolCore` (888+) applies content-addressed idempotency (782-800), phase/interactive/budget/domain gates (973-1157), `validateToolArgs` (1191-1201), then `normalizeToolArgKeys` at invocation (1409). No dispatcher probe was run. [source-verified]
+5. **Handler** — `tools/registry/value-added-processing.ts` (26-36/48-61/74-94) validates `isProcessingLineId` or forwards lineId/lotId; no caller price, capacity or yield argument reaches the engine. [source-verified]
+6. **Engine mutation** — `engine/value-added-processing.ts#buildProcessingLine` (340-408) posts capital and appends a NAV structure; `#processValueAddedBatch` (411-600) gates product/withdrawal/capacity/cash/provenance, consumes the raw lot via `engine/storage-logistics.ts#consumeInventoryQuantity` (481-512), and mints `VAL-LOT-line-Y-D-n` / `VAL-BATCH-n` with integer kg at 0.72 yield; `#finishedGoodPriceCentsPerKg` (145-153) and `#finishedGoodSaleGate` (260-294) own price/lineage. [source-verified]
+7. **Scheduler / Night** — `engine/labor-system.ts#runNightDomainPasses` (627-658) calls `advanceProcessingNight` at 640 on both hired and owner-only farms (705-724); spoilage ages lots once. `engine/tick.ts#runTick` (80-106) advances phase, runs systems and asserts invariants. [source-verified]
+8. **Observation / alert** — `tools/registry/value-added-processing.ts#get_value_added_status` (65-96) publishes lines, batches and register-derived sale prices; `engine/observe-alerts.ts#valueAddedAlerts` (1349) and `#valueAddedObservation` (1365) have live callers at `observe-views.ts:2818` and `observe.ts:2502`; `noticeEnablingTool` maps `value_added:` to `get_value_added_status` (2100). Status omits the published profile (F4). [source-verified]
+9. **Ledger / NAV / invariants** — `engine/ledger.ts#postLedgerEntry` (141) / `#accountBalanceCents` (203); `engine/scoring.ts#structureNavBasisCents` (273) prices the line once at full resale and `computeNav` sums inventory lots (537-540) and structures (550-552); `engine/state/invariants.ts#assertStateInvariants` calls `assertValueAddedState` (`invariants-extra.ts#assertValueAddedState` 798-832) enforcing `MAX_PROCESSING_LINES = 6` and `MAX_PROCESSING_BATCHES = 24`. Spoilage is a lot-value haircut with no ledger entry (F5). [source-verified]
+10. **Evidence boundary** — no `runtime-probed` claim: no dispatcher probe, no `bun test`, no 365-day run, no live provider. `README.md`/`CHANGELOG.md`/`lat.md` and `tests/unit/engine/value-added-processing.test.ts` are `committed-artifact`/`historical` context only. [source-verified]
+
+## Finding links
+
+F4
+
+## Stage conclusion
+
+Capacity, batches, produced day, shelf life and register price are disclosed by live observation paths. Profile disclosure and a sale-oriented enabling hint are missing (F4).

@@ -14,7 +14,7 @@ Domain entry arrays are spread into one canonical ordered registry.
 
 Mutation tools can preview against isolated state when the domain supports it.
 
-[[src/farmbench/tools/dry-run.ts#withDryRun]] wraps a tool and [[src/farmbench/tools/dry-run.ts#withDryRunEntries]] wraps a group. [[src/farmbench/tools/dry-run.ts#invokeDryRun]] runs the preview without touching farm state, which lets agents validate plans safely. [[src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS]] limits wrapping to machinery, labor, markets, and finance, injecting the `dry_run` flag into their schemas. Hand-written closed schemas in those domains declare the flag too, so dispatch validation agrees with the provider-facing schema.
+[[src/farmbench/tools/dry-run.ts#withDryRun]] wraps a tool and [[src/farmbench/tools/dry-run.ts#withDryRunEntries]] wraps a group. [[src/farmbench/tools/dry-run.ts#invokeDryRun]] runs the preview without touching farm state, which lets agents validate plans safely. [[src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS]] currently enables wrapping for eleven domains — machinery, labor, markets, finance, leases, field_work, livestock, apiary, storage, operations, and scheduler — injecting the `dry_run` flag into their schemas. Hand-written closed schemas in those domains declare the flag too, so dispatch validation agrees with the provider-facing schema.
 
 ## Result codes
 

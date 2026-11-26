@@ -13,13 +13,17 @@ import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { foremanCanAssignOrder } from '../delegation.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { DEFAULT_BUSHEL_WEIGHT_LB, POUNDS_PER_SHORT_TON } from '../elevator.ts';
+import { isForageBaleBlockedResult } from '../forage.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import {
   HOURS_PER_ORDER_PHASE_TICK,
   ownerWorkOutcome,
+  recordOperatorHoursWorked,
   workerAvailable,
+  workerWithinDailyShiftCap,
 } from '../labor.ts';
 import { FIELD_WORK_MIN_SKILL } from '../labour-ramp.ts';
+import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
 import {
   axleLimitLb,
   CALIBRATED_MACHINERY,
@@ -308,6 +312,14 @@ export function operatorQualifiedForOperation(
   // the hours the order actually booked rather than the worker's own shift;
   // using shiftHours made the shift x 1.5 cap tautological here.
   if (!workerAvailable(worker, order?.lastProgressHours ?? 0)) return false;
+  // The daily seam bounds the whole scheduled day, not just this order: a
+  // driver with several stops cannot book past the 1.5x shift band by
+  // splitting the work into separate orders.
+  if (
+    !workerWithinDailyShiftCap(state, worker, order?.lastProgressHours ?? 0)
+  ) {
+    return false;
+  }
   // A hand rostered to a spray duty is already committed for that duty window;
   // dispatch must not reassign them to a second spray order in the same slot.
   if (operation === 'spray' && workerCommittedToSprayDuty(state, operatorId)) {
@@ -1224,6 +1236,24 @@ export function runScheduler(
   if (effects.length > 0) {
     next = applyEffects(next, effects);
   }
+  // Each progressed order charges its operator against the absolute day, so a
+  // multi-stop shift accumulates to the published 1.5x band rather than being
+  // lost between phase ticks. The Night pass clears the seam.
+  const workedDay = absoluteRunDay(
+    completedClock.yearIndex,
+    completedClock.day,
+  );
+  for (const entry of progressed) {
+    const operatorId = entry.order.operatorId;
+    if (operatorId !== null && operatorId !== 'CONTRACTOR') {
+      next = recordOperatorHoursWorked(
+        next,
+        operatorId,
+        entry.hours,
+        workedDay,
+      );
+    }
+  }
   assertStateInvariants(next);
   return { state: next, effects, progressed, completedMachineIds };
 }
@@ -1550,6 +1580,92 @@ function deliveredFuelPriceCentsPerL(litres: number): number {
   return (
     (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L) * (1 - discount)
   );
+}
+
+/**
+ * Reverses the fuel/wear posting for one order exactly once.
+ * Purpose: a completion that cannot settle must not leave the tick's cost on
+ * the books. Owner: scheduler cost posting. Sync: the reversal memo is the
+ * idempotency key, and every entry of the original posting is flipped so both
+ * cash and on-board fuel regimes return to their pre-tick balances.
+ */
+export function reverseWorkOrderCosts(
+  state: FarmState,
+  orderId: string,
+  postingClock: SimClock = state.clock,
+): FarmState {
+  const memo = `${orderId} costs`;
+  const reversalMemo = `${memo} reversed`;
+  if (state.ledger.postings.some((posting) => posting.memo === reversalMemo)) {
+    return state;
+  }
+  const originals = state.ledger.postings.filter(
+    (posting) => posting.memo === memo,
+  );
+  const entries = originals.flatMap((posting) =>
+    posting.entries.map((entry) => ({
+      accountId: entry.accountId,
+      direction:
+        entry.direction === 'debit' ? ('credit' as const) : ('debit' as const),
+      amountCents: entry.amountCents,
+    })),
+  );
+  if (entries.length === 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    postingClock,
+    reversalMemo,
+    entries,
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/**
+ * Returns a blocked completion to the resumable queue with no work replayed.
+ * Purpose: a blocked bale must keep its windrow and coverage but be dispatched
+ * again once storage is freed. Owner: scheduler settlement. Sync: the order is
+ * a terminal `complete` at this point, so the queueing is written directly
+ * rather than through the forward-only work-order transition guard.
+ */
+export function requeueBlockedWorkOrder(
+  state: FarmState,
+  orderId: string,
+  clock: SimClock,
+): FarmState {
+  const extended = state.extendedSystems;
+  return {
+    ...state,
+    workOrders: state.workOrders.map((order) =>
+      order.id === orderId
+        ? {
+            ...order,
+            status: 'queued' as const,
+            machineId: null,
+            operatorId: null,
+            pausedReason: 'forage_bale_blocked',
+            pausedDay: clock.day,
+            pausedYearIndex: clock.yearIndex,
+          }
+        : order,
+    ),
+    ...(extended?.operationsLog === undefined
+      ? {}
+      : {
+          extendedSystems: {
+            ...extended,
+            operationsLog: extended.operationsLog.filter(
+              (entry) => entry.workOrderId !== orderId,
+            ),
+          },
+        }),
+  };
 }
 
 /**
@@ -2001,11 +2117,53 @@ export function createSchedulerSystem(
             isZoneCommittableOp(progressed.order.operation)
           )
         ) {
+          // Settled machine condition and acres actually worked price bale
+          // quality; a direct completion call without this seam stays neutral.
+          const forageQuality =
+            progressed.order.effectData?.kind === 'forage_field'
+              ? {
+                  ...(() => {
+                    const condition = next.machinery.machines.find(
+                      (candidate) =>
+                        candidate.machineId ===
+                        (progressed.machineId ?? progressed.order.machineId),
+                    )?.condition;
+                    return condition === undefined
+                      ? {}
+                      : { machineConditionPct: condition };
+                  })(),
+                  completedFraction: Math.max(
+                    0,
+                    Math.min(1, progressed.order.progressPct / 100),
+                  ),
+                }
+              : undefined;
           next = applyFieldOperationCompletion(
             next,
             progressed.order,
             completedClock,
             systemSeed(context),
+            forageQuality,
+          );
+        }
+        const baleBlock = next.notices
+          .filter(isForageBaleBlockedResult)
+          .find(
+            (notice) =>
+              notice.blockedOrderId === progressed.order.id &&
+              notice.yearIndex === completedClock.yearIndex &&
+              notice.day === completedClock.day,
+          );
+        if (baleBlock !== undefined) {
+          next = requeueBlockedWorkOrder(
+            next,
+            progressed.order.id,
+            completedClock,
+          );
+          next = reverseWorkOrderCosts(
+            next,
+            progressed.order.id,
+            completedClock,
           );
         }
         // REALISM (D): zoned D/E ops (plant/fertilize/spray/harvest/irrigate/

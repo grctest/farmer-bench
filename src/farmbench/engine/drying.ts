@@ -678,11 +678,71 @@ export const MYCOTOXIN_RISK_COEFFICIENT = 0.02;
 /** Risk index at or above which a held lot is graded `sample` at sale. */
 export const SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50;
 
-/** Returns a bounded 0-100 mold/mycotoxin risk index for warm wet storage. */
+/** Catalog grain-handling fields that govern mould susceptibility. */
+export interface MycotoxinProfile {
+  readonly safe_storage_moisture_pct?: {
+    readonly min: number;
+    readonly max: number;
+  } | null;
+  readonly test_weight_lb_per_bu?: {
+    readonly min: number;
+    readonly max: number;
+  } | null;
+}
+
+/**
+ * Optional catalog context for the curve: the handling profile published for
+ * the lot's crop and, when known, the aeration equilibrium moisture the lot is
+ * approaching. Owner: drying; Sync: both inputs come from the catalog/air
+ * calculation, never from a caller-supplied risk claim.
+ */
+export interface MycotoxinRiskContext {
+  readonly profile?: MycotoxinProfile | null;
+  readonly equilibriumMoisturePct?: number | null;
+}
+
+/**
+ * Catalog-derived mould multiplier. A lower safe-moisture ceiling or a lighter
+ * test weight marks a more mould-prone lot (oats' limited hull protection is
+ * the published example). Corn's 15% / 56 lb profile resolves to 1, so the
+ * legacy calibration is preserved for the reference grain. Owner: drying;
+ * Sync: both fields come from grain-handling.json, not independent constants.
+ */
+function mycotoxinCoefficientForProfile(
+  profile: MycotoxinProfile | null | undefined,
+): number {
+  if (profile === null || profile === undefined) {
+    return MYCOTOXIN_RISK_COEFFICIENT;
+  }
+  const safeMax = profile.safe_storage_moisture_pct?.max;
+  const testWeight = profile.test_weight_lb_per_bu?.max;
+  if (typeof safeMax !== 'number' && typeof testWeight !== 'number') {
+    return MYCOTOXIN_RISK_COEFFICIENT;
+  }
+  const moistureFactor =
+    typeof safeMax === 'number' && safeMax > 0
+      ? Math.min(1.25, Math.max(0.9, 15 / safeMax))
+      : 1;
+  const testWeightFactor =
+    typeof testWeight === 'number' && testWeight > 0
+      ? Math.min(1.6, Math.max(1, 50 / testWeight))
+      : 1;
+  return (
+    MYCOTOXIN_RISK_COEFFICIENT * moistureFactor * testWeightFactor
+  );
+}
+
+/**
+ * Returns a bounded 0-100 mold/mycotoxin risk index for warm wet storage.
+ * With no catalog context the original 14% / flat-coefficient curve is used;
+ * with a profile the mould coefficient is catalog-derived and an aerated
+ * equilibrium moisture can only lower the realized moisture, never raise it.
+ */
 export function mycotoxinRiskIndex(
   moisturePct: number,
   grainTemperatureC: number,
   storageHours: number,
+  context?: MycotoxinRiskContext | null,
 ): number {
   assertPercentage(moisturePct, 'grain moisture');
   if (
@@ -695,9 +755,21 @@ export function mycotoxinRiskIndex(
   if (!Number.isFinite(storageHours) || storageHours < 0) {
     throw new RangeError('storage hours must be finite and non-negative');
   }
-  const wetness = Math.max(0, moisturePct - 14);
+  const equilibrium = context?.equilibriumMoisturePct;
+  const effectiveMoisturePct =
+    typeof equilibrium === 'number' &&
+    Number.isFinite(equilibrium) &&
+    equilibrium >= 0 &&
+    equilibrium <= 100
+      ? Math.min(moisturePct, equilibrium)
+      : moisturePct;
+  const wetness = Math.max(0, effectiveMoisturePct - 14);
   const warmth = Math.max(0, grainTemperatureC - 10);
-  const index = wetness * warmth * storageHours * MYCOTOXIN_RISK_COEFFICIENT;
+  const index =
+    wetness *
+    warmth *
+    storageHours *
+    mycotoxinCoefficientForProfile(context?.profile);
   return Math.min(100, Math.max(0, index));
 }
 
@@ -731,6 +803,7 @@ export function effectiveGradeForLot(
     lot.moisturePct,
     lotBinTemperatureC(lot),
     lot.wetHoldingHours ?? 0,
+    { profile: profile ?? null },
   );
   return risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade;
 }

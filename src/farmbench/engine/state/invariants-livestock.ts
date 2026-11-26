@@ -1,7 +1,7 @@
 /** Livestock and apiary depth invariants: husbandry fields, colony condition and pollination contracts. */
 import { POLLINATION_BOOKING_FEE_SHARE } from '../apiary-booking-fee.ts';
 import { assertHousingInvariants } from '../housing.ts';
-import { WORKING_DOG_CAP } from '../livestock-constants.ts';
+import { MAX_SOW_HEAD, WORKING_DOG_CAP } from '../livestock-constants.ts';
 import type { FarmState } from './types.ts';
 
 /** Checks an optional crop-year date pair used by herd/apiary depth fields. */
@@ -298,6 +298,24 @@ export function assertPoultryState(state: FarmState): void {
 
 export function assertLivestock(state: FarmState): void {
   assertHousingInvariants(state);
+  const scripts = state.extendedSystems?.vetScripts ?? [];
+  if (scripts.length > 24) {
+    throw new TypeError('vetScripts must be a bounded array');
+  }
+  const scriptIds = new Set<string>();
+  for (const script of scripts) {
+    if (
+      script.id.length === 0 ||
+      scriptIds.has(script.id) ||
+      script.herdId.length === 0 ||
+      (script.kind !== 'euthanasia' && script.kind !== 'vet_visit') ||
+      !validOptionalDate(script.issuedYearIndex, script.issuedDay) ||
+      !validOptionalDate(script.validThroughYearIndex, script.validThroughDay)
+    ) {
+      throw new TypeError(`vet script ${script.id} is invalid`);
+    }
+    scriptIds.add(script.id);
+  }
   for (const herd of state.livestock) {
     const quantities = [
       herd.feedReserveKg ?? 0,
@@ -311,6 +329,18 @@ export function assertLivestock(state: FarmState): void {
     const healthPct = herd.healthPct ?? 100;
     if (!Number.isFinite(healthPct) || healthPct < 0 || healthPct > 100) {
       throw new TypeError(`herd ${herd.id} health must be between 0 and 100`);
+    }
+    // The advertised 0-8 sow band is state-derived, never a caller `sows`
+    // value: a stamped or hand-edited count above the cap fails closed here.
+    if (
+      herd.sowHead !== undefined &&
+      (!Number.isSafeInteger(herd.sowHead) ||
+        herd.sowHead < 0 ||
+        herd.sowHead > MAX_SOW_HEAD)
+    ) {
+      throw new TypeError(
+        `herd ${herd.id} sow count must be 0..${MAX_SOW_HEAD}`,
+      );
     }
     assertHerdDepth(herd);
   }

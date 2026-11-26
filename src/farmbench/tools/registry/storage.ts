@@ -70,6 +70,33 @@ import { haulDistanceKm, rankHaulDestinations } from './logistics.ts';
 /** Provisional single-shift dryer operating window (hours) per dry_batch call. */
 const PROVISIONAL_DRYER_AVAILABLE_HOURS = 10;
 
+/**
+ * Conservative storage work-order seam (GB-08). Fill/draw stay synchronous:
+ * there is no capacity-bounded queue that could honestly settle a queued
+ * `store_grain`/`draw_grain` order, so a capacity block is rejected with the
+ * operation name and the enabling tool that removes the block. No work order
+ * is minted and state never changes on the rejection.
+ */
+export const STORAGE_WORK_ORDER_OPERATIONS = {
+  store: 'store_grain',
+  draw: 'draw_grain',
+} as const;
+
+/** Actionable disclosure attached to a capacity-blocked storage operation. */
+export function storageCapacityWorkOrderBlock(
+  operation: (typeof STORAGE_WORK_ORDER_OPERATIONS)[keyof typeof STORAGE_WORK_ORDER_OPERATIONS],
+): {
+  readonly operation: string;
+  readonly enablingTool: string;
+  readonly queued: false;
+} {
+  return {
+    operation,
+    enablingTool: 'build_structure',
+    queued: false,
+  };
+}
+
 const AERATION_FAN_COST_CENTS_PER_HOUR = 120;
 
 /** Defensive daily weather read used by the storage/aeration controls. */
@@ -509,13 +536,19 @@ function enterBin(
   action: string,
   seed: string | undefined,
 ): ToolInvocationResult {
-  assertBinEntryInput(input);
+  const safety = assertBinEntryInput(state, input);
   const air = storageAirForDay({}, storageWeather(state, seed));
-  const result = performBinEntry(state, input, air, state.clock);
+  const result = performBinEntry(state, input, air, state.clock, safety);
   return {
     state: result.state,
     code: result.code,
-    data: { action, ...result.data },
+    data: {
+      action,
+      ...result.data,
+      ...(safety.ignoredArgs.length > 0
+        ? { ignoredArgs: safety.ignoredArgs }
+        : {}),
+    },
   };
 }
 
@@ -1083,6 +1116,7 @@ function moveStorageLot(
         occupiedBu,
         availableBu,
         capacityShortfallBu: moveLot.quantity - availableBu,
+        ...storageCapacityWorkOrderBlock(STORAGE_WORK_ORDER_OPERATIONS.draw),
         overflowHaul: {
           overflowBu,
           truckLoads: overflowLoads,
@@ -1539,6 +1573,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                 occupiedBu,
                 availableBu,
                 capacityShortfallBu: lotBushels - availableBu,
+                ...storageCapacityWorkOrderBlock(
+                  STORAGE_WORK_ORDER_OPERATIONS.store,
+                ),
               },
             };
           }
@@ -1580,14 +1617,17 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               structureId,
               quantityBu: lotBushels,
               occupiedBu,
-              availableBu,
-              capacityShortfallBu: lotBushels - availableBu,
-            },
-          };
-        }
+          availableBu,
+          capacityShortfallBu: lotBushels - availableBu,
+          ...storageCapacityWorkOrderBlock(
+            STORAGE_WORK_ORDER_OPERATIONS.store,
+          ),
+        },
+      };
+    }
 
-        if (
-          lot.moisturePct !== undefined &&
+    if (
+      lot.moisturePct !== undefined &&
           lot.moisturePct !== null &&
           (!Number.isFinite(lot.moisturePct) ||
             lot.moisturePct < 0 ||

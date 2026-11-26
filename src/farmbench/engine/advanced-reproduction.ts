@@ -410,6 +410,9 @@ export function transferEmbryo(
                       ?.gestationDays ?? 283),
                 ),
                 kind: 'parturition',
+                // Forecast only: the recipient's `breeding.daysBred` drives
+                // the real Night birth; this row is a due-date projection.
+                forecastOnly: true as const,
                 amountCents: null,
                 dueYearIndex: clock.yearIndex,
                 productId: recipient.speciesId,

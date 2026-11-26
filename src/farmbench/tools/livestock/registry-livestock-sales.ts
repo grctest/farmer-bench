@@ -51,7 +51,10 @@ import {
   appendGeneticsRecord,
   purchaseBirthDate,
 } from '../../engine/livestock-cohorts.ts';
-import { WORKING_DOG_CAP } from '../../engine/livestock-constants.ts';
+import {
+  MAX_SOW_HEAD,
+  WORKING_DOG_CAP,
+} from '../../engine/livestock-constants.ts';
 import {
   ageFromWeightDays,
   FEEDLOT_PURCHASE_WEIGHT_KG,
@@ -1511,8 +1514,14 @@ export function buyLivestock(
     'daysSinceBirth',
     'adult',
     'bred',
+    'sows',
     ...(daysBred === undefined ? ['daysBred'] : []),
   ].filter((key) => input[key] !== undefined);
+  // Swine sow count is a purchase/breeding-role seam, not a caller lever: a
+  // sow-role purchase carries the catalog's 0-8 sows band, capped here before
+  // any state mutation so `assertLivestock` can guard the same bound.
+  const sowHeadForPurchase =
+    breedingSpecies === 'sow' ? Math.min(MAX_SOW_HEAD, head) : undefined;
   // Age comes from the purchase contract or a documented engine growth curve,
   // never from the caller. Purpose: a bought pullet starts at the published
   // maturity age so the age-driven lay decline and 400-day spent-hen cull are
@@ -1630,6 +1639,14 @@ export function buyLivestock(
             {
               ...herd,
               head: herd.head + head,
+              ...(sowHeadForPurchase === undefined
+                ? {}
+                : {
+                    sowHead: Math.min(
+                      MAX_SOW_HEAD,
+                      (herd.sowHead ?? 0) + sowHeadForPurchase,
+                    ),
+                  }),
               valueCents: (herd.valueCents ?? 0) + costCents,
               ...(purchaseWeightKg === undefined ||
               herd.avgWeightKg !== undefined
@@ -1669,6 +1686,9 @@ export function buyLivestock(
       id: herdId,
       speciesId,
       head,
+      ...(sowHeadForPurchase === undefined
+        ? {}
+        : { sowHead: sowHeadForPurchase }),
       valueCents: costCents,
       feedReserveKg: starterFeedKg,
       feedReserveValueCents: Math.round(
@@ -1777,6 +1797,9 @@ export function buyLivestock(
             dueDay: ((dueOrdinal - 1) % 365) + 1,
             dueYearIndex: Math.floor((dueOrdinal - 1) / 365),
             kind: 'parturition',
+            // Forecast only: real births are driven by `breeding.daysBred`
+            // at Night. Resolving this row into a birth would double-count.
+            forecastOnly: true as const,
             amountCents: 0,
             productId: speciesId,
             quantity: head,

@@ -458,6 +458,13 @@ const getAuctionQuote: Entry = {
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
           machineId,
+          ...(machine.acquisitionYearIndex === undefined ||
+          machine.acquisitionDay === undefined
+            ? {}
+            : {
+                acquisitionYearIndex: machine.acquisitionYearIndex,
+                acquisitionDay: machine.acquisitionDay,
+              }),
         });
         return {
           state,

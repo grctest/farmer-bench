@@ -26,7 +26,10 @@ import {
   certificateForHerd,
   movementEvasionFromHerd,
 } from './livestock-movements.ts';
-import { insideStandstillRadius } from './livestock-reportable.ts';
+import {
+  insideControlZone,
+  insideStandstillRadius,
+} from './livestock-reportable.ts';
 import { weanedHerdNavCents } from './livestock-value.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
@@ -43,6 +46,7 @@ declare module './state/types.ts' {
 export const LIVESTOCK_SALE_GATE_CODES = {
   OK: 'OK',
   STANDSTILL_BLOCK: 'STANDSTILL_BLOCK',
+  CONTROL_ZONE_BLOCK: 'CONTROL_ZONE_BLOCK',
   QUARANTINE_BLOCK: 'QUARANTINE_BLOCK',
   WITHDRAWAL_BLOCKED: 'WITHDRAWAL_BLOCKED',
   WITHDRAWAL_ACTIVE: 'WITHDRAWAL_ACTIVE',
@@ -80,6 +84,8 @@ export interface LivestockMovementEvasion {
 export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
   switch (code) {
     case 'STANDSTILL_BLOCK':
+      return 'manage_livestock action:standstill_status';
+    case 'CONTROL_ZONE_BLOCK':
       return 'manage_livestock action:standstill_status';
     case 'QUARANTINE_BLOCK':
       return 'manage_livestock action:standstill_status';
@@ -330,6 +336,23 @@ export function livestockSaleGate(
       code: 'STANDSTILL_BLOCK',
       reason: `premises ${input.distanceToInfectedPremisesMiles} miles away is inside the ${herd.disease?.standstillRadiusMiles}-mile standstill radius`,
       enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
+      daysRemaining: herd.disease?.daysRemaining ?? 0,
+    };
+  }
+  // HPAI surveillance zone: the wider persisted radius blocks every outlet,
+  // including a flock that is itself clear but sits inside a reported zone.
+  // No new pathogen is drawn here — the zone only exists once an order has
+  // persisted `controlZoneMiles`, keeping seeded baselines untouched.
+  if (
+    input.distanceToInfectedPremisesMiles !== undefined &&
+    insideControlZone(herd, input.distanceToInfectedPremisesMiles)
+  ) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'CONTROL_ZONE_BLOCK',
+      reason: `premises ${input.distanceToInfectedPremisesMiles} miles away is inside the ${herd.disease?.controlZoneMiles}-mile HPAI control zone`,
+      enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
       daysRemaining: herd.disease?.daysRemaining ?? 0,
     };
   }

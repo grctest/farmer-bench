@@ -2,20 +2,18 @@
 import {
   commodityCycleIndex,
   createLeaseAgreement,
+  decideRentRenegotiationForState,
   leaseAuctionReserveCentsPerAcre,
   renegotiateLeaseRent,
+  rentRenegotiationDeadline,
   settleLeaseAuction,
-  withLeaseAnnualRent,
 } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   parcelClosingCostsCents,
   parcelSaleQuoteCents,
 } from '../../engine/parcel-transfers.ts';
-import {
-  adjustReputation,
-  landlordReputationKey,
-} from '../../engine/reputation.ts';
+import { landlordReputationKey } from '../../engine/reputation.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import type {
   FarmState,
@@ -570,7 +568,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'request_rent_renegotiation',
       phase: 'M/A/E',
       description:
-        'Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.',
+        'Request a lease rent renegotiation against the commodity cycle and landlord standing. Records a pending request with a decision deadline; decide_rent_renegotiation applies accepted terms to both installments and the parcel rent.',
       invoke: (state, args) => {
         const input = asRecord(args);
         if (
@@ -626,6 +624,13 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             ? {}
             : { requestedAnnualRentCents: proposedRentCents }),
         });
+        // The request stays pending: the landlord's answer arrives through
+        // `decide_rent_renegotiation` before the published deadline, or the
+        // Night expiry sweep closes it. No rent or standing moves yet.
+        const deadline = rentRenegotiationDeadline(
+          state.clock.yearIndex,
+          state.clock.day,
+        );
         const request: RentRenegotiationState = {
           id: `RENEG-${state.clock.yearIndex}-${state.clock.day}-${(state.landAuctions?.renegotiations ?? []).length + 1}`,
           leaseId,
@@ -633,64 +638,13 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           requestedDay: state.clock.day,
           currentRentCents: agreement.annualRentCents,
           proposedRentCents: offer.requestedAnnualRentCents,
-          status: offer.accepted ? 'accepted' : 'refused',
-          decidedYearIndex: state.clock.yearIndex,
-          decidedDay: state.clock.day,
+          status: 'pending',
+          decisionDueYearIndex: deadline.yearIndex,
+          decisionDueDay: deadline.day,
         };
-        if (!offer.accepted) {
-          return {
-            state: {
-              ...adjustReputation(
-                state,
-                standingKey,
-                -2,
-                'rent renegotiation refused',
-                state.clock,
-              ),
-              landAuctions: {
-                ...(state.landAuctions ?? {}),
-                renegotiations: [
-                  ...(state.landAuctions?.renegotiations ?? []),
-                  request,
-                ],
-              },
-            },
-            code: 'RENEGOTIATION_REFUSED',
-            data: {
-              leaseId,
-              commodityCycleIndex: cycle,
-              landlordScore,
-              request,
-              ...offer,
-            },
-          };
-        }
-        const updated = withLeaseAnnualRent(
-          agreement,
-          offer.newAnnualRentCents,
-          state.clock.yearIndex,
-          state.clock.day,
-        );
-        const agreements = (state.leases?.agreements ?? []).map((candidate) =>
-          candidate.leaseId === leaseId ? updated : candidate,
-        );
-        const rentParcelId = agreement.parcelId ?? agreement.leaseId;
-        const parcels = state.land.parcels.map((parcel) =>
-          parcel.parcelId === rentParcelId
-            ? { ...parcel, annualRentCents: updated.annualRentCents }
-            : parcel,
-        );
         return {
           state: {
-            ...adjustReputation(
-              state,
-              standingKey,
-              1,
-              'lease rent renegotiated',
-              state.clock,
-            ),
-            leases: { agreements },
-            land: { parcels },
+            ...state,
             landAuctions: {
               ...(state.landAuctions ?? {}),
               renegotiations: [
@@ -705,7 +659,91 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             commodityCycleIndex: cycle,
             landlordScore,
             request,
-            ...offer,
+            enablingTool: 'decide_rent_renegotiation',
+            quotedOffer: offer,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 108.5,
+    tool: {
+      name: 'decide_rent_renegotiation',
+      domain: 'leases',
+      action: 'decide_rent_renegotiation',
+      phase: 'M/A/E',
+      description:
+        'Accept or refuse a pending rent-renegotiation request before its decision deadline. Acceptance applies the engine-priced rent to both installments and the parcel; refusal leaves rent unchanged. Expired or already-decided requests are rejected.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'lease repricing is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
+        const requestId = stringArgAny(input, 'requestId', 'id');
+        const decisionArg = stringArgAny(input, 'decision', 'answer');
+        const decision =
+          decisionArg === 'accept'
+            ? 'accept'
+            : decisionArg === 'refuse'
+              ? 'refuse'
+              : undefined;
+        if (requestId.length === 0 || decision === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { requestId, decision, allowed: ['accept', 'refuse'] },
+          };
+        }
+        const result = decideRentRenegotiationForState({
+          state,
+          requestId,
+          decision,
+        });
+        const decidedState =
+          result.code === 'OK' && result.status !== undefined
+            ? {
+                ...result.state,
+                notices: [
+                  ...result.state.notices,
+                  {
+                    id: `NOTICE-RENEGOTIATION-${result.status.toUpperCase()}-${requestId}`,
+                    day: state.clock.day,
+                    yearIndex: state.clock.yearIndex,
+                    phase: state.clock.phase,
+                    code:
+                      result.status === 'accepted'
+                        ? 'RENT_RENEGOTIATION_ACCEPTED'
+                        : 'RENT_RENEGOTIATION_REFUSED',
+                    message: `Rent renegotiation ${requestId} ${result.status}`,
+                  },
+                ],
+              }
+            : result.state;
+        return {
+          state: decidedState,
+          code: result.code,
+          data: {
+            requestId,
+            ...(result.status === undefined ? {} : { status: result.status }),
+            ...(result.request === undefined
+              ? {}
+              : { request: result.request }),
+            ...(result.offer === undefined ? {} : { offer: result.offer }),
+            ...(result.code === 'OK'
+              ? {}
+              : { enablingTool: 'decide_rent_renegotiation' }),
           },
         };
       },

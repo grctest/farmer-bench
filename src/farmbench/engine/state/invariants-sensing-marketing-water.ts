@@ -516,6 +516,7 @@ function assertRenegotiation(
     ) ||
     !RENEGOTIATION_STATUSES.has(request.status) ||
     !optionalDate(request.decidedYearIndex, request.decidedDay) ||
+    !optionalDate(request.decisionDueYearIndex, request.decisionDueDay) ||
     (decided &&
       (request.decidedYearIndex === undefined ||
         request.decidedDay === undefined))

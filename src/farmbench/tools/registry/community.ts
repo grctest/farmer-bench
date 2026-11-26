@@ -45,7 +45,7 @@ import {
   elevatorScaleShrink,
 } from '../../engine/elevator.ts';
 import { lotConsumptionBlock } from '../../engine/food-safety.ts';
-import { withLeaseAnnualRent } from '../../engine/lease-engine.ts';
+import { rentRenegotiationDeadline } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { deliveryMissKey } from '../../engine/market-system.ts';
 import {
@@ -1402,7 +1402,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'negotiate_lease',
       phase: 'M/A/E',
       description:
-        'Ask the landlord to renegotiate rent using current standing. A good relationship earns a small discount; a poor one is refused.',
+        'Ask the landlord to renegotiate rent using current standing. Records a pending request with a decision deadline; accept or refuse it with decide_rent_renegotiation before the Night expiry sweep closes it.',
       invoke: (state, args) => {
         const input = asRecord(args);
         if (
@@ -1434,101 +1434,46 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const renegotiations = state.landAuctions?.renegotiations ?? [];
+        const standingKey = landlordReputationKey(state, leaseId);
+        const landlord = getCounterpartyReputation(state, standingKey);
+        const discountPct =
+          landlord.score >= 65 ? Math.min(5, (landlord.score - 60) / 5) : 0;
+        const discountCents = Math.round(
+          (agreement.annualRentCents * discountPct) / 100,
+        );
+        // A request is pending until the landlord answers through
+        // `decide_rent_renegotiation` or the Night expiry sweep closes it.
+        const deadline = rentRenegotiationDeadline(
+          state.clock.yearIndex,
+          state.clock.day,
+        );
         const request: RentRenegotiationState = {
           id: `RENEG-COMMUNITY-${state.clock.yearIndex}-${state.clock.day}-${renegotiations.length + 1}`,
           leaseId,
           requestedYearIndex: state.clock.yearIndex,
           requestedDay: state.clock.day,
           currentRentCents: agreement.annualRentCents,
-          proposedRentCents: agreement.annualRentCents,
+          proposedRentCents: agreement.annualRentCents - discountCents,
           status: 'pending',
+          decisionDueYearIndex: deadline.yearIndex,
+          decisionDueDay: deadline.day,
         };
-        const standingKey = landlordReputationKey(state, leaseId);
-        const landlord = getCounterpartyReputation(state, standingKey);
-        const discountPct =
-          landlord.score >= 65 ? Math.min(5, (landlord.score - 60) / 5) : 0;
-        if (discountPct <= 0) {
-          return {
-            state: {
-              ...adjustReputation(
-                state,
-                standingKey,
-                -2,
-                'lease renegotiation refused',
-                state.clock,
-              ),
-              landAuctions: {
-                ...(state.landAuctions ?? {}),
-                renegotiations: [
-                  ...renegotiations,
-                  {
-                    ...request,
-                    status: 'refused' as const,
-                    decidedYearIndex: state.clock.yearIndex,
-                    decidedDay: state.clock.day,
-                  },
-                ],
-              },
-            },
-            code: 'RENEGOTIATION_REFUSED',
-            data: { leaseId, landlordScore: landlord.score, request },
-          };
-        }
-        const discountCents = Math.round(
-          (agreement.annualRentCents * discountPct) / 100,
-        );
-        const updated = withLeaseAnnualRent(
-          agreement,
-          agreement.annualRentCents - discountCents,
-          state.clock.yearIndex,
-          state.clock.day,
-        );
-        const agreements = (state.leases?.agreements ?? []).map((candidate) =>
-          candidate.leaseId === leaseId ? updated : candidate,
-        );
-        const rentParcelId = agreement.parcelId ?? agreement.leaseId;
-        const parcels = state.land.parcels.map((parcel) =>
-          parcel.parcelId === rentParcelId
-            ? { ...parcel, annualRentCents: updated.annualRentCents }
-            : parcel,
-        );
         return {
           state: {
-            ...adjustReputation(
-              state,
-              standingKey,
-              1,
-              'lease renegotiated',
-              state.clock,
-            ),
-            leases: { agreements },
-            land: { ...state.land, parcels },
+            ...state,
             landAuctions: {
               ...(state.landAuctions ?? {}),
-              renegotiations: [
-                ...renegotiations,
-                {
-                  ...request,
-                  proposedRentCents: updated.annualRentCents,
-                  status: 'accepted' as const,
-                  decidedYearIndex: state.clock.yearIndex,
-                  decidedDay: state.clock.day,
-                },
-              ],
+              renegotiations: [...renegotiations, request],
             },
           },
           code: 'OK',
           data: {
             leaseId,
+            landlordScore: landlord.score,
             discountPct,
             discountCents,
-            annualRentCents: updated.annualRentCents,
-            installments: updated.installments,
-            request: {
-              ...request,
-              proposedRentCents: updated.annualRentCents,
-              status: 'accepted' as const,
-            },
+            request,
+            enablingTool: 'decide_rent_renegotiation',
           },
         };
       },

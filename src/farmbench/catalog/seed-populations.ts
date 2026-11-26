@@ -38,6 +38,13 @@ const PROVISIONAL_SEED_COUNT_PROVENANCE = {
   note: 'Broad seed-count estimate for population acceptance only; a sourced replacement is still needed.',
 };
 
+/**
+ * Sugar-beet seeds-per-pound derived from the catalog's count-form rate:
+ * 55,000 seeds/ac at the provisional 1 lb/ac pelleted-seed rate. Both unit
+ * forms therefore resolve to the same 55,000 seeds/ac population. Estimate/low.
+ */
+const SUGAR_BEET_SEEDS_PER_POUND = 55_000;
+
 /** Seed count row. */
 function seedCountRow(
   cropId: CropId,
@@ -73,7 +80,7 @@ const SEED_COUNT_ROWS: readonly SeedCountRow[] = [
   seedCountRow('pumpkin', 3_500),
   seedCountRow('sorghum', 15_000),
   seedCountRow('soybean', 2_800),
-  seedCountRow('sugar_beet', 25_000),
+  seedCountRow('sugar_beet', SUGAR_BEET_SEEDS_PER_POUND),
   seedCountRow('sunflower', 6_000),
   seedCountRow('winter_wheat', 14_000),
 ];

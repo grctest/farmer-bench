@@ -39,7 +39,10 @@ import {
   isNitrogenFertilizerProductId,
 } from './fertilizer.ts';
 import { withFieldHistory } from './field-history.ts';
-import { applyForageWorkOrderCompletion } from './forage.ts';
+import {
+  applyForageWorkOrderCompletion,
+  type ForageWorkOrderQuality,
+} from './forage.ts';
 import {
   applyStructureConstruction,
   CONSTRUCT_CONDITION_GAIN_PCT,
@@ -1202,6 +1205,7 @@ export function applyFieldOperationCompletion(
   order: WorkOrderState,
   completedClock: SimClock,
   seed = 'farmbench',
+  forageQuality?: ForageWorkOrderQuality,
 ): FarmState {
   const effectData = order.effectData;
   if (order.operation === 'construct') {
@@ -1251,6 +1255,7 @@ export function applyFieldOperationCompletion(
       order.effectData,
       completedClock,
       seed,
+      forageQuality,
     );
   }
   if (

@@ -11,7 +11,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — machinery classes, crop scope, factory configuration, work-order binding, operator skill and crew hours.
 - `lat.md/scheduler.md` — 28-day lead times, work orders, queues, activation paths and the Night tick that executes queued work.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — potato planting windows, seed pieces, stand, population error and field history.
-- `lat.md/seed-populations.md`, `lat.md/nutrient-herd-detail.md` — seed rates, final-stand treatment and the 200 lb/ac N recommendation.
+- `lat.md/catalog-domains.md`, `src/farmbench/catalog/seed-populations.ts`, `lat.md/nutrient-herd-detail.md` — seed rates, final-stand treatment and the 200 lb/ac N recommendation.
 - `lat.md/land-water.md` — soil texture, field capacity, trafficability, stone class and frost pockets.
 - `lat.md/weather.md` — soil temperature, rain, crusting, frost and the daily wear multiplier.
 - `lat.md/finance.md`, `lat.md/events-markets.md` — cash, credit, receivables, NAV, depreciation and auctions.

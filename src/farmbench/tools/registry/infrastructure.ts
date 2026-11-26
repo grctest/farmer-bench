@@ -1,6 +1,11 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
 import { errorMessage, ToolInputError } from '../../core/errors.ts';
-import { binSafetyStatus } from '../../engine/bin-entry.ts';
+import {
+  binSafetyStatus,
+  resolveBinEntrySafety,
+  type ResolvedBinEntrySafety,
+} from '../../engine/bin-entry.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
 import { heatDamageShare, MAX_DRYING_AIR_TEMP_C } from '../../engine/drying.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
@@ -41,13 +46,21 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-/** Validates the confined-space gate arguments before recording an entry. */
+/**
+ * Validates caller shapes and derives the confined-space gate from persisted
+ * state (GB-07). Oxygen, harness and observer are never accepted from the
+ * caller: a finite-number oxygen attestation or a `harnessUsed: true` claim is
+ * echoed in `ignoredArgs` and replaced by the state-derived authority. A
+ * malformed attestation is still rejected before any entry is recorded.
+ */
 export function assertBinEntryInput(
+  state: FarmState,
   input: Readonly<Record<string, unknown>>,
-): void {
+): ResolvedBinEntrySafety {
   if (
-    typeof input['oxygenPct'] !== 'number' ||
-    !Number.isFinite(input['oxygenPct'])
+    input['oxygenPct'] !== undefined &&
+    (typeof input['oxygenPct'] !== 'number' ||
+      !Number.isFinite(input['oxygenPct']))
   ) {
     throw new ToolInputError('oxygenPct must be a finite number');
   }
@@ -56,6 +69,7 @@ export function assertBinEntryInput(
       throw new ToolInputError(`${key} must be a boolean`);
     }
   }
+  return resolveBinEntrySafety(state, input);
 }
 
 /**

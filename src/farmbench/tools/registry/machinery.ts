@@ -46,6 +46,12 @@ import {
   sellMachine,
 } from '../../engine/equipment-acquisition.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
+import {
+  applyForageWorkOrderCompletion,
+  forageFor,
+  isForageBaleBlockedResult,
+  isForageStorageId,
+} from '../../engine/forage.ts';
 import { adviceSource } from '../../engine/info-network.ts';
 import {
   type EquipmentAdviceRecommendation,
@@ -67,7 +73,7 @@ import {
   lowFuelReserveObservation,
   MACHINE_SERVICE_DISTANCE_KM,
   MACHINE_SERVICE_INTERVAL_HOURS,
-  machineAgeYears,
+  machineAgeYearsAt,
   machineBookValueCents,
   machineDelivered,
   machineGrounded,
@@ -215,14 +221,17 @@ function equipmentLoanId(machineId: string, sequence: number): string {
   return `equipment-loan-${machineId}-${sequence}`;
 }
 
-/** State-derived idempotency key for one purchase intent on one calendar day. */
+/**
+ * State-derived idempotency key for one purchase intent on one calendar day.
+ * The issued machine id is passed in from `nextMachineId`; a caller-supplied
+ * `machineId` never participates in intent identity (F11).
+ */
 function equipmentOrderKey(
   state: FarmState,
   input: Readonly<Record<string, unknown>>,
   options: readonly string[],
+  machineId: string,
 ): string {
-  const machineId =
-    typeof input['machineId'] === 'string' ? input['machineId'] : '';
   return [
     state.clock.yearIndex,
     state.clock.day,
@@ -812,7 +821,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               fullConditionValueCents: fullConditionValueCents(machine),
               bookValueCents: machineBookValueCents(machine),
               saleQuoteCents: machineSaleQuoteCents(machine),
-              estimatedAgeYears: machineAgeYears(machine.engineHours),
+              estimatedAgeYears: machineAgeYearsAt(machine, state.clock),
               conditionAtResaleCents: resaleValueAtCondition(
                 machine,
                 machine.condition,
@@ -897,10 +906,19 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           input,
         );
         if (lateOrder !== undefined) return { state, ...lateOrder };
-        const requestedMachineId = stringArg(input, 'machineId');
-        const machineId =
-          requestedMachineId || nextMachineId(state.machinery.machines);
-        const orderKey = equipmentOrderKey(state, input, parsedOptions.ids);
+        // Machine ids are issued only from the persisted issued-id set. A
+        // caller-supplied machineId is never authoritative; it is disclosed in
+        // ignoredArgs so a forged id cannot mint or reserve an asset identity.
+        const callerMachineId = stringArg(input, 'machineId');
+        const machineId = nextMachineId(state.machinery.machines);
+        const ignoredBuyArgs =
+          callerMachineId.length > 0 ? ['machineId'] : [];
+        const orderKey = equipmentOrderKey(
+          state,
+          input,
+          parsedOptions.ids,
+          machineId,
+        );
         const orderPrefix = `equipment_order:${orderKey}:`;
         const priorApplications = state.programsState?.applications ?? [];
         const replayMarker = priorApplications.find((entry) =>
@@ -930,6 +948,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   replayMachine.leadTimeDays ?? 0,
                 ),
                 idempotentReplay: true,
+                ...(ignoredBuyArgs.length > 0
+                  ? { ignoredArgs: ignoredBuyArgs }
+                  : {}),
               },
             };
           }
@@ -1163,8 +1184,15 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   resaleValueCents: 0,
                   fullConditionValueCents:
                     equipment.used_price_cents ?? costCents,
+                  ...(equipment.id === 'bulk_tank'
+                    ? {
+                        acquisitionYearIndex: state.clock.yearIndex,
+                        acquisitionDay: state.clock.day,
+                      }
+                    : {}),
                 },
                 USED_MACHINE_CONDITION,
+                state.clock,
               )
             : costCents,
           ...(typeof equipment.stalls === 'number'
@@ -1172,6 +1200,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
           ...(typeof equipment.milk_capacity_l === 'number'
             ? { milkCapacityL: equipment.milk_capacity_l, milkUsedL: 0 }
+            : {}),
+          // Calendar age basis for the tank: a drained/idle cooler still ages.
+          // Other kit keeps the hours proxy, so their NAV and hammer stay put.
+          ...(equipment.id === 'bulk_tank'
+            ? {
+                acquisitionYearIndex: state.clock.yearIndex,
+                acquisitionDay: state.clock.day,
+              }
             : {}),
           ...(optionsAdjust.weightKg > 0 || parsedOptions.ids.length > 0
             ? {
@@ -1272,8 +1308,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   optionsApplied: [...parsedOptions.ids],
                   optionsPriceCents: optionsAdjust.priceCents,
                 }
-              : {}),
+                : {}),
             ...(financing === null ? {} : { financing }),
+            ...(ignoredBuyArgs.length > 0
+              ? { ignoredArgs: ignoredBuyArgs }
+              : {}),
           },
         };
       },
@@ -1475,7 +1514,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         }
         // Canonical engine quote applies condition once; auction settlement
         // nets the 3% commission and flat transport.
-        const grossCents = machineSaleQuoteCents(machine);
+        const grossCents = machineSaleQuoteCents(machine, state.clock);
         const settlement = auctionSettlement(grossCents);
         const proceeds = settlement.netCents;
         const bookValue = machineBookValueCents(
@@ -1551,7 +1590,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               machine,
               machine.condition,
             ),
-            ageYears: machineAgeYears(machine.engineHours),
+            ageYears: machineAgeYearsAt(machine, state.clock),
             gainCents,
             lossCents,
           },
@@ -1826,6 +1865,12 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
           ...(typeof equipment.milk_capacity_l === 'number'
             ? { milkCapacityL: equipment.milk_capacity_l, milkUsedL: 0 }
+            : {}),
+          ...(equipment.id === 'bulk_tank'
+            ? {
+                acquisitionYearIndex: state.clock.yearIndex,
+                acquisitionDay: state.clock.day,
+              }
             : {}),
           ...(typeof equipment.grain_tank_bu === 'number' &&
           equipment.grain_tank_bu > 0
@@ -2516,6 +2561,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         let effectNote = 'recorded';
         let tileInstalled = false;
         let tileRelief = 0;
+        let baleLotId: string | null = null;
         if (
           operation === 'harvest' &&
           field.cropStand !== undefined &&
@@ -2645,6 +2691,79 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             );
           }
           effectNote = 'harvested';
+        } else if (operation === 'bale_straw') {
+          // A hired baler mints the hay/straw lot through the same forage
+          // completion writer as a scheduled bale order. With no ready windrow
+          // the hire stays a recorded-only cost; capacity refusals never mint a
+          // lot and never credit cash for it. Owner: machinery hire settlement.
+          const windrow = forageFor(next)?.fields.find(
+            (item) => item.fieldId === field.id && item.status !== 'baled',
+          );
+          if (windrow !== undefined) {
+            const requestedStorage = stringArgAny(
+              input,
+              'storageId',
+              'storage_id',
+            );
+            const storageId = isForageStorageId(requestedStorage)
+              ? requestedStorage
+              : 'barn';
+            const baleEffectData = {
+              kind: 'forage_field' as const,
+              operation: 'bale_forage' as const,
+              cropId: windrow.cropId,
+              storageId,
+            };
+            const syntheticBale = {
+              id: 'WO-CONTRACTOR-BALE',
+              operation: 'bale_forage' as const,
+              fieldId: field.id,
+              acres,
+              machineId: 'CONTRACTOR',
+              operatorId: 'CONTRACTOR',
+              priority: 0,
+              createdTick: next.clock.ticks,
+              dueDay: null,
+              status: 'complete' as const,
+              progressPct: 100,
+              totalDistanceKm: 0,
+              remainingDistanceKm: 0,
+              areaRateAcH: 0,
+              startedTick: next.clock.ticks,
+              lastProgressTick: next.clock.ticks,
+              pausedReason: null,
+              pausedDay: null,
+              pausedYearIndex: null,
+              effectData: baleEffectData,
+            };
+            const baled = applyForageWorkOrderCompletion(
+              next,
+              syntheticBale,
+              baleEffectData,
+              next.clock,
+              typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            );
+            const blocked = baled.notices.find(
+              (notice) =>
+                isForageBaleBlockedResult(notice) &&
+                notice.blockedOrderId === syntheticBale.id,
+            );
+            if (blocked !== undefined && isForageBaleBlockedResult(blocked)) {
+              return {
+                state,
+                code: 'FORAGE_BALE_BLOCKED',
+                data: {
+                  service,
+                  fieldId: field.id,
+                  enablingTool: blocked.enablingTool ?? 'manage_forage',
+                  reason: blocked.message,
+                },
+              };
+            }
+            next = baled;
+            baleLotId = forageFor(next)?.lots.at(-1)?.id ?? null;
+            effectNote = 'baled';
+          }
         } else if (operation === 'spray') {
           // Contractor spray is a real crop-protection pass, not a booking
           // stub: it needs a product and a positive application rate so the
@@ -2880,6 +2999,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 }
               : {}),
             effect: effectNote,
+            ...(baleLotId === null ? {} : { baleLotId }),
             ...(tileInstalled
               ? { tileInstalled: true, tileWaterloggingRelief: tileRelief }
               : {}),

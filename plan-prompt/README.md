@@ -1,6 +1,6 @@
 # FarmBench individual-entity readiness prompts
 
-Each file in this folder is a standalone audit prompt for **one individual entity** in FarmBench: one crop, one animal, one on-farm worker/stakeholder, one machine or storage asset, or one hireable external provider. The enterprise prompts in [`../prompts/`](../prompts/) ask whether a whole farming strategy works; the environmental prompts in [`../environmental-prompts/`](../environmental-prompts/) ask whether a natural force reaches state. These prompts ask something narrower and deeper: **is this one thing actually simulated, end to end, with every material condition, quality state, storage outcome and sale consequence accounted for?**
+Each file in this folder is a standalone audit prompt for **one individual entity** in FarmBench: one crop, one animal, one land parcel or soil zone, one water source or right, one infrastructure asset, one perennial block, one automation or energy asset, one pest/disease/weed, one manure or waste facility, one processing line, one financial instrument, one input product, one certification or program, one on-farm worker/stakeholder, one machine or storage asset, or one hireable external provider or free advice source. The enterprise prompts in [`../prompts/`](../prompts/) ask whether a whole farming strategy works; the environmental prompts in [`../environmental-prompts/`](../environmental-prompts/) ask whether a natural force reaches state; the sales prompts in [`../sales-prompts/`](../sales-prompts/) ask whether a market scenario settles. These prompts ask something narrower and deeper: **is this one thing actually simulated, end to end, with every material condition, quality state, storage outcome and sale consequence accounted for?**
 
 Every prompt applies the same current-source audit contract as the v6 scenario prompts: source-first evidence, the seven stage gates, exact file/symbol traces, severity-ranked findings, and a separate output folder. The difference is the depth of the per-entity checklist — for a crop that means best and worst planting sites, good and bad nutrients, good and bad weather, best and worst practices, correct and premature and overlate harvest, price by quality grade, ideal storage, rot rate by storage condition, spoilage-to-price effects, and what to do with an unsellable lot.
 
@@ -8,7 +8,7 @@ Workers are treated strictly as working capacity: they turn up for work on time 
 
 ## Prompt index
 
-All prompts are flat files in this folder, named `<category>-<nn>-<entity>.md`. Each is standalone; the tables below are the index.
+All 210 prompts are flat files in this folder, named `<category>-<nn>-<entity>.md`. Each is standalone; the lists below are the index.
 
 ### Crops (`crops-…`) — 15
 
@@ -18,17 +18,63 @@ All prompts are flat files in this folder, named `<category>-<nn>-<entity>.md`. 
 
 `animals-01-layer-hen` · `animals-02-broiler` · `animals-03-beef-cow-calf` · `animals-04-feedlot-cattle` · `animals-05-sheep` · `animals-06-swine` · `animals-07-dairy-cow` · `animals-08-guardian-dog` · `animals-09-honey-bees` · `animals-10-fish-pond`
 
-### Workers and stakeholders (`workers-…`) — 15
+### Land and soil (`land-…`) — 8
 
-`workers-01-farm-owner` · `workers-02-foreman` · `workers-03-equipment-operator` · `workers-04-field-worker` · `workers-05-livestock-worker` · `workers-06-logistics-driver` · `workers-07-milker` · `workers-08-stockperson` · `workers-09-spray-hand` · `workers-10-machine-operator-specialty` · `workers-11-neighbour-farmer` · `workers-12-landlord` · `workers-13-cooperative-representative` · `workers-14-elevator-buyer` · `workers-15-food-bank`
+`land-01-home-place-40` · `land-02-river-bottom-80` · `land-03-hill-quarter-160` · `land-04-irrigated-120` · `land-05-crp-ready-strip-35` · `land-06-dads-place-240` · `land-07-field-zones` · `land-08-field-rotation-history`
 
-### Equipment (`equipment-…`) — 38
+### Water and drainage (`water-…`) — 6
 
-`equipment-01-utility-tractor-75` through `equipment-32-corn-header-8row` are the 32 catalog machines/implements/headers; `equipment-33-grain-bin-and-silo`, `equipment-34-root-storage-cellar`, `equipment-35-grain-dryer`, `equipment-36-barn-and-machine-shed`, `equipment-37-fuel-tank-and-water-system`, and `equipment-38-greenhouse` cover fixed assets. See the category list below for exact names.
+`water-01-domestic-well` · `water-02-river-surface-right` · `water-03-water-right-acquisition` · `water-04-irrigation-window-and-energy` · `water-05-frost-and-winterisation` · `water-06-tile-drainage-system`
 
-### Contractors and experts (`contractors-…`) — 24
+### Infrastructure assets (`infra-…`) — 8
 
-`contractors-01-custom-combine-harvest` through `contractors-09-custom-drilling` are the nine custom-hire services; `contractors-10-veterinarian` through `contractors-15-union-representative` are the six paid specialists; `contractors-16-beekeeper-pollination-contract`, `contractors-17-farm-lender`, `contractors-18-insurance-adjuster`, `contractors-19-certification-auditor`, `contractors-20-field-verification-inspector`, `contractors-21-food-safety-residue-lab`, `contractors-22-equipment-dealer`, `contractors-23-market-analyst`, `contractors-24-paid-weather-service` complete the set.
+`infra-01-ditch` · `infra-02-culvert` · `infra-03-lane` · `infra-04-field-entrance` · `infra-05-fence` · `infra-06-gate` · `infra-07-pump` · `infra-08-generator`
+
+### Perennial blocks (`perennial-…`) — 5
+
+`perennial-01-apple-orchard` · `perennial-02-vineyard-grape` · `perennial-03-peach-orchard` · `perennial-04-cherry-orchard` · `perennial-05-strawberry-planting`
+
+### Automation and energy (`automation-…`, `energy-…`) — 13
+
+`automation-01-auto-feeder` through `automation-09-security-camera` cover the nine purchasable automation assets; `energy-01-solar-array`, `energy-02-wind-turbine`, `energy-03-biogas-digester`, and `energy-04-power-export-meter` cover energy sites and the export meter.
+
+### Pests, diseases and weeds (`pest-…`, `beneficial-…`, `wildlife-…`, `weed-…`) — 21
+
+`pest-01-corn-rootworm` through `pest-09-dry-bean-sclerotinia` cover the ten `PEST_PROFILES` entries (the potato provisional pair share one prompt); `beneficial-01-lady-beetle` through `beneficial-04-predatory-mite` cover biological controls; `wildlife-01-deer` through `wildlife-05-rabbit` cover vertebrate pressure; `weed-01-weed-seedbank`, `weed-02-herbicide-carryover`, and `weed-03-weed-resistance` cover weed state and resistance.
+
+### Manure and waste (`manure-…`) — 6
+
+`manure-01-manure-pit` · `manure-02-manure-lagoon` · `manure-03-manure-stockpile` · `manure-04-compost-windrow` · `manure-05-manure-management-plan` · `manure-06-waste-duty`
+
+### Value-added processing (`processing-…`) — 6
+
+`processing-01-cheese-line` · `processing-02-butter-line` · `processing-03-canning-line` · `processing-04-freezing-line` · `processing-05-curing-line` · `processing-06-postharvest-lines`
+
+### Financial instruments (`finance-…`) — 7
+
+`finance-01-operating-line` · `finance-02-term-loan` · `finance-03-crop-insurance-policy` · `finance-04-option-position` · `finance-05-futures-position` · `finance-06-forward-marketing-contract` · `finance-07-collateral-lien`
+
+### Input products (`input-…`) — 8
+
+`input-01-nitrogen-fertilizer` · `input-02-phosphate-potash-fertilizer` · `input-03-lime` · `input-04-compost` · `input-05-biochar` · `input-06-biologicals` · `input-07-seed-and-varieties` · `input-08-crop-protection`
+
+### Certifications and programs (`certification-…`, `program-…`) — 8
+
+`certification-01-organic` through `certification-06-pollinator-friendly` cover the six catalog certifications; `program-01-fsa-arc-plc` and `program-02-crp-conservation-reserve` cover the government programs.
+
+### Workers and stakeholders (`workers-…`) — 22
+
+`workers-01-farm-owner` through `workers-10-machine-operator-specialty` are the owner, foreman, five hireable roles and four production specialties; `workers-11-neighbour-farmer` through `workers-15-food-bank` are the five original farm-facing stakeholders; `workers-16-neighbour-orchard`, `workers-17-neighbour-creek`, `workers-18-neighbour-town`, `workers-19-landlord-hansen`, `workers-20-processor`, `workers-21-regulator`, and `workers-22-input-supplier` cover the remaining named neighbours, named lessor and reputation counterparties.
+
+### Equipment (`equipment-…`) — 41
+
+`equipment-01-utility-tractor-75` through `equipment-32-corn-header-8row` are the 32 catalog machines/implements/headers; `equipment-33-grain-bin-and-silo`, `equipment-34-root-storage-cellar`, `equipment-35-grain-dryer`, `equipment-36-barn-and-machine-shed`, `equipment-37-fuel-tank-and-water-system`, and `equipment-38-greenhouse` cover fixed assets; `equipment-39-skid-loader-bucket`, `equipment-40-skid-loader-blade`, and `equipment-41-skid-loader-forks` cover the three distinct loader attachments that were previously only configured states of `skid_loader`.
+
+### Contractors and experts (`contractors-…`) — 26
+
+`contractors-01-custom-combine-harvest` through `contractors-09-custom-drilling` are the nine custom-hire services; `contractors-10-veterinarian` through `contractors-15-union-representative` are the six paid specialists; `contractors-16-beekeeper-pollination-contract`, `contractors-17-farm-lender`, `contractors-18-insurance-adjuster`, `contractors-19-certification-auditor`, `contractors-20-field-verification-inspector`, `contractors-21-food-safety-residue-lab`, `contractors-22-equipment-dealer`, `contractors-23-market-analyst`, `contractors-24-paid-weather-service` complete the hireable set; `contractors-25-neighbour-coffee` and `contractors-26-extension-bulletin` cover the two zero-fee advice sources.
+
+Missing-source citations are kept deliberately. Where a prompt still cites a path or symbol that does not exist in current source — for example `engine/livestock/call-vet.ts#callVetLivestock`, `engine/quote.ts#equipmentDealerQuote` or the misspelled `engine/labor-management.ts` — the note beside it gives the real implemented symbol and requires the auditor to record the absence as a finding and emphasise that the missing module or single quote authority should exist. Do not delete or silently correct these citations during an audit. The fish-pond prompt likewise requires the catalog-authoritative 500¢/lb price rather than the older 180¢/lb figure.
 
 ## Shared audit contract
 

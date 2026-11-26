@@ -10,6 +10,7 @@
  * in `scheduler/capacity.ts`; behind-the-machine checks live in
  * `verification.ts`.
  */
+import { absoluteRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { fatigueGainForHours, type WorkerState } from './labor.ts';
 import {
@@ -616,6 +617,44 @@ export function contractorSpecPenaltyCents(lockedCostCents: number): number {
     throw new RangeError('locked cost must be a non-negative safe integer');
   }
   return Math.round(lockedCostCents * CONTRACTOR_SPEC_CANCELLATION_PCT);
+}
+
+/**
+ * Effective chore hours persisted for one worker on one absolute day.
+ * Purpose: `planChore` hours are a real daily capacity claim even when the
+ * chore is a one-off rather than a standing duty. Owner: task-assignments.ts.
+ * Sync: reads the seam stamped by `assign_task`; no task replay, bounded to 24.
+ */
+export function choreHoursForWorkerOnDay(
+  state: FarmState,
+  workerId: string,
+  yearIndex: number,
+  day: number,
+): number {
+  const absoluteDay = absoluteRunDay(yearIndex, day);
+  const seam = (state.workerSeams ?? []).find(
+    (entry) =>
+      entry.workerId === workerId && entry.choreHoursTodayDay === absoluteDay,
+  );
+  const hours = seam?.choreHoursToday ?? 0;
+  return Number.isFinite(hours) ? Math.max(0, Math.min(24, hours)) : 0;
+}
+
+/** Effective chore hours by operator for the state's current absolute day. */
+export function choreHoursByOperatorForState(
+  state: FarmState,
+): ReadonlyMap<string, number> {
+  const byOperator = new Map<string, number>();
+  for (const worker of state.labour?.workers ?? []) {
+    const hours = choreHoursForWorkerOnDay(
+      state,
+      worker.id,
+      state.clock.yearIndex,
+      state.clock.day,
+    );
+    if (hours > 0) byOperator.set(worker.id, hours);
+  }
+  return byOperator;
 }
 
 /** Upserts one worker seam without touching WorkerState itself. */

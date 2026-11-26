@@ -56,6 +56,7 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   appendInstructionAudit,
+  choreHoursByOperatorForState,
   nextAuditId,
   scoreWorkInstruction,
 } from '../../engine/task-assignments.ts';
@@ -249,6 +250,12 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             ),
             milkingHoursReserved: parlorHoursForState(state),
             dutyHoursReserved: dutyHoursReservedForState(state),
+            choreHoursReserved: [
+              ...choreHoursByOperatorForState(state).values(),
+            ].reduce((total, hours) => total + hours, 0),
+            choreHoursByOperator: Object.fromEntries(
+              choreHoursByOperatorForState(state),
+            ),
             overheadReserveHours: reserve,
             overheadReserveHoursPerDay: overheadReserveHoursForState(state),
             availableCrewHours: crewAfterReserve.crewHours,

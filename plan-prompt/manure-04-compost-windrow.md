@@ -1,0 +1,80 @@
+# Prompt: compost windrow (FarmBench individual-entity audit)
+
+You are auditing FarmBench for agentic readiness under **one narrow entity: `compost windrow` (Compost windrow, compost)**. The question is whether **this one manure/waste entity** is simulated end to end: registration, daily mass and capacity, hauling and land return, the compliance deadlines (`COMPOST_TURNS_REQUIRED = 3` and `COMPOST_CURE_DAYS = 60` govern finished compost), the live path (`buildCompostPile`, `turnCompost` and `applyFinishedCompost` move finished mass into `soil-amendments.ts#applySoilAmendment`), observation and economics.
+
+## 1. Read the design docs first, and only these
+
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+
+Focus especially on:
+
+- `lat.md/environmental-systems.md` — Manure storage and valorization; Manure management; Waste handling; Manure application.
+- `lat.md/crops.md`, `lat.md/land-water.md` — Soil nutrients, setbacks and land return.
+- `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md` — Manure yield and herd detail.
+- `lat.md/compliance-trade.md`, `lat.md/finance-night.md`, `lat.md/scoring.md` — Compliance, Night posting and NAV.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md` — Exposed manure and waste tools.
+
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete 365-day operational loop for compost windrow is supposed to be able to do.
+
+## 2. Adopt the persona
+
+Adopt the perspective of an AI agent playing a full 365-day season responsible for `compost windrow`. Choose and record a fixed seed, ruleset, opening scenario and horizon. The agent registers or enrols it, tracks mass and due dates, hauls or treats on time, returns nutrients to land and verifies the penalties and costs. The facility/duty is priced state, not a waste strategy.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, sales or environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a harvest window falling outside the horizon, but it cannot prove that a dispatcher path succeeds.
+
+## 3. Trace the entire end-to-end operational loop for compost windrow
+
+Classify a stage as **fully functional** only when all applicable gates pass:
+
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines and opportunities disclose state, prerequisites and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes entity profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field or notice without a live caller is not an implemented loop.
+
+Walk every one of these manure facility-specific stages and decide whether the described reality is actually present, reachable and consequential:
+
+1. **Identity and registration.** The facility/duty is `compost windrow` (Compost windrow, compost). Verify `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` load `compost windrow` with turn and cure labour and `MAX_COMPOST_WINDROWS = 12`, that `MAX_MANURE_FACILITIES = 12` bounds the record set, and that `manage_manure`/`get_mmp_status`/`get_waste_status`/scouting expose it from state.
+
+2. **Daily generation and storage dynamics.** Verify `dailyManureKg` and `advanceManureStorageNight` (called from `finance-system.ts`) add manure by animal unit, apply the compost capacity and overflow fine, and persist the balance across a tick and a year boundary.
+
+3. **Hauling, composting and land return.** Verify `haulManure`, `buildCompostPile`, `turnCompost` (`COMPOST_TURNS_REQUIRED = 3`), `COMPOST_CURE_DAYS = 60`, `COMPOST_FINISHED_SHARE = 0.55` and `applyFinishedCompost` (delegating to `soil-amendments.ts#applySoilAmendment`) move mass from facility to field and debit inventory/cash once.
+
+4. **Compliance and deadlines.** Verify `COMPOST_TURNS_REQUIRED = 3` and `COMPOST_CURE_DAYS = 60` govern finished compost and that a missed deadline produces a specific, dated, non-destructive penalty with an actionable next tool rather than a silent notice.
+
+5. **Application gates and setbacks.** Verify `manureSetbackCheck` (`MANURE_SETBACK_M` water 30 m, well 30 m, house 90 m; the feet table 200/50/800 ft), `manureWinterSpreadAssessment` and the prohibition rules gate a real spread work order and change the field's nutrient state, not just a report.
+
+6. **Live path versus advisory.** Verify `buildCompostPile`, `turnCompost` and `applyFinishedCompost` move finished mass into `soil-amendments.ts#applySoilAmendment` and that any documented-but-uncalled helper is honestly identified; a helper that is only re-exported is not an implemented loop.
+
+7. **Observation and alerts.** Verify `manureAlerts`, `mmpCadenceView`, `wasteCollectionDue`, `buildObservation` and the inspection/deadline alerts disclose capacity, due dates, fines and the next enabling tool.
+
+8. **Failure modes and recovery.** Enumerate overflow, a missed collection, an expired dead-stock deadline, a setback breach, a winter ban, insufficient spreader capacity and a caller-forged nutrient value. Verify each rejection is specific, non-destructive and recoverable without minting cash or nutrients.
+
+9. **Profit, invariants and repeatability.** Reconcile a fixed-seed year for `compost windrow` through facility cost, hauling, compliance fees and fines against nutrients returned to fields, repeat a second season to prove mass balance and due dates persist, and report technical support and economics separately.
+
+## 4. Verify reality against intent in the codebase
+
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick.
+
+Specifically verify:
+
+- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS`, `#registerManureFacility`, `#dailyManureKg`, `#advanceManureStorageNight`, `#haulManure`, `#applyFinishedCompost` — that `compost windrow` is a priced, mass-balanced facility.
+- `src/farmbench/engine/manure-management.ts#MMP_ANIMAL_UNIT_THRESHOLD`, `#manureManagementStatus`, `src/farmbench/engine/waste-system.ts#WASTE_DUTY_REGULATIONS`, `#wasteCollectionDue`, `#deadStockDeadlineHours`, `#pollutionLiabilityCents` — that duties and deadlines are live with exact constants.
+- `src/farmbench/engine/manure-application.ts#MANURE_PROFILE_BANDS`, `#manureSetbackCheck`, `#manureWinterSpreadAssessment`, `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` — that land return is gated and changes soil state.
+- `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that mass, cash and notices survive the tick.
+
+## 5. Scope guardrails
+
+Keep scope on the single `compost windrow` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` appear to have no production callers; confirm that rather than assuming the prose. For `compost windrow`: a valorization path with explicit turn and cure requirements.
+
+## 6. Deliverables
+
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `entity-readiness/manure/compost-windrow/` in the project root, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.

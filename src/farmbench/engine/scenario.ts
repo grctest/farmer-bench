@@ -4,6 +4,11 @@ import { uniform } from '../core/rng.ts';
 import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
 import { assertFieldZones } from './field-zones.ts';
+import {
+  addInfrastructureAsset,
+  type InfrastructureAssetKind,
+  infrastructureRegistrationCostCents,
+} from './infrastructure-assets.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
@@ -113,6 +118,21 @@ const STRUCTURES: StructureState[] = [
     condition: 60,
     resaleValueCents: 400_000,
   },
+];
+
+/**
+ * Opening storage assets paired with the bushel structures above. Purpose: the
+ * hopper bin and silo carry failure/inspection state, so day 160/210 due
+ * notices are observable in a standard run without a registration call.
+ * Owner: scenario; due days come from `infrastructureDueDay`. Repair basis is a
+ * provisional 15% of the calibrated 1,000 bu registration anchor (estimate/low).
+ */
+const OPENING_INFRASTRUCTURE: readonly {
+  readonly id: string;
+  readonly kind: Extract<InfrastructureAssetKind, 'grain_bin' | 'silo'>;
+}[] = [
+  { id: 'grain_bin', kind: 'grain_bin' },
+  { id: 'silo', kind: 'silo' },
 ];
 
 const INVENTORY: InventoryLotState[] = [
@@ -558,6 +578,19 @@ export function buildStartingState(
     ]),
   };
 
-  assertStateInvariants(state);
-  return state;
+  const withInfrastructure = OPENING_INFRASTRUCTURE.reduce<FarmState>(
+    (next, row) =>
+      addInfrastructureAsset(next, {
+        id: row.id,
+        kind: row.kind,
+        conditionPct: 70,
+        repairCostCents: Math.max(
+          1,
+          Math.round(infrastructureRegistrationCostCents(row.kind) * 0.15),
+        ),
+      }),
+    state,
+  );
+  assertStateInvariants(withInfrastructure);
+  return withInfrastructure;
 }

@@ -408,6 +408,21 @@ export interface WorkerSeamState {
   readonly nextAttemptYearIndex?: number | undefined;
   /** Night-work chores completed by this hired hand; owner exposure stays separate. */
   readonly nightExposureCount?: number | undefined;
+  /**
+   * Hours already worked on the stamped absolute day. Purpose: bound a whole
+   * scheduled day rather than a single order tick, so a multi-stop day stays
+   * inside the published shift band. Owner: engine/labor.ts; Sync: day is an
+   * absolute ordinal and hours are clamped, with the Night pass clearing it.
+   */
+  readonly hoursWorkedToday?: number | undefined;
+  readonly hoursWorkedTodayDay?: number | undefined;
+  /**
+   * Effective chore hours planned for this hand on the stamped absolute day.
+   * Persisted at `assign_task` from the `planChore` outcome; capacity readers
+   * use it without re-running the chore roll.
+   */
+  readonly choreHoursToday?: number | undefined;
+  readonly choreHoursTodayDay?: number | undefined;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */

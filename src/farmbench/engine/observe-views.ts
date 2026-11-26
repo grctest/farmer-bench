@@ -1081,7 +1081,7 @@ export function buildSalesObservationSlices(
     .slice(0, SALES_SLICE_LIMIT)
     .map((machine) => ({
       machineId: machine.machineId,
-      quoteCents: realisticResaleValueCents(machine, machine.condition),
+      quoteCents: realisticResaleValueCents(machine, machine.condition, clock),
       bookCents: machineBookValueCents(machine),
       enablingTool: 'sell_machine',
     }));
@@ -2028,6 +2028,9 @@ function projectHerdBlocks(
                 ...(parturition.dueYearIndex === undefined
                   ? {}
                   : { dueYearIndex: parturition.dueYearIndex }),
+                ...(parturition.forecastOnly === true
+                  ? { forecastOnly: true as const }
+                  : {}),
               },
             };
       })(),

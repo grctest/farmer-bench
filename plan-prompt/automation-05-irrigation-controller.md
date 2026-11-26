@@ -1,0 +1,87 @@
+# Prompt: irrigation controller (FarmBench individual-entity audit)
+
+You are auditing FarmBench for agentic readiness under **one narrow entity: the `irrigation_controller` automation asset (1,200,000¢ capital, 90,000¢/yr service, 2 kW, 0.5 h/day saved, 40-acre minimum, `irrigation_timer` rule)**. The question is whether **one controller** is simulated end to end: purchase and acreage gate, timer binding, seeded Night activation with the published threshold and amount, the real field-water effect, condition decay, power and NAV. This is the one rule that can execute without a separate asset seam, so an advisory-only outcome is a serious finding.
+
+## 1. Read the design docs first, and only these
+
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+
+Focus especially on:
+
+- `lat.md/scheduler.md` — Standing night automations; Capital automation; `no_execution_seam`.
+- `lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/community-welfare.md` — Power, frost, water and herd seams the assets serve.
+- `lat.md/enterprise-economics.md`, `lat.md/scoring.md`, `lat.md/finance-night.md` — Capital, NAV and Night posting.
+- `lat.md/environmental-systems.md` — Storm outage and infrastructure integration.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Operations tools and schemas.
+
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete 365-day operational loop for irrigation controller is supposed to be able to do.
+
+## 2. Adopt the persona
+
+Adopt the perspective of an AI agent playing a full 365-day season with an irrigation timer on 40+ irrigated acres. Choose and record a fixed seed, ruleset, opening scenario and horizon. The agent buys and binds the controller, checks threshold and amount, verifies activation rather than a notice, and keeps power and service. The controller is capital and execution state, not an irrigation strategy.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, sales or environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a harvest window falling outside the horizon, but it cannot prove that a dispatcher path succeeds.
+
+## 3. Trace the entire end-to-end operational loop for irrigation controller
+
+Classify a stage as **fully functional** only when all applicable gates pass:
+
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines and opportunities disclose state, prerequisites and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes entity profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field or notice without a live caller is not an implemented loop.
+
+Walk every one of these automation asset-specific stages and decide whether the described reality is actually present, reachable and consequential:
+
+1. **Identity and profile.** The asset is `irrigation_controller` (Irrigation controller): 1,200,000¢ capital, 90,000¢/yr maintenance, 2 kW, 0.5 h/day saved, 0.25 h/day still required, minimum scale 40 acres, rule kind `irrigation_timer`. Verify `AUTOMATION_ASSET_KINDS`/`AUTOMATION_ASSET_PROFILES` load `irrigation_controller`, `MAX_AUTOMATION_ASSETS = 20`, `scaleFor` counts head/acres from persisted state, and `get_automation_status` exposes condition, due service and load. Check every number is profile-derived, not caller-supplied.
+
+2. **Purchase and scale gate.** Trace `buyAutomationAsset`: it must reject `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED` and `INSUFFICIENT_FUNDS`, mint id `AUTO-ASSET-<n>`, post `equipment`/`cash` once, and (where applicable) call `installGenerator`. Verify the minimum 40 acres is computed from real herd/field state and that a failed purchase posts nothing.
+
+3. **Rule setup and enabling tools.** Verify `set_automation` with `AUTOMATION_RULE_KINDS` (`irrigation_timer`, `frost_heater`, `auto_feeder`, `security`, `overnight_work_continuation`) and `assetForRule` bind `irrigation_controller` to its rule `irrigation_timer`, that an unbound rule is reported as an intent, and that the agent is told the exact enabling tool to buy/service the matching asset.
+
+4. **Night execution and the advisory trap.** Verify `runNightAutomations` (default seed `'farmbench'`) calls the rule only when a serviced, powered asset exists; otherwise it must emit `no_execution_seam` with `AUTOMATION_RULE_ADVISORY` and change no state. Confirm an advisory-only rule is not silently counted as a working loop.
+
+5. **Effect on persisted state.** Verify two distinct paths: `applyAutomationEffect('irrigation_controller')` calls `autoIrrigationTuning`, adding `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` points/night to tracked pivots (with an `AUTOMATION_NO_PIVOT` rejection when none exists), while the separate `irrigation_timer` rule in `runNightAutomations` emits a `needs_activation` `irrigate_run` work order at `triggerPct ?? 40` and `amount ?? 6` mm. Conflating the tuning effect with the work order is a finding; require both to be traced to persisted field water.
+
+6. **Condition decay and service.** Verify `useAutomationAsset` decrements condition by 1 per executed night and returns undefined when worn out, `serviceAutomationAsset` restores to 100 at `90,000`¢, `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert, and that a worn-out asset stops executing until serviced.
+
+7. **Power and load.** Verify `automationLoadKw`, `automationLoadWithinBackup`, `generatorUsable` and `powerAvailable` gate `2` kW against the grid or generator, that a grid outage with insufficient backup returns `power_unavailable`, and that the agent can see the load and the next enabling tool (`buy_automation`, `service_automation`, `report_grid_outage`).
+
+8. **Interaction with the enterprise it serves.** The controller competes with water rights, well capacity and the pivot uniformity seam; Run a control Night with no asset, no power and no input; state must be unchanged. Then confirm a named downstream read consumes the persisted delta (for a feeder, inventory −2 kg/head against a herd feed reserve +2 kg/head; for a milker, `missedMilkings:0` and `lastMilkDay`) and that a failed or unpowered `irrigation_controller` does not leave the enterprise silently unserved.
+
+9. **Observation and alerts.** Verify `get_automation_status`, `get_power_status`, `buildObservation` and the condition/service alerts disclose `irrigation_controller`'s condition, load, rule, last execution and next tool. Note that `automation-assets.ts#automationServiceObservation`/`#automationAssetConditionAlerts` and `power-system.ts#lowGeneratorReserveAlert` appear to have test-only callers; confirm or refute from source.
+
+10. **NAV, resale and repeatability.** Verify the asset's capital and maintenance appear once in equipment NAV and cash, that it is not double-counted with the structure or power buckets, and that a second season shows persisted condition, service due and rule binding.
+
+11. **Failure modes and recovery.** Enumerate scale-not-met, cap-exceeded, insufficient cash, unbound or advisory rule, no power, worn-out condition, a failed Night execution and a duplicate purchase. Verify each rejection is specific, non-destructive and leaves an actionable path, and that no failed automation mints inventory or cash.
+
+12. **Profit, invariants and repeatability.** Reconcile a fixed-seed 365-day year for `irrigation_controller` through 1,200,000¢ capital, 90,000¢ service, power and the labour it saves (0.5 h/day), against the real effect it produces. Repeat a second season to prove condition and rule persistence and `assertStateInvariants` holds. Report technical support and economic viability separately; a standing rule with no executed effect is not profitability.
+
+## 4. Verify reality against intent in the codebase
+
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick.
+
+Specifically verify:
+
+- `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_KINDS`, `#AUTOMATION_ASSET_PROFILES`, `#MAX_AUTOMATION_ASSETS`, `#scaleFor`, `#buyAutomationAsset` — that `irrigation_controller` is a bounded, purchasable, scale-gated capital asset.
+- `src/farmbench/engine/automation-assets.ts#useAutomationAsset`, `#serviceAutomationAsset`, `#automationLoadKw`, `#automationLoadWithinBackup`, `#assetForRule` — that condition, service and power gates are live with exact constants.
+- `src/farmbench/engine/automation.ts#runNightAutomations`, `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` — that the `irrigation_controller` branch actually executes at Night and changes real state, or is honestly reported as advisory/notice-only.
+- `src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`, `#advancePowerNight`, `src/farmbench/tools/registry/operations.ts#buyAutomationAsset` — that power gating and the exposed tools agree and settle once.
+- `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that automation state, observation and cash survive the tick and year boundary.
+
+## 5. Scope guardrails
+
+Keep scope on the single `irrigation_controller` asset and the rule it serves. Audit herds, fields, storage, bins, power and security only where an `irrigation_controller` action directly depends on them. A rule recorded as `AUTOMATION_RULE_ADVISORY`/`no_execution_seam` is a documented gap to surface, not a pass; likewise notice-only effects for camera and generator must be reported honestly.
+
+## 6. Deliverables
+
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `entity-readiness/automation/irrigation-controller/` in the project root, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.

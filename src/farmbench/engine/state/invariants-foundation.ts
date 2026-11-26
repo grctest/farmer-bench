@@ -506,6 +506,18 @@ function assertWorkerSeams(
         !boundedId(seam.lastScoredTaskId)) ||
       (seam.lastScoredHaulId !== undefined &&
         !boundedId(seam.lastScoredHaulId)) ||
+      (seam.hoursWorkedToday !== undefined &&
+        (!Number.isFinite(seam.hoursWorkedToday) ||
+          seam.hoursWorkedToday < 0 ||
+          seam.hoursWorkedToday > 24)) ||
+      (seam.hoursWorkedTodayDay !== undefined &&
+        !Number.isSafeInteger(seam.hoursWorkedTodayDay)) ||
+      (seam.choreHoursToday !== undefined &&
+        (!Number.isFinite(seam.choreHoursToday) ||
+          seam.choreHoursToday < 0 ||
+          seam.choreHoursToday > 24)) ||
+      (seam.choreHoursTodayDay !== undefined &&
+        !Number.isSafeInteger(seam.choreHoursTodayDay)) ||
       (seam.haulReview !== undefined &&
         (!boundedId(seam.haulReview.orderId) ||
           !boundedId(seam.haulReview.reviewerId) ||

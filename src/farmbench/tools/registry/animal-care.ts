@@ -51,10 +51,13 @@ import {
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   disposalClock,
+  issueVetScriptForState,
   LATE_DISPOSAL_FINE_CENTS,
   recordFootbath,
   SHEAR_HEAT_RELIEF_MONTHS,
   shearingYield,
+  VET_VISIT_FEE_CENTS,
+  vetScriptFor,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { mineralBalanceReport } from '../../engine/livestock-nutrition.ts';
@@ -1296,6 +1299,73 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 92.9,
+    tool: {
+      name: 'issue_vet_script',
+      domain: 'livestock',
+      action: 'issue_vet_script',
+      phase: 'M/A/E',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
+      description:
+        'Pay the published vet-visit fee to put a vet script on file for a named herd and procedure; euthanasia and vet visits require the script before they can be booked.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const herdId = stringArg(input, 'herdId');
+        const herd = state.livestock.find(
+          (candidate) => candidate.id === herdId,
+        );
+        if (herd === undefined) {
+          return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        const kind = stringArg(input, 'kind') || 'vet_visit';
+        if (kind !== 'euthanasia' && kind !== 'vet_visit') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { kind, allowed: ['euthanasia', 'vet_visit'] },
+          };
+        }
+        // Reuses the published vet-visit fee; no new price is invented here.
+        const feeCents = VET_VISIT_FEE_CENTS;
+        if (state.finance.cashCents < feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: feeCents },
+          };
+        }
+        const paid = payCost(
+          state,
+          `Vet script: ${herdId} ${kind}`,
+          feeCents,
+          'veterinary',
+        );
+        const issued = issueVetScriptForState({
+          state: paid,
+          herdId,
+          kind: kind as 'euthanasia' | 'vet_visit',
+        });
+        return {
+          state: adjustReputation(
+            issued,
+            COUNTERPARTY.vet,
+            1,
+            'vet script issued',
+            state.clock,
+          ),
+          code: 'OK',
+          data: {
+            herdId,
+            kind,
+            feeCents,
+            script: vetScriptFor(issued, herdId, kind),
+          },
+        };
+      },
+    },
+  },
+  {
     order: 93,
     tool: {
       name: 'euthanize_livestock',
@@ -1314,6 +1384,15 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         );
         if (herd === undefined) {
           return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        // A vet-signed procedure needs the script on file before any fee is
+        // charged or herd state changes; issue_vet_script is the priced path.
+        if (vetScriptFor(state, herdId, 'euthanasia') === undefined) {
+          return {
+            state,
+            code: 'VET_SCRIPT_REQUIRED',
+            data: { herdId, enablingTool: 'issue_vet_script' },
+          };
         }
         const headCount = numberArg(
           input,
@@ -1435,7 +1514,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         const headCount = numberArg(
           input,
           'headCount',
-          numberArg(input, 'head_count', numberArg(input, 'count', herd.head)),
+          numberArg(input, 'head_count', numberArg(input, 'count', 1)),
         );
         if (!Number.isSafeInteger(headCount) || headCount <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { headCount } };

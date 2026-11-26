@@ -33,6 +33,9 @@ export interface RentRenegotiationState {
   readonly status: 'pending' | 'accepted' | 'refused' | 'expired';
   readonly decidedYearIndex?: number;
   readonly decidedDay?: number;
+  /** Absolute crop-year coordinate by which a pending decision must be made. */
+  readonly decisionDueYearIndex?: number;
+  readonly decisionDueDay?: number;
 }
 
 /** Land auction and rent-renegotiation state. */

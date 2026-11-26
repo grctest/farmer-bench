@@ -13,7 +13,10 @@ import {
 import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
-import { isOilseedWeightLot } from './crop-quality.ts';
+import {
+  grainGradeAfterStorageDays,
+  isOilseedWeightLot,
+} from './crop-quality.ts';
 import {
   clampStanding,
   deliveryWindowStandingDelta,
@@ -76,6 +79,56 @@ import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { finishedGoodSaleGate } from './value-added-processing.ts';
+
+/**
+ * Nightly grade-ageing writer for bushel grain lots (DRYER-007). Grades follow
+ * the storage-quality authority `grainGradeAfterStorageDays` and the lot's
+ * persisted storage entry date. Single-writer rule: lots whose storability is
+ * owned by the crop-quality sweep, root weight units, forage and produce lots
+ * are skipped so no second writer regrades them in the same tick. The function
+ * is idempotent within a tick because the grade is a pure function of elapsed
+ * days. Owner: market Night pass; Sync: shrunk quantities flow in, so the aged
+ * grade rides the same canonical inventory write.
+ */
+export function ageStoredGrainGradesNight(
+  inventory: readonly FarmState['inventory'][number][],
+  clock: SimClock,
+): readonly FarmState['inventory'][number][] {
+  const currentOrdinal = clock.yearIndex * 365 + clock.day;
+  let changed = false;
+  const next = inventory.map((lot) => {
+    const quality = lot.storageQuality;
+    if (
+      lot.unit !== 'bu' ||
+      quality === undefined ||
+      quality.storability !== undefined ||
+      quality.storedYearIndex === undefined ||
+      quality.storedDay === undefined
+    ) {
+      return lot;
+    }
+    if (
+      quality.handlingClass === 'root' ||
+      quality.handlingClass === 'forage' ||
+      quality.handlingClass === 'produce'
+    ) {
+      return lot;
+    }
+    const storedOrdinal =
+      quality.storedYearIndex * 365 + quality.storedDay;
+    const daysInStorage = currentOrdinal - storedOrdinal;
+    if (!Number.isFinite(daysInStorage) || daysInStorage <= 0) return lot;
+    const aged = grainGradeAfterStorageDays(
+      lot.grade,
+      daysInStorage,
+      isStorageSensitiveCrop(lot.productId),
+    );
+    if (aged === null || aged === undefined || aged === lot.grade) return lot;
+    changed = true;
+    return { ...lot, grade: aged };
+  });
+  return changed ? next : inventory;
+}
 
 /**
  * Physical-delivery enforcement is a run-level rule derived from state. A
@@ -410,7 +463,7 @@ export function createMarketSystem(
         });
         next = {
           ...next,
-          inventory,
+          inventory: ageStoredGrainGradesNight(inventory, clock),
         };
         if (siloHeatingNotices.length > 0) {
           next = {

@@ -522,6 +522,9 @@ function herdStatus(
             : {
                 dueDay: parturition.dueDay,
                 dueYearIndex: parturition.dueYearIndex,
+                ...(parturition.forecastOnly === true
+                  ? { forecastOnly: true as const }
+                  : {}),
               };
         })(),
       };

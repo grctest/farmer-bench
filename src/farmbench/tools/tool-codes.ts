@@ -501,6 +501,7 @@ export const TOOL_RESULT_CODES = [
   'COOLER_UNAVAILABLE',
   'COPPER_TOXICITY',
   'COUNTERED',
+  'DAILY_HOURS_EXCEEDED',
   'DISPOSAL_LATE',
   'DURATION_SHORT',
   'DYSTOCIA_LOSS',
@@ -572,6 +573,9 @@ export const TOOL_RESULT_CODES = [
   'SERVICE_NOT_DUE',
   'PARLOR_BUSY',
   'PARLOR_OVER_CAPACITY',
+  'UNKNOWN_REQUEST',
+  'ALREADY_DECIDED',
+  'NOT_ACCEPTABLE',
 ] as const satisfies readonly string[];
 
 /** Handler-emitted result code variant. */

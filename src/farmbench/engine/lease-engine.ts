@@ -974,6 +974,19 @@ export function renegotiateLeaseRent(input: {
 /** Default days a pending rent renegotiation stays open. */
 export const RENT_RENEGOTIATION_EXPIRY_DAYS = 14;
 
+/** Absolute crop-year decision deadline for a rent-renegotiation request. */
+export function rentRenegotiationDeadline(
+  yearIndex: number,
+  day: number,
+  expiryDays: number = RENT_RENEGOTIATION_EXPIRY_DAYS,
+): { readonly yearIndex: number; readonly day: number } {
+  const absolute = yearIndex * 365 + (day - 1) + expiryDays;
+  return {
+    yearIndex: Math.floor(absolute / 365),
+    day: (absolute % 365) + 1,
+  };
+}
+
 /** True when an open auction lot has passed its published close date. */
 export function landAuctionLotExpired(
   lot: Pick<
@@ -1359,13 +1372,19 @@ export function expireRentRenegotiations(
       'renegotiation expiry days must be a positive integer',
     );
   }
+  const nowAbsolute = yearIndex * 365 + (day - 1);
   return (renegotiations ?? []).map((request) => {
     if (request.status !== 'pending') return request;
-    const absolute =
-      yearIndex * 365 +
-      (day - 1) -
-      (request.requestedYearIndex * 365 + (request.requestedDay - 1));
-    return absolute >= expiryDays
+    // Persisted decision deadline wins; legacy records without one keep the
+    // published window measured from the request day.
+    const dueAbsolute =
+      request.decisionDueYearIndex !== undefined &&
+      request.decisionDueDay !== undefined
+        ? request.decisionDueYearIndex * 365 + (request.decisionDueDay - 1)
+        : request.requestedYearIndex * 365 +
+          (request.requestedDay - 1) +
+          expiryDays;
+    return nowAbsolute >= dueAbsolute
       ? { ...request, status: 'expired' as const }
       : request;
   });
@@ -1404,5 +1423,125 @@ export function expireRentRenegotiationsForState(
   return {
     ...state,
     landAuctions: { ...state.landAuctions, renegotiations: updated },
+  };
+}
+
+/** Outcome of a decided rent renegotiation request. */
+export type RentRenegotiationDecisionCode =
+  | 'OK'
+  | 'UNKNOWN_REQUEST'
+  | 'ALREADY_DECIDED'
+  | 'LEASE_UNAVAILABLE'
+  | 'NOT_ACCEPTABLE';
+
+/** Structured decision result exchanged between lease decision callers. */
+export interface RentRenegotiationDecisionResult {
+  readonly state: FarmState;
+  readonly code: RentRenegotiationDecisionCode;
+  readonly request?: import('./state/types.ts').RentRenegotiationState;
+  readonly offer?: RentRenegotiationResult;
+  readonly status?: 'accepted' | 'refused';
+}
+
+/**
+ * Decides one pending rent-renegotiation request from catalog pricing and
+ * persisted standing. Purpose: both request tools leave a pending record with
+ * a deadline; this is the single transition that prices acceptance, applies
+ * the new rent and moves landlord standing once. Owner: lease-engine.ts.
+ * Sync: an expired or decided request never mutates rent or standing.
+ */
+export function decideRentRenegotiationForState(input: {
+  readonly state: FarmState;
+  readonly requestId: string;
+  readonly decision: 'accept' | 'refuse';
+}): RentRenegotiationDecisionResult {
+  const { state, requestId, decision } = input;
+  const current = state.landAuctions?.renegotiations ?? [];
+  const index = current.findIndex((entry) => entry.id === requestId);
+  const request = index < 0 ? undefined : current[index];
+  if (request === undefined) {
+    return { state, code: 'UNKNOWN_REQUEST' };
+  }
+  if (request.status !== 'pending') {
+    return { state, code: 'ALREADY_DECIDED', request };
+  }
+  const agreement = (state.leases?.agreements ?? []).find(
+    (entry) => entry.leaseId === request.leaseId,
+  );
+  if (agreement === undefined || agreement.terminated) {
+    return { state, code: 'LEASE_UNAVAILABLE', request };
+  }
+  const standingKey = landlordReputationKey(state, request.leaseId);
+  const landlordScore =
+    state.reputation?.counterparties?.[standingKey]?.score ?? 50;
+  const offer = renegotiateLeaseRent({
+    currentAnnualRentCents: agreement.annualRentCents,
+    acres: agreement.acres,
+    commodityCycleIndex: commodityCycleIndex(state.market),
+    landlordScore,
+    requestedAnnualRentCents: request.proposedRentCents,
+  });
+  if (decision === 'accept' && !offer.accepted) {
+    return { state, code: 'NOT_ACCEPTABLE', request, offer };
+  }
+  const newRentCents = decision === 'accept' ? offer.newAnnualRentCents : 0;
+  const decidedStatus = decision === 'accept' ? 'accepted' : 'refused';
+  const decided: import('./state/types.ts').RentRenegotiationState = {
+    ...request,
+    status: decidedStatus,
+    decidedYearIndex: state.clock.yearIndex,
+    decidedDay: state.clock.day,
+  };
+  const renegotiations = current.map((entry, position) =>
+    position === index ? decided : entry,
+  );
+  const standingDelta = decision === 'accept' ? 1 : -2;
+  const standingAdjusted = adjustReputation(
+    state,
+    standingKey,
+    standingDelta,
+    decision === 'accept'
+      ? 'lease rent renegotiated'
+      : 'rent renegotiation refused',
+    state.clock,
+  );
+  if (decision === 'refuse') {
+    return {
+      state: {
+        ...standingAdjusted,
+        landAuctions: { ...state.landAuctions, renegotiations },
+      },
+      code: 'OK',
+      request: decided,
+      offer,
+      status: decidedStatus,
+    };
+  }
+  const updated = withLeaseAnnualRent(
+    agreement,
+    newRentCents,
+    state.clock.yearIndex,
+    state.clock.day,
+  );
+  const agreements = (state.leases?.agreements ?? []).map((entry) =>
+    entry.leaseId === request.leaseId ? updated : entry,
+  );
+  const rentParcelId = agreement.parcelId ?? agreement.leaseId;
+  const parcels = state.land.parcels.map((parcel) =>
+    parcel.parcelId === rentParcelId
+      ? { ...parcel, annualRentCents: updated.annualRentCents }
+      : parcel,
+  );
+  return {
+    state: {
+      ...standingAdjusted,
+      leases: { ...state.leases, agreements },
+      land: { ...state.land, parcels },
+      landAuctions: { ...state.landAuctions, renegotiations },
+    },
+    code: 'OK',
+    request: decided,
+    offer,
+    status: decidedStatus,
   };
 }

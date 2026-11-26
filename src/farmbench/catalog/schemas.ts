@@ -323,6 +323,7 @@ export const AnimalDefinitionSchema = Type.Object(
     provenance: AnimalSourceSchema,
     purchase_price_cents_per_head: Type.Optional(Type.Integer({ minimum: 1 })),
     purchase_age_days: Type.Optional(Type.Integer({ minimum: 0 })),
+    starter_head: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );

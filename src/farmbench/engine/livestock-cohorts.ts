@@ -37,6 +37,7 @@ import {
   dailyGainCeilingKg,
   REPRODUCTION_CURVES,
   SPECIES_GROWTH_CURVES,
+  speciesStageReport,
   WEAN_MIN_AGE_DAYS,
   weightAtAgeKg,
 } from './livestock-growth.ts';
@@ -1108,6 +1109,78 @@ function sireBirthEpdKgFromRecords(
   return typeof imperial === 'number' && Number.isFinite(imperial)
     ? epdKg(imperial, 'lb')
     : 0;
+}
+
+/** Growth EPDs of a recorded sire, normalising published imperial traits. */
+function sireGrowthEpdsFromRecord(
+  record: GeneticsRecordState,
+): ExpectedProgenyDifferences {
+  const epds = record.epds ?? {};
+  const readKg = (trait: 'weaning_weight' | 'yearling_weight'): number => {
+    const metric = epds[trait];
+    if (typeof metric === 'number' && Number.isFinite(metric)) return metric;
+    const imperial = epds[`${trait}_lb`];
+    return typeof imperial === 'number' && Number.isFinite(imperial)
+      ? epdKg(imperial, 'lb')
+      : 0;
+  };
+  return {
+    weaning_weight: readKg('weaning_weight'),
+    yearling_weight: readKg('yearling_weight'),
+  };
+}
+
+/** Herd-level sire-EPD growth projection published for the `herd` detail path. */
+export interface SireEpdHerdProjection {
+  readonly multiplier: number;
+  readonly daysToMarket: number;
+  readonly valueCents: number;
+  readonly sireResolved: boolean;
+}
+
+/**
+ * Applies a recorded sire's bounded growth EPD to the herd-level market
+ * horizon and NAV basis. Purpose: `epdGrowthMultiplier` otherwise only runs
+ * per-head in `livestock-detail-tick`, which herd-mode flocks skip. Owner:
+ * livestock cohorts/genetics boundary; Sync: the multiplier is the shared
+ * +/-10% published-curve band, a faster sire shortens days to market, and an
+ * unresolved sire returns the published values bit-for-bit unchanged.
+ */
+export function sireEpdHerdProjection(input: {
+  readonly herd: HerdState;
+  readonly records?: readonly GeneticsRecordState[] | undefined;
+}): SireEpdHerdProjection {
+  const base = speciesStageReport(
+    input.herd.speciesId,
+    input.herd.daysSinceBirth ?? 0,
+    input.herd.avgWeightKg ?? 0,
+  );
+  const unresolved: SireEpdHerdProjection = {
+    multiplier: 1,
+    daysToMarket: base.daysToMarket,
+    valueCents: input.herd.valueCents,
+    sireResolved: false,
+  };
+  const sireId = input.herd.breedingInputs?.sireId;
+  const curve = SPECIES_GROWTH_CURVES[input.herd.speciesId];
+  if (sireId === undefined || curve === undefined) return unresolved;
+  const sire = input.records?.find(
+    (record) => record.id === sireId && record.role === 'sire',
+  );
+  if (sire === undefined) return unresolved;
+  const multiplier = epdGrowthMultiplier(curve, sireGrowthEpdsFromRecord(sire));
+  return {
+    multiplier,
+    daysToMarket:
+      base.daysToMarket > 0
+        ? Math.max(1, Math.round(base.daysToMarket / multiplier))
+        : 0,
+    valueCents:
+      Number.isSafeInteger(input.herd.valueCents) && input.herd.valueCents > 0
+        ? Math.max(0, Math.round(input.herd.valueCents * multiplier))
+        : input.herd.valueCents,
+    sireResolved: true,
+  };
 }
 
 /** Per-head calving: assigns newborn records with sire/dam to real dams. */

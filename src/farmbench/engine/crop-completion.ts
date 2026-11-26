@@ -114,7 +114,11 @@ import { soilGradingQualityFactor } from './soil-grading.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
 import type { SeedLotState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
-import { isRootWeightUnit } from './storage-logistics.ts';
+import {
+  isRootWeightUnit,
+  storageCapacityAvailable,
+  storedQuantityInStructure,
+} from './storage-logistics.ts';
 import {
   CONTRACT_FALLBACK_FACTOR,
   CONTRACT_GATED_CROPS,
@@ -1243,6 +1247,68 @@ function applyHarvestCompletion(
     stand.yieldPotentialPerAcre,
     stand.cumulativeQuality,
   );
+  // BIN_FULL: a grain lot must have somewhere to go. Checked before any
+  // moisture/grading work, so a full bin leaves the stand, ledger and inventory
+  // untouched and returns the real work order to the resumable queue. Oilseed
+  // lots convert on the catalog test weight; non-bushel crops keep the legacy
+  // path. Owner: crop harvest settlement. Sync: occupancy comes from persisted
+  // inventory and the same capacity helper the store tool uses.
+  const oilseedBushelWeight = oilseedLbPerBushel(crop.id);
+  const expectedLotBushels =
+    stand.yieldUnit === 'bu'
+      ? biologicalYieldPerAcre * field.acres
+      : oilseedBushelWeight === undefined
+        ? null
+        : (biologicalYieldPerAcre * field.acres) / oilseedBushelWeight;
+  const bushelStructures = state.structures.filter(
+    (structure) => structure.capacityUnit === 'bu',
+  );
+  const availableBinBushels = bushelStructures.reduce(
+    (total, structure) =>
+      total +
+      storageCapacityAvailable(
+        storedQuantityInStructure(state.inventory, structure.id),
+        structure.capacity,
+      ),
+    0,
+  );
+  if (
+    expectedLotBushels !== null &&
+    expectedLotBushels > 0 &&
+    bushelStructures.length > 0 &&
+    availableBinBushels <= 0 &&
+    state.workOrders.some((candidate) => candidate.id === order.id)
+  ) {
+    const binFullNotice = {
+      id: `NOTICE-BIN-FULL-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'BIN_FULL',
+      message:
+        `Harvest ${order.id} on ${field.id} needs ${Math.ceil(expectedLotBushels)} bu but no bin capacity remains; ` +
+        'use sell_grain to free space or build_structure to add a bin; order queued with the stand intact',
+      enablingTool: 'sell_grain',
+      alsoConsider: 'build_structure',
+    };
+    return {
+      ...state,
+      workOrders: state.workOrders.map((candidate) =>
+        candidate.id === order.id
+          ? {
+              ...candidate,
+              status: 'queued' as const,
+              machineId: null,
+              operatorId: null,
+              pausedReason: 'BIN_FULL',
+              pausedDay: completedClock.day,
+              pausedYearIndex: completedClock.yearIndex,
+            }
+          : candidate,
+      ),
+      notices: [...state.notices, binFullNotice],
+    };
+  }
   const handlingProfile = grainHandling?.profiles.find(
     (profile) =>
       profile.crop_id === crop.id ||
@@ -1997,13 +2063,12 @@ function applyHarvestCompletion(
         ? realizedQualityLot
         : { ...realizedQualityLot, storageQuality: grainStorageQuality },
     {
-      // Dry beans are flagged `storage_sensitive` and pounds-denominated
-      // oilseeds carry a catalog oil profile: their holding clock starts at
-      // harvest, not at an explicit bin-entry call. Other crops stay clean.
-      moisturePct:
-        crop.id === 'dry_bean' || oilseedLbPerBu !== undefined
-          ? settledHarvestMoisturePct
-          : null,
+      // Every wet grain lot leaves the field with a holding clock, not just
+      // storage-sensitive dry beans and pounds-denominated oilseeds. The
+      // profile-aware helper stamps only when the lot is wetter than the
+      // catalog safe ceiling and a positive short-term window is published,
+      // so dry or profile-less lots stay clean without a crop-id special case.
+      moisturePct: settledHarvestMoisturePct,
       safeStorageMoisturePct:
         handlingProfile?.safe_storage_moisture_pct?.max ?? null,
       shortTermHoldingHoursMin:

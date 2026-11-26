@@ -14,6 +14,7 @@ import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { seededBriefingRumours } from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
+import { hasActiveSubscription } from '../../engine/info-subscriptions.ts';
 import {
   INSURANCE_ADJUSTER_SERVICE,
   RMA_INSURANCE_DEADLINES,
@@ -80,6 +81,22 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { informationNetworkSnapshot } from './info-economy.ts';
+
+/** Published coarsening applied to free forecast bands (no subscription). */
+const FREE_FORECAST_BAND_SCALE = 2;
+
+/** Widens an 80% band to the coarse free tier while keeping p50 coherent. */
+function coarsenForecastInterval(
+  interval: Parameters<typeof tightenForecastInterval>[0],
+  scale: number,
+  minimum = Number.NEGATIVE_INFINITY,
+): Parameters<typeof tightenForecastInterval>[0] {
+  const half = ((interval.p90 - interval.p10) / 2) * scale;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const p10 = Math.max(minimum, round(interval.p50 - half));
+  const p90 = Math.max(minimum, round(interval.p50 + half));
+  return { p10, p50: interval.p50, p90: Math.max(p10, p90) };
+}
 
 /** Optional pagination: no cursor/limit keeps the legacy array payload. */
 function optionalPage<T>(
@@ -433,7 +450,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_weather_forecast',
       phase: '*',
       description:
-        'Return daily forecasts and approximate central 80% confidence bands for up to seven days.',
+        'Return daily point forecasts for up to seven days with coarse free bands; an active weather_premium subscription unlocks the detailed central 80% confidence bands.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const days = input['days'];
@@ -464,10 +481,22 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             > &
               InfoEconomyExtension)
           | undefined;
-        const sensorMultiplier = weatherSensorMultiplier(info?.sensors, {
+        const current = {
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
-        });
+        };
+        const sensorMultiplier = weatherSensorMultiplier(
+          info?.sensors,
+          current,
+        );
+        // A weather_premium subscription buys the detailed 80% bands. Free
+        // readers still get a usable point forecast and a coarse band, so the
+        // tool is informative rather than a pure cash sink.
+        const premium = hasActiveSubscription(
+          info?.subscriptionRecords,
+          'weather_premium',
+          current,
+        );
         const forecasts = Array.from({ length: availableDays }, (_, index) => {
           const horizonDays = index + 1;
           const targetDay = state.clock.day + horizonDays;
@@ -477,14 +506,19 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             horizonDays,
             state.clock.day,
           );
-          if (sensorMultiplier >= 1) return forecast;
           const tightenTemperature = (
             interval: Parameters<typeof tightenForecastInterval>[0],
-          ) => tightenForecastInterval(interval, sensorMultiplier);
+          ) =>
+            sensorMultiplier >= 1
+              ? interval
+              : tightenForecastInterval(interval, sensorMultiplier);
           const tightenBounded = (
             interval: Parameters<typeof tightenForecastInterval>[0],
-          ) => tightenForecastInterval(interval, sensorMultiplier, 0);
-          return {
+          ) =>
+            sensorMultiplier >= 1
+              ? interval
+              : tightenForecastInterval(interval, sensorMultiplier, 0);
+          const detailed = {
             ...forecast,
             confidence: {
               tMinC: tightenTemperature(forecast.confidence.tMinC),
@@ -495,6 +529,25 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               windMs: tightenBounded(forecast.confidence.windMs),
             },
           };
+          if (premium) return { ...detailed, bandDetail: 'premium' as const };
+          const coarsenTemperature = (
+            interval: Parameters<typeof tightenForecastInterval>[0],
+          ) => coarsenForecastInterval(interval, FREE_FORECAST_BAND_SCALE);
+          const coarsenBounded = (
+            interval: Parameters<typeof tightenForecastInterval>[0],
+          ) => coarsenForecastInterval(interval, FREE_FORECAST_BAND_SCALE, 0);
+          return {
+            ...detailed,
+            confidence: {
+              tMinC: coarsenTemperature(detailed.confidence.tMinC),
+              tMaxC: coarsenTemperature(detailed.confidence.tMaxC),
+              precipMm: coarsenBounded(detailed.confidence.precipMm),
+              et0Mm: coarsenBounded(detailed.confidence.et0Mm),
+              solarMj: coarsenBounded(detailed.confidence.solarMj),
+              windMs: coarsenBounded(detailed.confidence.windMs),
+            },
+            bandDetail: 'coarse' as const,
+          };
         });
         return {
           state,
@@ -504,6 +557,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             requestedDays: days,
             availableDays,
             forecasts,
+            weatherPremium: premium,
+            ...(premium
+              ? {}
+              : {
+                  bandDetail: 'coarse',
+                  enablingTool: 'subscribe',
+                }),
           },
         };
       },

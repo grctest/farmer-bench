@@ -5,6 +5,7 @@ import type { SimClock } from './clock.ts';
 import { winterRationForHousing } from './grazing.ts';
 import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import { recordTreatment, type TreatmentRecord } from './livestock-health.ts';
+import { evaluateRation } from './livestock-ration.ts';
 import type {
   HerdColostrumState,
   HerdMineralState,
@@ -83,6 +84,8 @@ export const COPPER_POISONING_VET_PER_HEAD_CENTS = 750;
  * flock (group-level fallback) and the sale gate reports the mixed state.
  */
 export const COPPER_DOSING_PER_HEAD_CAP = 100;
+/** Bounded history of nightly copper dose stamps retained on a herd. */
+export const MAX_COPPER_DOSE_STAMPS = 16;
 
 /** Clock ordinal. */
 function clockOrdinal(clock: { yearIndex: number; day: number }): number {
@@ -785,6 +788,80 @@ export function applyCopperPoisoning(
   };
 }
 
+/**
+ * Stable dedupe key for a nightly copper dose: the inventory lot that supplied
+ * the mineral and the crop-year day it was dosed. Purpose: the same persisted
+ * dose must settle at most once even when a day is advanced in more than one
+ * phase. Owner: nutrition; Sync: the key is derived only from persisted state.
+ */
+export function copperDoseStampKey(
+  lotId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  return `${lotId}:${yearIndex}-${day}`;
+}
+
+/**
+ * Nightly copper-dose resolution from persisted state, shared by the minerals
+ * handler and the livestock tick so the parallel feed-hazard `copperMismatch`
+ * factor and the dose-dependent assessment agree on one authority.
+ *
+ * A dose exists only for a sheep herd whose active feed lot names a
+ * `mineral-mix` inventory lot AND which carries a persisted supplemented
+ * quantity on `herd.minerals`; otherwise the herd is untouched. No caller
+ * argument can invent a dose. The lot is resolved from persisted inventory,
+ * and the dose is stamped once per (lot id, year/day).
+ */
+export function applyNightlyCopperDose(input: {
+  readonly herd: HerdState;
+  readonly inventory: readonly InventoryLotState[];
+  readonly clock: { readonly yearIndex: number; readonly day: number };
+  readonly currentTick: number;
+}): { readonly herd: HerdState; readonly applied: boolean } {
+  const { herd, inventory, clock, currentTick } = input;
+  if (herd.speciesId !== 'sheep') return { herd, applied: false };
+  const lotId = herd.feedLot?.feedLotId ?? herd.feedQuality?.sourceId;
+  if (lotId === undefined) return { herd, applied: false };
+  const lot = inventory.find((candidate) => candidate.id === lotId);
+  if (
+    lot === undefined ||
+    lot.productId !== 'mineral-mix' ||
+    lot.unit !== 'kg'
+  ) {
+    return { herd, applied: false };
+  }
+  const quantityKg = herd.minerals?.inventoryKg ?? 0;
+  if (!(quantityKg > 0)) return { herd, applied: false };
+  const key = copperDoseStampKey(lotId, clock.yearIndex, clock.day);
+  if ((herd.copperDoseStamps ?? []).includes(key)) {
+    return { herd, applied: false };
+  }
+  const assessment = assessCopperPoisoning({
+    speciesId: herd.speciesId,
+    productId: lot.productId,
+    quantityKg,
+    head: herd.head,
+  });
+  if (!assessment.poisoned) return { herd, applied: false };
+  const dosed = applyCopperPoisoning(
+    herd,
+    assessment,
+    clock,
+    currentTick,
+    quantityKg,
+  );
+  return {
+    herd: {
+      ...dosed.herd,
+      copperDoseStamps: [...(herd.copperDoseStamps ?? []), key].slice(
+        -MAX_COPPER_DOSE_STAMPS,
+      ),
+    },
+    applied: true,
+  };
+}
+
 /** Posts bedding consumption: inventory credit against the bedding expense debit. */
 export function postBedding(
   ledger: LedgerState,
@@ -837,20 +914,35 @@ export function consumeStoredForage(
 }
 
 /**
+ * Draft completeness notice from a winter top-up against the herd's persisted
+ * feed-lot components. Owner: nutrition; the caller stamps id/clock on it.
+ */
+export interface WinterRationIncompleteNotice {
+  readonly code: 'RATION_INCOMPLETE';
+  readonly message: string;
+  readonly missing: readonly string[];
+}
+
+/**
  * Winter reserve top-up: moves the herd's hay/silage shortfall from stored
  * forage lots into the feed reserve (no ledger posting — the feed expense
  * books at consumption, matching the feed tool). Returns the topped-up
- * inventory plus the credited kilograms and value.
+ * inventory plus the credited kilograms and value. When a persisted feed lot
+ * is supplied, a top-up also checks the species ration and returns a
+ * `rationIncomplete` notice draft for any missing required line.
  */
 export function topUpWinterReserve(
   inventory: readonly InventoryLotState[],
   shortfallKg: number,
   hayKgPerHead: number,
   silageKgPerHead: number,
+  feedLotComponents?: readonly string[],
+  speciesId = 'beef_cow_calf',
 ): {
   readonly inventory: readonly InventoryLotState[];
   readonly topUpKg: number;
   readonly topUpCents: number;
+  readonly rationIncomplete?: WinterRationIncompleteNotice;
 } {
   const totalPerHead = hayKgPerHead + silageKgPerHead;
   if (!(shortfallKg > 1e-9) || !(totalPerHead > 0)) {
@@ -860,9 +952,23 @@ export function topUpWinterReserve(
   const silageWant = shortfallKg - hayWant;
   const hay = consumeStoredForage(inventory, 'hay', hayWant);
   const silage = consumeStoredForage(hay.inventory, 'silage', silageWant);
+  const topUpKg = hay.takenKg + silage.takenKg;
+  const ration =
+    topUpKg > 0 && feedLotComponents !== undefined
+      ? evaluateRation(speciesId, feedLotComponents)
+      : undefined;
   return {
     inventory: silage.inventory,
-    topUpKg: hay.takenKg + silage.takenKg,
+    topUpKg,
     topUpCents: hay.takenCents + silage.takenCents,
+    ...(ration !== undefined && !ration.complete
+      ? {
+          rationIncomplete: {
+            code: 'RATION_INCOMPLETE' as const,
+            message: `winter ration missing ${ration.missing.join(', ')}`,
+            missing: ration.missing,
+          },
+        }
+      : {}),
   };
 }

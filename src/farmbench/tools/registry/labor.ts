@@ -1,4 +1,5 @@
 /** Defines agent tools for hiring, scheduling, and managing farm workers. */
+import { absoluteRunDay } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 
@@ -1313,6 +1314,27 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               }),
           instructionAuditId: auditId,
         });
+        // Persist the chore's effective hours against the absolute day so
+        // capacity readers can see the claim without replaying the chore roll.
+        if (plan.attendance !== 'no_show' && worker.id !== ORG_OWNER_ID) {
+          const choreDay = absoluteRunDay(
+            state.clock.yearIndex,
+            state.clock.day,
+          );
+          const prior = (next.workerSeams ?? []).find(
+            (entry) =>
+              entry.workerId === worker.id &&
+              entry.choreHoursTodayDay === choreDay,
+          );
+          next = upsertWorkerSeam(next, {
+            workerId: worker.id,
+            choreHoursTodayDay: choreDay,
+            choreHoursToday: Math.min(
+              24,
+              (prior?.choreHoursToday ?? 0) + plan.effectiveHours,
+            ),
+          });
+        }
         const nightChore = kind === 'night_check' || kind === 'lambing_watch';
         const workerBearsNight = nightChore && worker.id !== 'W-owner';
         if (nightChore) {

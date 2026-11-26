@@ -125,6 +125,31 @@ export function insideStandstillRadius(
 }
 
 /**
+ * True when a premises at `distanceMiles` falls inside the herd's persisted
+ * HPAI control zone. Purpose: give the authoritative sale gate the wider
+ * surveillance radius published by `orderStandstill`, so a neighbouring flock
+ * cannot sell through any outlet while inside the zone. Owner: this module;
+ * Sync: statute miles, matching `CALIBRATED_DISEASE_RESPONSE.poultryHpai`.
+ *
+ * This consumer deliberately does NOT introduce a natural poultry HPAI draw in
+ * `livestock-disease.ts`: doing so would change seeded baselines and require
+ * golden regeneration, which is outside this fix's scope. The zone is enforced
+ * whenever a real order has persisted `controlZoneMiles`.
+ */
+export function insideControlZone(
+  herd: HerdState,
+  distanceMiles: number,
+): boolean {
+  const radius = herd.disease?.controlZoneMiles;
+  return (
+    radius !== undefined &&
+    Number.isFinite(distanceMiles) &&
+    distanceMiles >= 0 &&
+    distanceMiles < radius
+  );
+}
+
+/**
  * Calibrated dairy HPAI milk-hold length in ticks. Purpose: the advertised
  * 14-day hold is finally wired from the calibrated response instead of being
  * an unread constant. Owner: reportable disease; Sync: mirrors

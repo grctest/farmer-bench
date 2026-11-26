@@ -1,5 +1,6 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
 import type { CropCatalog } from '../catalog/schemas.ts';
+import { absoluteRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
@@ -29,6 +30,7 @@ import {
   OWNER_OPERATOR_BANDS,
   ownerLaborCostCents,
   ownerWorkOutcome,
+  resetOperatorDailyHoursNight,
   settleWorkerPay,
   updateWorkerDay,
 } from './labor.ts';
@@ -67,7 +69,10 @@ import {
 import { advanceSpeciesChoresNight } from './species-husbandry.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
-import { rollWorkerReliabilityNight } from './task-assignments.ts';
+import {
+  choreHoursByOperatorForState,
+  rollWorkerReliabilityNight,
+} from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
 import { advanceWaterOpsNight } from './water-operations.ts';
@@ -669,8 +674,11 @@ export function createLaborSystem(
       const seed = systemSeed(context);
       const isNight = clock.phase === 'night';
       // Fatigue couples to real field hours: each active/paused order bound to
-      // the operator counts ~2h per phase tick (provisional).
-      const hoursByOperator = new Map<string, number>();
+      // the operator counts ~2h per phase tick (provisional). `hoursByOperator`
+      // is the whole-day view and also carries effective chore hours; pay
+      // accrual below uses the order-only map because `assign_task` already
+      // priced the chore at assignment time.
+      const orderHoursByOperator = new Map<string, number>();
       for (const order of state.workOrders) {
         if (
           (order.status === 'active' ||
@@ -680,12 +688,19 @@ export function createLaborSystem(
           order.operatorId !== null &&
           order.operatorId !== 'CONTRACTOR'
         ) {
-          hoursByOperator.set(
+          orderHoursByOperator.set(
             order.operatorId,
-            (hoursByOperator.get(order.operatorId) ?? 0) +
+            (orderHoursByOperator.get(order.operatorId) ?? 0) +
               HOURS_PER_ORDER_PHASE_TICK,
           );
         }
+      }
+      const hoursByOperator = new Map(orderHoursByOperator);
+      for (const [operatorId, hours] of choreHoursByOperatorForState(state)) {
+        hoursByOperator.set(
+          operatorId,
+          (hoursByOperator.get(operatorId) ?? 0) + hours,
+        );
       }
       if (state.labour === undefined) {
         // Owner-only farms skip the wage paths below (no hired hands), but at
@@ -710,7 +725,12 @@ export function createLaborSystem(
         if (isNight && alone.extendedSystems?.household !== undefined) {
           alone = applyHouseholdNight(alone, clock);
         }
-        return alone;
+        return isNight
+          ? resetOperatorDailyHoursNight(
+              alone,
+              absoluteRunDay(clock.yearIndex, clock.day),
+            )
+          : alone;
       }
       // Delegation must close overdue critical tasks before payroll settles:
       // otherwise failed reviews still pay in full and no notice surfaces.
@@ -801,7 +821,9 @@ export function createLaborSystem(
         // Work-order hours apply on interactive ticks; duty completions count
         // on any tick (including Night). No phantom hour is minted for an idle
         // hand with neither orders nor duties.
-        const orderHours = isNight ? 0 : (hoursByOperator.get(worker.id) ?? 0);
+        const orderHours = isNight
+          ? 0
+          : (orderHoursByOperator.get(worker.id) ?? 0);
         const dutyHours = dutyHoursByOperator.get(worker.id) ?? 0;
         const rawHours = orderHours + dutyHours;
         const hoursWorked = injury === undefined ? rawHours : 0;
@@ -1182,6 +1204,12 @@ export function createLaborSystem(
             },
           ],
         };
+      }
+      if (isNight) {
+        next = resetOperatorDailyHoursNight(
+          next,
+          absoluteRunDay(clock.yearIndex, clock.day),
+        );
       }
       return next;
     },

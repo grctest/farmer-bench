@@ -143,6 +143,39 @@ export function uniqueId(
 }
 
 /**
+ * Canonical run-local id seam for one baled forage row. Purpose: the provenance
+ * record and its inventory row share a single derivation, so their one-to-one
+ * mapping can be asserted without a second allocator. Owner: core ids; Sync:
+ * the `L-FORAGE-*` / `FORAGE-L-FORAGE-*` strings are preserved verbatim so
+ * published run hashes stay stable; only the derivation is centralized here.
+ */
+export function canonicalForageInventoryLotId(
+  yearIndex: number,
+  day: number,
+  sequence: number,
+): LotId {
+  if (
+    !Number.isSafeInteger(yearIndex) ||
+    yearIndex < 0 ||
+    !Number.isSafeInteger(day) ||
+    day < 1 ||
+    !Number.isSafeInteger(sequence) ||
+    sequence < 0
+  ) {
+    throw new RangeError('forage lot id coordinates must be non-negative');
+  }
+  return `L-FORAGE-${yearIndex}-${day}-${sequence}` as LotId;
+}
+
+/** Canonical provenance id derived from the inventory row it accompanies. */
+export function canonicalForageLotId(inventoryLotId: string): string {
+  if (inventoryLotId.length === 0) {
+    throw new RangeError('forage inventory lot id must not be empty');
+  }
+  return `FORAGE-${inventoryLotId}`;
+}
+
+/**
  * Returns a notice id that is unique against the supplied notices, suffixing
  * repeated bases so several notices emitted in one tick cannot collide.
  */

@@ -2,6 +2,7 @@
 import labourCatalog from '../catalog/data/labour/labour.json' with {
   type: 'json',
 };
+import { absoluteRunDay } from '../core/calendar.ts';
 import type { FarmState } from './state/types.ts';
 
 export interface WorkerInjuryState {
@@ -292,6 +293,114 @@ export const OWNER_OPERATOR_BANDS = {
 
 /** Hours one active/paused work order charges an operator per phase tick. */
 export const HOURS_PER_ORDER_PHASE_TICK = 2;
+
+/** Hard physical bound applied to the persisted daily-hours seams. */
+const MAX_DAILY_WORKED_HOURS = 24;
+
+/**
+ * Reads hours an operator has already worked on one absolute day.
+ * Purpose: a multi-stop day must accumulate against the day, not the order,
+ * so the 1.5x shift band cannot be bypassed by splitting work into orders.
+ * Owner: engine/labor.ts. Sync: a missing seam or a different day returns 0;
+ * the stored value is clamped to a 24-hour physical day.
+ */
+export function operatorHoursWorkedOnDay(
+  state: FarmState,
+  operatorId: string,
+  absoluteDay: number,
+): number {
+  const seam = state.workerSeams?.find(
+    (entry) => entry.workerId === operatorId,
+  );
+  if (seam === undefined || seam.hoursWorkedTodayDay !== absoluteDay) return 0;
+  const hours = seam.hoursWorkedToday ?? 0;
+  return Number.isFinite(hours)
+    ? Math.max(0, Math.min(MAX_DAILY_WORKED_HOURS, hours))
+    : 0;
+}
+
+/** Clock-keyed form of the daily shift-cap gate used by both booking paths. */
+export function workerWithinDailyShiftCap(
+  state: FarmState,
+  worker: WorkerState,
+  requestedHours: number,
+): boolean {
+  return withinOperatorDailyShiftCap(
+    state,
+    worker,
+    requestedHours,
+    absoluteRunDay(state.clock.yearIndex, state.clock.day),
+  );
+}
+
+/** True when the operator daily band still fits the requested hours. */
+export function withinOperatorDailyShiftCap(
+  state: FarmState,
+  worker: WorkerState,
+  requestedHours: number,
+  absoluteDay: number,
+): boolean {
+  if (!Number.isFinite(requestedHours) || requestedHours < 0) return false;
+  return (
+    operatorHoursWorkedOnDay(state, worker.id, absoluteDay) + requestedHours <=
+    worker.shiftHours * 1.5
+  );
+}
+
+/**
+ * Accumulates one progressed order's hours against the operator's day seam.
+ * Purpose: the daily gate sees the whole day's booked work at the next binding.
+ * Owner: engine/labor.ts. Sync: absolute-day keyed and Night-cleared.
+ */
+export function recordOperatorHoursWorked(
+  state: FarmState,
+  operatorId: string,
+  hours: number,
+  absoluteDay: number,
+): FarmState {
+  if (!Number.isFinite(hours) || hours <= 0 || operatorId === 'W-owner') {
+    return state;
+  }
+  const before = operatorHoursWorkedOnDay(state, operatorId, absoluteDay);
+  const after = Math.min(MAX_DAILY_WORKED_HOURS, before + hours);
+  const seams = state.workerSeams ?? [];
+  const workerSeams = seams.some((entry) => entry.workerId === operatorId)
+    ? seams.map((entry) =>
+        entry.workerId === operatorId
+          ? {
+              ...entry,
+              hoursWorkedToday: after,
+              hoursWorkedTodayDay: absoluteDay,
+            }
+          : entry,
+      )
+    : [
+        ...seams,
+        {
+          workerId: operatorId,
+          hoursWorkedToday: after,
+          hoursWorkedTodayDay: absoluteDay,
+        },
+      ];
+  return { ...state, workerSeams };
+}
+
+/** Clears the per-operator daily-hours seam at Night. */
+export function resetOperatorDailyHoursNight(
+  state: FarmState,
+  absoluteDay: number,
+): FarmState {
+  const seams = state.workerSeams;
+  if (seams === undefined) return state;
+  const workerSeams = seams.map((entry) =>
+    entry.hoursWorkedToday === undefined
+      ? entry
+      : { ...entry, hoursWorkedToday: 0, hoursWorkedTodayDay: absoluteDay },
+  );
+  return workerSeams.every((entry, index) => entry === seams[index])
+    ? state
+    : { ...state, workerSeams };
+}
 
 /** Structured owner work outcome exchanged between labor callers. */
 export interface OwnerWorkOutcome {

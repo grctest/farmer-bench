@@ -43,7 +43,10 @@ import {
   REVIEW_WINDOW_CLOSE_DAY,
 } from './lender.ts';
 import { BREEDING_WINDOWS } from './livestock-breeding.ts';
-import { geneticsStatusForHerd } from './livestock-cohorts.ts';
+import {
+  geneticsStatusForHerd,
+  sireEpdHerdProjection,
+} from './livestock-cohorts.ts';
 import { enterpriseDailyOutput } from './livestock-depth.ts';
 import { cohortStatus, withdrawalTicksRemaining } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
@@ -1949,6 +1952,24 @@ export function herdDecisionProjection(
       daysRemaining: arrival.blocked ? arrival.daysRemaining : 0,
       quarantined: herd.disease?.quarantined === true,
     },
+    // Sire-EPD growth is published only for a resolved recorded sire so a
+    // no-sire flock's projection stays byte-for-byte unchanged.
+    ...(() => {
+      if (herd.breedingInputs?.sireId === undefined) return {};
+      const projection = sireEpdHerdProjection({
+        herd,
+        records: state.genetics?.records,
+      });
+      return projection.sireResolved
+        ? {
+            growth: {
+              multiplier: projection.multiplier,
+              daysToMarket: projection.daysToMarket,
+              valueCents: projection.valueCents,
+            },
+          }
+        : {};
+    })(),
   };
 }
 

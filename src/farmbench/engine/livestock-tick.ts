@@ -52,7 +52,10 @@ import {
   feedConversionGainKg,
   herdBreedingSpecies,
 } from './livestock-breeding.ts';
-import type { LivestockDetail } from './livestock-cohorts.ts';
+import {
+  type LivestockDetail,
+  sireEpdHerdProjection,
+} from './livestock-cohorts.ts';
 import {
   HERD_HOUSING_CAPS,
   MANURE_HANDLING_CENTS_PER_HEAD_DAY,
@@ -80,12 +83,13 @@ import {
 import { appendHerdMovement } from './livestock-movements.ts';
 import {
   applyMineralTick,
+  applyNightlyCopperDose,
+  assessCopperPoisoning,
   COLOSTRUM_LITRES_PER_CALF,
   recordHerdBirth,
   topUpWinterReserve,
 } from './livestock-nutrition.ts';
 import {
-  evaluateRation,
   heatIntakeFactor,
   mitigateThermalLoad,
   thermalBandsForDay,
@@ -993,31 +997,27 @@ export function advanceHerdForTick(
             shortfallKg,
             winterRation.hayKgPerHeadDay / 4,
             winterRation.silageKgPerHeadDay / 4,
+            herd.feedLot?.components,
+            herd.speciesId,
           );
           inventory = topped.inventory;
           winterTopUpKg = topped.topUpKg;
           winterTopUpCents = topped.topUpCents;
           // A winter top-up never sets a `feedLot` seam. Herds that do carry
-          // one still get an explicit completeness signal instead of silently
-          // skipping the ration check because the caller never fed by lot.
-          if (topped.topUpKg > 0 && herd.feedLot?.components !== undefined) {
-            const ration = evaluateRation(
-              herd.speciesId,
-              herd.feedLot.components,
-            );
-            if (!ration.complete) {
-              notices.push({
-                id: uniqueNoticeId(
-                  `NOTICE-RATION-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
-                  notices,
-                ),
-                day: context.completedClock.day,
-                yearIndex: context.completedClock.yearIndex,
-                phase: context.completedClock.phase,
-                code: 'RATION_INCOMPLETE',
-                message: `${herd.id} winter ration missing ${ration.missing.join(', ')}`,
-              });
-            }
+          // one still get an explicit completeness signal from the top-up
+          // itself instead of silently skipping the ration check.
+          if (topped.rationIncomplete !== undefined) {
+            notices.push({
+              id: uniqueNoticeId(
+                `NOTICE-RATION-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+                notices,
+              ),
+              day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
+              phase: context.completedClock.phase,
+              code: topped.rationIncomplete.code,
+              message: `${herd.id} ${topped.rationIncomplete.message}`,
+            });
           }
         }
       } else if (tMinC < 0) {
@@ -1064,8 +1064,20 @@ export function advanceHerdForTick(
         hazardLot.wetHoldingHours > hazardLot.wetHoldingLimitHours;
       const damp = (hazardLot.moisturePct ?? 0) > 18;
       const spoilage = (hazardLot.storageQuality?.storageLossPct ?? 0) > 0.1;
-      const copperMismatch =
-        herd.speciesId === 'sheep' && hazardLot.productId === 'mineral-mix';
+      // Dose-dependent copper authority: the feed-hazard mismatch factor is no
+      // longer a second, parallel rule. It reads the same assessment the
+      // nightly dose application uses, so a sheep on the cattle mineral bag is
+      // always a high-risk lot and every non-sheep/clean SKU stays unchanged.
+      const copperAssessment =
+        herd.speciesId === 'sheep' && hazardLot.productId === 'mineral-mix'
+          ? assessCopperPoisoning({
+              speciesId: herd.speciesId,
+              productId: hazardLot.productId,
+              quantityKg: herd.minerals?.inventoryKg ?? 0,
+              head: herd.head,
+            })
+          : null;
+      const copperMismatch = copperAssessment?.poisoned === true;
       const lotHazard =
         probe.hazardous || wetHolding || damp || spoilage || copperMismatch;
       if (lotHazard) {
@@ -1332,6 +1344,17 @@ export function advanceHerdForTick(
       scc: Math.round(scc),
       mastitisCases: mastitis,
     });
+    // Herd-mode sire EPDs: `advanceHerdDetail` is skipped when the run uses
+    // `livestockDetail === 'herd'`, so publish the bounded herd-level market
+    // horizon and NAV projection from a resolved recorded sire here instead.
+    // No sire means no new state, which keeps legacy flocks bit-identical.
+    const sireProjection =
+      night && herd.breedingInputs?.sireId !== undefined
+        ? sireEpdHerdProjection({
+            herd,
+            records: detailGenetics?.records ?? state.genetics?.records,
+          })
+        : null;
     const finalHerd = {
       ...herd,
       ...thermallyStressed,
@@ -1344,6 +1367,15 @@ export function advanceHerdForTick(
         : { daysSinceBirth: nextDaysSinceBirth }),
       ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
       ...bcsHistorySpread,
+      ...(sireProjection?.sireResolved === true
+        ? {
+            sireGrowthProjection: {
+              multiplier: sireProjection.multiplier,
+              daysToMarket: sireProjection.daysToMarket,
+              valueCents: sireProjection.valueCents,
+            },
+          }
+        : {}),
       ...(herd.speciesId === 'dairy_cow'
         ? {
             lactationDay,
@@ -1472,9 +1504,24 @@ export function advanceHerdForTick(
       return advanced.herd;
     }
   })();
+  // Copper is settled from the persisted dose stamp once per lot/year/day,
+  // after the growth/birth bookkeeping so the death and withdrawal stamps the
+  // assessment carries remain the single authority. No ledger is posted here:
+  // the minerals handler already bills the visit when it books the dose.
+  const copperDose = night
+    ? applyNightlyCopperDose({
+        herd: result,
+        inventory,
+        clock: {
+          yearIndex: context.completedClock.yearIndex,
+          day: context.completedClock.day,
+        },
+        currentTick: state.clock.ticks,
+      })
+    : { herd: result, applied: false };
   tick.fields = fields;
   tick.inventory = inventory;
   tick.ledger = ledger;
   tick.detailGenetics = detailGenetics;
-  return result;
+  return copperDose.herd;
 }

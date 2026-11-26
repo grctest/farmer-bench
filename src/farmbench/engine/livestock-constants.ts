@@ -9,6 +9,15 @@
  */
 export const WORKING_DOG_CAP = 4;
 
+/**
+ * Catalog-advertised sow limit (0-8 within a 0-100 head swine herd). Purpose:
+ * one shared authority for the buy-side clamp and the `assertLivestock` guard,
+ * so a caller-declared `sows` value can never raise the count. Owner: this
+ * dependency-free constants module; Sync: matches `units: "0-100 (0-8 sows)"`
+ * in catalog/data/animals/animals.json.
+ */
+export const MAX_SOW_HEAD = 8;
+
 /** Housing capacity caps per species (head). Mirrors the buy-side caps in
  * tools/livestock/registry-livestock-sales.ts; duplicated (not imported) to
  * keep the engine/tools architecture boundary.

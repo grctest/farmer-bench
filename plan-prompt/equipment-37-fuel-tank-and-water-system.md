@@ -73,7 +73,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `engine/fuel-pricing.ts#dieselQuoteCentsPerL` — that the 120¢/L base, 15¢/L delivery, 2%@500 L, 5%@1000 L and +20¢/L elevator premium are computed by a live quote path and not caller-controlled.
+- `engine/machinery.ts#dieselQuoteCentsPerL` — that the 120¢/L base, 15¢/L delivery, 2%@500 L, 5%@1000 L and +20¢/L elevator premium are computed by a live quote path and not caller-controlled.
 - `engine/machinery-logistics.ts#scheduleFuelDelivery` — that a delivery queues for the next morning with a dated activation, respects the 2000 L tank, and cannot be double-claimed.
 - `engine/machinery.ts#machineFuelBurnL` — that fuel burn debits the persisted tank, honours the 5 L reserve, and actually gates field work.
 - `engine/water.ts#waterSystemStatus` — that the farmstead supply and freeze state are real persisted values with a live caller and that livestock refusal follows from them.

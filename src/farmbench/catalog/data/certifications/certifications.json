@@ -10,7 +10,23 @@
       "premium_pct": 18,
       "fee_cents_per_acre": 3000,
       "annual_record_requirement": 1,
-      "crop_ids": ["*"],
+      "crop_ids": [
+        "corn",
+        "corn_early",
+        "soybean",
+        "winter_wheat",
+        "oats",
+        "sorghum",
+        "sunflower",
+        "canola",
+        "pumpkin",
+        "dry_bean",
+        "barley",
+        "potato",
+        "sugar_beet",
+        "alfalfa",
+        "cover_mix"
+      ],
       "description": "Three-year transition, annual records and audit; earns an organic premium on eligible channels.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -23,7 +39,23 @@
       "premium_pct": 9,
       "fee_cents_per_acre": 1500,
       "annual_record_requirement": 2,
-      "crop_ids": ["*"],
+      "crop_ids": [
+        "corn",
+        "corn_early",
+        "soybean",
+        "winter_wheat",
+        "oats",
+        "sorghum",
+        "sunflower",
+        "canola",
+        "pumpkin",
+        "dry_bean",
+        "barley",
+        "potato",
+        "sugar_beet",
+        "alfalfa",
+        "cover_mix"
+      ],
       "description": "One-season transitional organic claim at a reduced premium with stricter annual records.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -36,7 +68,7 @@
       "premium_pct": 8,
       "fee_cents_per_acre": 1500,
       "annual_record_requirement": 1,
-      "crop_ids": ["*"],
+      "crop_ids": ["corn", "oats", "barley", "sorghum", "alfalfa", "cover_mix"],
       "description": "Welfare standards audit for livestock products; earns a modest premium and buyer access.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -49,7 +81,7 @@
       "premium_pct": 10,
       "fee_cents_per_acre": 1200,
       "annual_record_requirement": 1,
-      "crop_ids": ["*"],
+      "crop_ids": ["corn", "oats", "barley", "sorghum", "alfalfa", "cover_mix"],
       "description": "Forage-only feeding records for ruminant products; earns a grass-fed premium.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -62,7 +94,17 @@
       "premium_pct": 12,
       "fee_cents_per_acre": 800,
       "annual_record_requirement": 1,
-      "crop_ids": ["*"],
+      "crop_ids": [
+        "pumpkin",
+        "potato",
+        "sunflower",
+        "corn",
+        "soybean",
+        "dry_bean",
+        "alfalfa",
+        "cover_mix",
+        "canola"
+      ],
       "description": "Direct-market provenance with low transition cost; the premium pays only on channels that declare requires_certification. Audits are seeded, not booked.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -75,7 +117,15 @@
       "premium_pct": 6,
       "fee_cents_per_acre": 1000,
       "annual_record_requirement": 1,
-      "crop_ids": ["*"],
+      "crop_ids": [
+        "sunflower",
+        "canola",
+        "pumpkin",
+        "dry_bean",
+        "alfalfa",
+        "cover_mix",
+        "soybean"
+      ],
       "description": "Forage and low-drift practice records; earns a small premium on eligible channels. No apiary-standing effect is simulated.",
       "provenance": { "source": "estimate", "confidence": "low" }
     }

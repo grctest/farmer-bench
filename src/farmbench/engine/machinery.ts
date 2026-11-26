@@ -32,6 +32,7 @@ import {
 } from './input-market.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type {
+  DryerAssetState,
   FarmState,
   MachineState,
   SupplyShockState,
@@ -86,6 +87,15 @@ declare module './state/land-state.ts' {
     /** Bulk-tank litres available/used, derived from the catalog milk capacity. */
     readonly milkCapacityL?: number;
     readonly milkUsedL?: number;
+    /**
+     * Persisted calendar acquisition date for auction/resale age. Purpose: a
+     * milk tank that sat idle still ages, so hours alone cannot understate its
+     * age at sale. Owner: the machinery domain; stamped by milk-tank buy/lease
+     * from the run clock. Sync: both fields must be present or age falls back
+     * to the hours proxy; other machines stay on the hours basis.
+     */
+    readonly acquisitionYearIndex?: number;
+    readonly acquisitionDay?: number;
     /**
      * Sprayer winterising seam. Purpose: "lay-up drains and protects the
      * spray system" is represented as state, not just a protective boolean.
@@ -443,6 +453,7 @@ export function applyStructureConditionWrite<T extends ValuedAsset>(
 export function withRecomputedResale(
   machine: MachineState,
   condition: number,
+  asOf?: { readonly yearIndex: number; readonly day: number },
 ): MachineState {
   const bounded = Math.max(0, Math.min(100, condition));
   const fullCondition = fullConditionValueCents(machine);
@@ -450,7 +461,7 @@ export function withRecomputedResale(
     ...machine,
     condition: bounded,
     fullConditionValueCents: fullCondition,
-    resaleValueCents: realisticResaleValueCents(machine, bounded),
+    resaleValueCents: realisticResaleValueCents(machine, bounded, asOf),
   };
 }
 
@@ -466,12 +477,16 @@ export function withRecomputedResale(
 export function realisticResaleValueCents(
   machine: MachineState,
   condition: number,
+  asOf?: { readonly yearIndex: number; readonly day: number },
 ): number {
   if (machine.leased === true) return 0;
   return appraisalResaleCents({
     appraisalCents: resaleValueAtCondition(machine, condition),
     engineHours: Math.max(0, machine.engineHours ?? 0),
-    ageYears: machineAgeYears(machine.engineHours),
+    ageYears:
+      asOf === undefined
+        ? machineAgeYears(machine.engineHours)
+        : machineAgeYearsAt(machine, asOf),
     haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
   });
 }
@@ -1429,8 +1444,8 @@ export const AUCTION_MIN_AGE_FACTOR = 0.4;
 
 /**
  * Provisional machine age in whole years from engine hours (1,000 h/yr).
- * A true acquisition-date field is a follow-up seam request; until
- * it lands, hours proxy age so worn high-hour machines cannot realise book.
+ * Retained as the fallback for machines without a persisted acquisition date,
+ * so worn high-hour machines still cannot realise book.
  */
 export function machineAgeYears(engineHours: number | null): number {
   if (engineHours === null) return 0;
@@ -1438,6 +1453,46 @@ export function machineAgeYears(engineHours: number | null): number {
     throw new RangeError('engine hours must be finite and non-negative');
   }
   return Math.floor(engineHours / 1000);
+}
+
+/**
+ * Whole calendar years since a persisted acquisition date, or the hours proxy
+ * when no complete date is stamped. Purpose: idle milk tanks age on the
+ * calendar at auction/resale rather than appearing new because they were never
+ * run. Owner: machinery age authority. Sync: the day ordinal is the shared
+ * `dayOrdinal` helper; a future-dated stamp is clamped to zero years.
+ */
+export function machineAgeYearsAt(
+  machine: {
+    readonly engineHours: number | null;
+    readonly acquisitionYearIndex?: number;
+    readonly acquisitionDay?: number;
+  },
+  asOf: { readonly yearIndex: number; readonly day: number },
+): number {
+  const { acquisitionYearIndex, acquisitionDay } = machine;
+  if (
+    acquisitionYearIndex === undefined ||
+    acquisitionDay === undefined ||
+    !Number.isFinite(acquisitionYearIndex) ||
+    !Number.isFinite(acquisitionDay) ||
+    acquisitionDay < 1 ||
+    acquisitionDay > 365 ||
+    !Number.isFinite(asOf.yearIndex) ||
+    !Number.isFinite(asOf.day) ||
+    asOf.day < 1 ||
+    asOf.day > 365
+  ) {
+    return machineAgeYears(machine.engineHours);
+  }
+  return Math.max(
+    0,
+    Math.floor(
+      (dayOrdinal(asOf.yearIndex, asOf.day) -
+        dayOrdinal(acquisitionYearIndex, acquisitionDay)) /
+        365,
+    ),
+  );
 }
 
 /**
@@ -1453,8 +1508,11 @@ export const USED_MACHINE_SALE_HAIRCUT_PCT = 0.25;
  * appraisal helper, and the retained 0.75 haircut is charged there as the
  * resale haircut — no second condition factor in the sale handler.
  */
-export function machineSaleQuoteCents(machine: MachineState): number {
-  return realisticResaleValueCents(machine, machine.condition);
+export function machineSaleQuoteCents(
+  machine: MachineState,
+  asOf?: { readonly yearIndex: number; readonly day: number },
+): number {
+  return realisticResaleValueCents(machine, machine.condition, asOf);
 }
 
 /**
@@ -1489,6 +1547,8 @@ export interface AuctionRealisedInput {
   readonly yearIndex: number;
   readonly day: number;
   readonly machineId: string;
+  readonly acquisitionYearIndex?: number;
+  readonly acquisitionDay?: number;
 }
 
 /**
@@ -1505,6 +1565,8 @@ export function auctionRealisedGrossCents(input: {
   readonly yearIndex: number;
   readonly day: number;
   readonly machineId: string;
+  readonly acquisitionYearIndex?: number;
+  readonly acquisitionDay?: number;
 }): { readonly grossCents: number; readonly noisePct: number } {
   const { bookCents, condition, engineHours, seed, yearIndex, day, machineId } =
     input;
@@ -1528,9 +1590,10 @@ export function auctionRealisedGrossCents(input: {
   }
   const conditionFactor = Math.max(0, Math.min(100, condition)) / 100;
   const hoursFactor = 1 / (1 + (engineHours ?? 0) / AUCTION_HOURS_SCALE);
+  const ageYears = machineAgeYearsAt(input, { yearIndex, day });
   const ageFactor = Math.max(
     AUCTION_MIN_AGE_FACTOR,
-    1 - machineAgeYears(engineHours) * AUCTION_AGE_DEPRECIATION_PER_YEAR,
+    1 - ageYears * AUCTION_AGE_DEPRECIATION_PER_YEAR,
   );
   const draw = uniform(
     seed,
@@ -1598,6 +1661,49 @@ export interface AuctionSettlement {
   readonly commissionCents: number;
   readonly transportCents: number;
   readonly netCents: number;
+}
+
+/**
+ * Canonical gross resale basis for a persisted dryer fixed asset (DRYER-012).
+ * Purpose: dryer disposal prices from the same stable full-condition basis as
+ * machines and structures; a caller's price label is never consulted. Owner:
+ * engine/machinery valuation. Sync: an absent stamped basis prices at zero, so
+ * an opener without a dryer value cannot mint cash on disposal.
+ */
+export function dryerResaleValueCents(dryer: DryerAssetState): number {
+  const condition = dryer.conditionPct ?? 100;
+  return resaleValueAtCondition(
+    {
+      condition,
+      resaleValueCents: dryer.fullResaleValueCents ?? 0,
+      ...(dryer.fullResaleValueCents === undefined
+        ? {}
+        : { fullConditionValueCents: dryer.fullResaleValueCents }),
+    },
+    condition,
+  );
+}
+
+/**
+ * Dryer auction/disposal seam (DRYER-012): canonical gross basis → the shared
+ * commission/transport settlement, with no caller-supplied price.
+ */
+export function dryerAuctionSettlement(
+  dryer: DryerAssetState,
+): AuctionSettlement {
+  return auctionSettlement(dryerResaleValueCents(dryer));
+}
+
+/**
+ * Removes the persisted dryer after its disposal has been settled. The
+ * settlement is returned by `dryerAuctionSettlement`; this writer only drops
+ * the asset identity so a second disposal cannot price the same dryer twice.
+ */
+export function withDryerDisposed(state: FarmState): FarmState {
+  if (state.dryer === undefined) return state;
+  const { dryer: disposed, ...rest } = state;
+  void disposed;
+  return rest;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]

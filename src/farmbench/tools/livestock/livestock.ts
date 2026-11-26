@@ -30,6 +30,9 @@ function livestockGuide(
   const animal = context?.catalog?.animals.animals.find(
     (candidate) => candidate.id === 'dairy_cow',
   );
+  const layerAnimal = context?.catalog?.animals.animals.find(
+    (candidate) => candidate.id === 'layer',
+  );
   const ration = SPECIES_RATIONS['dairy_cow'];
   const forecast = weatherForRunDay({
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
@@ -44,6 +47,7 @@ function livestockGuide(
       speciesId: 'dairy_cow',
       catalogUnits: animal?.units ?? '6-40',
       catalogCycle: animal?.cycle ?? null,
+      layerStarterHead: layerAnimal?.starter_head ?? null,
       ration: {
         required: ration?.required ?? [],
         substitutes: ration?.substitutes ?? [],

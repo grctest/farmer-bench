@@ -1,9 +1,9 @@
 # FarmBench individual-entity readiness audits
-This index covers the 102 standalone entity audits defined by [`plan-prompt/`](../plan-prompt/README.md). Each audit asks whether **one** crop, animal, worker/stakeholder, machine/fixed asset, or hireable contractor/expert is simulated end to end — exposed, reachable, executed, effective, observable and recoverable, settled and durable, and repeatable and economical — under the shared current-source audit contract.
+This index covers the 210 standalone entity audits defined by [`plan-prompt/`](../plan-prompt/README.md). Each audit asks whether **one** crop, animal, land parcel, water source, infrastructure asset, perennial block, automation/energy asset, pest, manure facility, processing line, financial instrument, input product, certification, worker/stakeholder, machine, contractor or advice source is simulated end to end — exposed, reachable, executed, effective, observable and recoverable, settled and durable, and repeatable and economical — under the shared current-source audit contract.
 ## Method (shared by every audit)
 Source-first: all non-test `lat.md/*.md` plus root `README.md` and `CHANGELOG.md` were read first, then current `src/` was traced from `TOOL_REGISTRY` through `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`, handler, engine mutation, scheduler/Night, observation, ledger/scoring and invariants. Prior audits were consulted only as leads, never as current-status evidence. Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. No `bun test`, full check chain, dispatcher probe or live provider was run, so no audit claims runtime success. Findings are ranked Critical/High/Medium/Low with an exact file/symbol fix and positive and negative regression scenarios. Technical support and economic viability are reported separately. The audits are read-only: no source, test, catalog, configuration or `lat.md/` file was modified.
 ## Overall results
-Across 102 entities: **101 Partially functional** and **1 Not functional** (`cover-mix`). No entity was rated Fully functional or Not verifiable. Recurring cross-cutting defects include caller-controlled economics and grade/price inputs, registered helpers and constants without live callers, binding/capability gates that can be bypassed or are absent, Night/settlement paths that diverge from the public tool path, and advisory-only notices where a persisted state change was advertised. Economic viability is almost universally **not verifiable** from a source-only audit; where source arithmetic proves a negative margin (e.g. `fish-pond`, `guardian-dog`, several paid advisers) it is reported as such rather than as a general profitability claim.
+Across the original 102 entities: **101 Partially functional** and **1 Not functional** (`cover-mix`). Across the 108 added entities: **102 Partially functional** and **6 Not functional** (`strawberry-planting`, `postharvest-lines`, `organic`, `welfare-certified`, `grass-fed`, `pollinator-friendly`). No entity was rated Fully functional or Not verifiable. Recurring cross-cutting defects include caller-controlled economics and grade/price inputs, registered helpers and constants without live callers, binding/capability gates that can be bypassed or are absent, Night/settlement paths that diverge from the public tool path, and advisory-only notices where a persisted state change was advertised. Economic viability is almost universally **not verifiable** from a source-only audit; where source arithmetic proves a negative margin (e.g. `fish-pond`, `guardian-dog`, several paid advisers) it is reported as such rather than as a general profitability claim.
 ## Index
 ### Animals
 | Entity | Verdict | Audit |
@@ -122,4 +122,437 @@ Across 102 entities: **101 Partially functional** and **1 Not functional** (`cov
 | neighbour-farmer | Partially functional | [README](workers/neighbour-farmer/README.md) |
 | spray-hand | Partially functional | [README](workers/spray-hand/README.md) |
 | stockperson | Partially functional | [README](workers/stockperson/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| home-place-40 | Partially functional | [README](land/home-place-40/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| river-bottom-80 | Partially functional | [README](land/river-bottom-80/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| hill-quarter-160 | Partially functional | [README](land/hill-quarter-160/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| irrigated-120 | Partially functional | [README](land/irrigated-120/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| crp-ready-strip-35 | Partially functional | [README](land/crp-ready-strip-35/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| dads-place-240 | Partially functional | [README](land/dads-place-240/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| field-zones | Partially functional | [README](land/field-zones/README.md) |
+### Land and soil
+| Entity | Verdict | Audit |
+|---|---|---|
+| field-rotation-history | Partially functional | [README](land/field-rotation-history/README.md) |
+### Water and drainage
+| Entity | Verdict | Audit |
+|---|---|---|
+| domestic-well | Partially functional | [README](water/domestic-well/README.md) |
+### Water and drainage
+| Entity | Verdict | Audit |
+|---|---|---|
+| river-surface-right | Partially functional | [README](water/river-surface-right/README.md) |
+### Water and drainage
+| Entity | Verdict | Audit |
+|---|---|---|
+| water-right-acquisition | Partially functional | [README](water/water-right-acquisition/README.md) |
+### Water and drainage
+| Entity | Verdict | Audit |
+|---|---|---|
+| irrigation-window-and-energy | Partially functional | [README](water/irrigation-window-and-energy/README.md) |
+### Water and drainage
+| Entity | Verdict | Audit |
+|---|---|---|
+| frost-and-winterisation | Partially functional | [README](water/frost-and-winterisation/README.md) |
+### Water and drainage
+| Entity | Verdict | Audit |
+|---|---|---|
+| tile-drainage-system | Partially functional | [README](water/tile-drainage-system/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| ditch | Partially functional | [README](infrastructure/ditch/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| culvert | Partially functional | [README](infrastructure/culvert/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| lane | Partially functional | [README](infrastructure/lane/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| field-entrance | Partially functional | [README](infrastructure/field-entrance/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| fence | Partially functional | [README](infrastructure/fence/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| gate | Partially functional | [README](infrastructure/gate/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| pump | Partially functional | [README](infrastructure/pump/README.md) |
+### Infrastructure
+| Entity | Verdict | Audit |
+|---|---|---|
+| generator | Partially functional | [README](infrastructure/generator/README.md) |
+### Perennial blocks
+| Entity | Verdict | Audit |
+|---|---|---|
+| apple-orchard | Partially functional | [README](perennial/apple-orchard/README.md) |
+### Perennial blocks
+| Entity | Verdict | Audit |
+|---|---|---|
+| vineyard-grape | Partially functional | [README](perennial/vineyard-grape/README.md) |
+### Perennial blocks
+| Entity | Verdict | Audit |
+|---|---|---|
+| peach-orchard | Partially functional | [README](perennial/peach-orchard/README.md) |
+### Perennial blocks
+| Entity | Verdict | Audit |
+|---|---|---|
+| cherry-orchard | Partially functional | [README](perennial/cherry-orchard/README.md) |
+### Perennial blocks
+| Entity | Verdict | Audit |
+|---|---|---|
+| strawberry-planting | Not functional | [README](perennial/strawberry-planting/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| auto-feeder | Partially functional | [README](automation/auto-feeder/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| robotic-milker | Partially functional | [README](automation/robotic-milker/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| auto-scraper | Partially functional | [README](automation/auto-scraper/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| ventilation-controller | Partially functional | [README](automation/ventilation-controller/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| irrigation-controller | Partially functional | [README](automation/irrigation-controller/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| grain-dryer-controller | Partially functional | [README](automation/grain-dryer-controller/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| egg-collector | Partially functional | [README](automation/egg-collector/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| generator-auto-transfer | Partially functional | [README](automation/generator-auto-transfer/README.md) |
+### Automation assets
+| Entity | Verdict | Audit |
+|---|---|---|
+| security-camera | Partially functional | [README](automation/security-camera/README.md) |
+### Energy
+| Entity | Verdict | Audit |
+|---|---|---|
+| solar-array | Partially functional | [README](energy/solar-array/README.md) |
+### Energy
+| Entity | Verdict | Audit |
+|---|---|---|
+| wind-turbine | Partially functional | [README](energy/wind-turbine/README.md) |
+### Energy
+| Entity | Verdict | Audit |
+|---|---|---|
+| biogas-digester | Partially functional | [README](energy/biogas-digester/README.md) |
+### Energy
+| Entity | Verdict | Audit |
+|---|---|---|
+| power-export-meter | Partially functional | [README](energy/power-export-meter/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| corn-rootworm | Partially functional | [README](pests/corn-rootworm/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| soybean-aphid | Partially functional | [README](pests/soybean-aphid/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| gray-leaf-spot | Partially functional | [README](pests/gray-leaf-spot/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| white-mould | Partially functional | [README](pests/white-mould/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| fusarium-head-blight | Partially functional | [README](pests/fusarium-head-blight/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| potato-late-blight | Partially functional | [README](pests/potato-late-blight/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| potato-provisional-diseases | Partially functional | [README](pests/potato-provisional-diseases/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| waterhemp | Partially functional | [README](pests/waterhemp/README.md) |
+### Pests and diseases
+| Entity | Verdict | Audit |
+|---|---|---|
+| dry-bean-sclerotinia | Partially functional | [README](pests/dry-bean-sclerotinia/README.md) |
+### Beneficial insects
+| Entity | Verdict | Audit |
+|---|---|---|
+| lady-beetle | Partially functional | [README](beneficials/lady-beetle/README.md) |
+### Beneficial insects
+| Entity | Verdict | Audit |
+|---|---|---|
+| lacewing | Partially functional | [README](beneficials/lacewing/README.md) |
+### Beneficial insects
+| Entity | Verdict | Audit |
+|---|---|---|
+| parasitic-wasp | Partially functional | [README](beneficials/parasitic-wasp/README.md) |
+### Beneficial insects
+| Entity | Verdict | Audit |
+|---|---|---|
+| predatory-mite | Partially functional | [README](beneficials/predatory-mite/README.md) |
+### Vertebrate pests
+| Entity | Verdict | Audit |
+|---|---|---|
+| deer | Partially functional | [README](wildlife/deer/README.md) |
+### Vertebrate pests
+| Entity | Verdict | Audit |
+|---|---|---|
+| goose | Partially functional | [README](wildlife/goose/README.md) |
+### Vertebrate pests
+| Entity | Verdict | Audit |
+|---|---|---|
+| crow | Partially functional | [README](wildlife/crow/README.md) |
+### Vertebrate pests
+| Entity | Verdict | Audit |
+|---|---|---|
+| vole | Partially functional | [README](wildlife/vole/README.md) |
+### Vertebrate pests
+| Entity | Verdict | Audit |
+|---|---|---|
+| rabbit | Partially functional | [README](wildlife/rabbit/README.md) |
+### Weeds and resistance
+| Entity | Verdict | Audit |
+|---|---|---|
+| weed-seedbank | Partially functional | [README](weeds/weed-seedbank/README.md) |
+### Weeds and resistance
+| Entity | Verdict | Audit |
+|---|---|---|
+| herbicide-carryover | Partially functional | [README](weeds/herbicide-carryover/README.md) |
+### Weeds and resistance
+| Entity | Verdict | Audit |
+|---|---|---|
+| weed-resistance | Partially functional | [README](weeds/weed-resistance/README.md) |
+### Manure and waste
+| Entity | Verdict | Audit |
+|---|---|---|
+| pit | Partially functional | [README](manure/pit/README.md) |
+### Manure and waste
+| Entity | Verdict | Audit |
+|---|---|---|
+| lagoon | Partially functional | [README](manure/lagoon/README.md) |
+### Manure and waste
+| Entity | Verdict | Audit |
+|---|---|---|
+| stockpile | Partially functional | [README](manure/stockpile/README.md) |
+### Manure and waste
+| Entity | Verdict | Audit |
+|---|---|---|
+| compost-windrow | Partially functional | [README](manure/compost-windrow/README.md) |
+### Manure and waste
+| Entity | Verdict | Audit |
+|---|---|---|
+| management-plan | Partially functional | [README](manure/management-plan/README.md) |
+### Manure and waste
+| Entity | Verdict | Audit |
+|---|---|---|
+| waste-duty | Partially functional | [README](manure/waste-duty/README.md) |
+### Processing lines
+| Entity | Verdict | Audit |
+|---|---|---|
+| cheese-line | Partially functional | [README](processing/cheese-line/README.md) |
+### Processing lines
+| Entity | Verdict | Audit |
+|---|---|---|
+| butter-line | Partially functional | [README](processing/butter-line/README.md) |
+### Processing lines
+| Entity | Verdict | Audit |
+|---|---|---|
+| canning-line | Partially functional | [README](processing/canning-line/README.md) |
+### Processing lines
+| Entity | Verdict | Audit |
+|---|---|---|
+| freezing-line | Partially functional | [README](processing/freezing-line/README.md) |
+### Processing lines
+| Entity | Verdict | Audit |
+|---|---|---|
+| curing-line | Partially functional | [README](processing/curing-line/README.md) |
+### Processing lines
+| Entity | Verdict | Audit |
+|---|---|---|
+| postharvest-lines | Not functional | [README](processing/postharvest-lines/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| operating-line | Partially functional | [README](finance/operating-line/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| term-loan | Partially functional | [README](finance/term-loan/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| crop-insurance-policy | Partially functional | [README](finance/crop-insurance-policy/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| option-position | Partially functional | [README](finance/option-position/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| futures-position | Partially functional | [README](finance/futures-position/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| forward-marketing-contract | Partially functional | [README](finance/forward-marketing-contract/README.md) |
+### Financial instruments
+| Entity | Verdict | Audit |
+|---|---|---|
+| collateral-lien | Partially functional | [README](finance/collateral-lien/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| nitrogen-fertilizer | Partially functional | [README](inputs/nitrogen-fertilizer/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| phosphate-potash | Partially functional | [README](inputs/phosphate-potash/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| lime | Partially functional | [README](inputs/lime/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| compost | Partially functional | [README](inputs/compost/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| biochar | Partially functional | [README](inputs/biochar/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| biologicals | Partially functional | [README](inputs/biologicals/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| seed-and-varieties | Partially functional | [README](inputs/seed-and-varieties/README.md) |
+### Input products
+| Entity | Verdict | Audit |
+|---|---|---|
+| crop-protection | Partially functional | [README](inputs/crop-protection/README.md) |
+### Certifications
+| Entity | Verdict | Audit |
+|---|---|---|
+| organic | Not functional | [README](certifications/organic/README.md) |
+### Certifications
+| Entity | Verdict | Audit |
+|---|---|---|
+| organic-transitional | Partially functional | [README](certifications/organic-transitional/README.md) |
+### Certifications
+| Entity | Verdict | Audit |
+|---|---|---|
+| welfare-certified | Not functional | [README](certifications/welfare-certified/README.md) |
+### Certifications
+| Entity | Verdict | Audit |
+|---|---|---|
+| grass-fed | Not functional | [README](certifications/grass-fed/README.md) |
+### Certifications
+| Entity | Verdict | Audit |
+|---|---|---|
+| local-csa | Partially functional | [README](certifications/local-csa/README.md) |
+### Certifications
+| Entity | Verdict | Audit |
+|---|---|---|
+| pollinator-friendly | Not functional | [README](certifications/pollinator-friendly/README.md) |
+### FSA programs
+| Entity | Verdict | Audit |
+|---|---|---|
+| fsa-arc-plc | Partially functional | [README](programs/fsa-arc-plc/README.md) |
+### FSA programs
+| Entity | Verdict | Audit |
+|---|---|---|
+| crp | Partially functional | [README](programs/crp/README.md) |
+### Skid-loader attachments
+| Entity | Verdict | Audit |
+|---|---|---|
+| skid-loader-bucket | Partially functional | [README](equipment/skid-loader-bucket/README.md) |
+### Skid-loader attachments
+| Entity | Verdict | Audit |
+|---|---|---|
+| skid-loader-blade | Partially functional | [README](equipment/skid-loader-blade/README.md) |
+### Skid-loader attachments
+| Entity | Verdict | Audit |
+|---|---|---|
+| skid-loader-forks | Partially functional | [README](equipment/skid-loader-forks/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| neighbour-orchard | Partially functional | [README](workers/neighbour-orchard/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| neighbour-creek | Partially functional | [README](workers/neighbour-creek/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| neighbour-town | Partially functional | [README](workers/neighbour-town/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| landlord-hansen | Partially functional | [README](workers/landlord-hansen/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| processor | Partially functional | [README](workers/processor/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| regulator | Partially functional | [README](workers/regulator/README.md) |
+### Added stakeholders
+| Entity | Verdict | Audit |
+|---|---|---|
+| input-supplier | Partially functional | [README](workers/input-supplier/README.md) |
+### Free advice sources
+| Entity | Verdict | Audit |
+|---|---|---|
+| neighbour-coffee | Partially functional | [README](contractors/neighbour-coffee/README.md) |
+### Free advice sources
+| Entity | Verdict | Audit |
+|---|---|---|
+| extension-bulletin | Partially functional | [README](contractors/extension-bulletin/README.md) |
+
 Each entity folder contains a `README.md` index, one document per stage, `findings-and-fixes.md`, and `verification.md`. These documents are dated, source-derived analyses; they are not runtime proof that today's dispatcher behaves identically.

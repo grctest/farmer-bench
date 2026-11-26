@@ -191,6 +191,13 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
           machineId: machine.machineId,
+          ...(machine.acquisitionYearIndex === undefined ||
+          machine.acquisitionDay === undefined
+            ? {}
+            : {
+                acquisitionYearIndex: machine.acquisitionYearIndex,
+                acquisitionDay: machine.acquisitionDay,
+              }),
         });
         const hammer = auctionHammerWithReserve({
           bookCents,
@@ -200,6 +207,13 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
           machineId: machine.machineId,
+          ...(machine.acquisitionYearIndex === undefined ||
+          machine.acquisitionDay === undefined
+            ? {}
+            : {
+                acquisitionYearIndex: machine.acquisitionYearIndex,
+                acquisitionDay: machine.acquisitionDay,
+              }),
           reservePriceCents: listing.reservePriceCents ?? null,
         });
         if (!hammer.reserveMet) {

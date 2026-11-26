@@ -281,6 +281,20 @@ export interface HerdState {
   colostrum?: HerdColostrumState;
   /** Mineral supplement inventory and deficiency flags. */
   minerals?: HerdMineralState;
+  /**
+   * Bounded `(lot id, year/day)` keys of copper doses already applied at Night.
+   * Purpose: a persisted dose stamp is settled once even when a day is ticked
+   * more than once; caller lists can never add a stamp. Owner: livestock tick;
+   * Sync: a sheep herd on a copper-bearing mineral lot carries these keys.
+   */
+  readonly copperDoseStamps?: readonly string[];
+  /**
+   * Persisted sow count derived from the purchase/breeding role, never from a
+   * caller `sows` argument. Purpose: the catalog's 0-8 sow band is enforced on
+   * both the buy side and the invariant hub. Owner: livestock acquisition;
+   * Sync: absent means a legacy herd with no explicit sow seam.
+   */
+  readonly sowHead?: number;
   /** Foundation seams (07/08): ration identity, micro-environments, breeding, parasites. */
   readonly feedLot?: FeedLotIdentityState;
   readonly brooderTempC?: number;
@@ -298,6 +312,18 @@ export interface HerdState {
   /** Foundation seam (08): lambing-kit inputs (pens + iodine) ready. */
   readonly lambingKitReady?: boolean;
   readonly breedingInputs?: BreedingInputsState;
+  /**
+   * Herd-level sire-EPD growth projection (days to market and NAV basis).
+   * Purpose: resolves a recorded sire's growth EPDs for herd detail mode, where
+   * per-head `epdGrowthMultiplier` is skipped. Owner: livestock tick; Sync:
+   * written only when `breedingInputs.sireId` resolves to an active sire, so a
+   * no-sire flock keeps its legacy state exactly.
+   */
+  readonly sireGrowthProjection?: {
+    readonly multiplier: number;
+    readonly daysToMarket: number;
+    readonly valueCents: number;
+  };
   readonly parasiteProgramme?: ParasiteProgrammeState;
   readonly treatmentPrecision?: readonly TreatmentPrecisionState[];
   readonly vetVisitDueYearIndex?: number;

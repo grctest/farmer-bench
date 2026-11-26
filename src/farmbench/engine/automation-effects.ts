@@ -7,7 +7,18 @@
  */
 
 import type { AutomationAssetKind } from './automation-assets.ts';
-import type { SimClock } from './clock.ts';
+import { phaseWindow, type SimClock } from './clock.ts';
+import { grainMoistureBandsForCrop } from './crop-quality.ts';
+import {
+  clearWetClockIfDry,
+  DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
+  type DryerState,
+  dryerBatchFuelGallons,
+  MAX_DRYER_BUSHELS_PER_CALL,
+  PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+  planDryerBatch,
+} from './drying.ts';
+import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -301,11 +312,11 @@ function autoVentilation(
 /** Moisture ceiling a dryer controller works toward, in percent. */
 export const AUTO_DRYER_TARGET_MOISTURE_PCT = 15;
 
-/** Maximum moisture points removed from one lot per Night. */
-export const AUTO_DRYER_PCT_PER_NIGHT = 0.5;
-
-/** Energy cents charged per bushel-per-point of drying. */
-export const AUTO_DRYER_CENTS_PER_BU_POINT = 1;
+/**
+ * Litres in one US gallon, used only to price the metered dryer fuel burn
+ * through the shared delivered-fuel authority.
+ */
+const DRYER_LITRES_PER_GALLON = 3.785411784;
 
 /** Uniformity points an irrigation controller restores per Night. */
 export const AUTO_IRRIGATION_UNIFORMITY_GAIN = 2;
@@ -361,57 +372,103 @@ function autoIrrigationTuning(
   };
 }
 
-/** Dries stored wet grain toward safe moisture, charging energy. */
+/**
+ * Dries stored wet grain toward the catalog safe-moisture ceiling, charging
+ * metered fuel. Capacity, batch bounds and the fuel rate come from the drying
+ * authority (`planDryerBatch`/`dryerBatchFuelGallons`), not provisional
+ * per-night constants, so the Night controller cannot dry more bushels than a
+ * single operating window can physically accept.
+ */
 function autoGrainDrying(
   state: FarmState,
   clock: SimClock,
 ): AutomationEffectResult {
-  const wet = state.inventory.filter(
-    (lot) =>
-      lot.unit === 'bu' &&
-      lot.quantity > 0 &&
-      typeof lot.moisturePct === 'number' &&
-      lot.moisturePct > AUTO_DRYER_TARGET_MOISTURE_PCT,
-  );
-  if (wet.length === 0) return { state, notes: [] };
-  // Provisional energy budget from nameplate draw, matching the protected-
-  // structure convention of skipping (rather than debt-financing) Night
-  // energy the farm cannot cover.
-  const energyCents = wet.reduce(
-    (total, lot) =>
-      total +
-      Math.ceil(
-        lot.quantity *
-          Math.min(
-            AUTO_DRYER_PCT_PER_NIGHT,
-            (lot.moisturePct as number) - AUTO_DRYER_TARGET_MOISTURE_PCT,
-          ) *
-          AUTO_DRYER_CENTS_PER_BU_POINT,
-      ),
+  const night = phaseWindow('night');
+  const availableHours = (night.endHour - night.startHour + 24) % 24;
+  const dryer: DryerState = {
+    capacityBuPerHour:
+      state.dryer?.capacityBuPerHour ?? PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+    fuelLitresPerBu:
+      state.dryer?.fuelLitresPerBu ?? DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
+  };
+  const targetFor = (cropId: string): number =>
+    grainMoistureBandsForCrop(cropId).safeMaxPct ??
+    AUTO_DRYER_TARGET_MOISTURE_PCT;
+  const plans = state.inventory.flatMap((lot) => {
+    if (
+      lot.unit !== 'bu' ||
+      lot.quantity <= 0 ||
+      typeof lot.moisturePct !== 'number'
+    ) {
+      return [];
+    }
+    const targetPct = Math.min(targetFor(lot.productId), lot.moisturePct);
+    if (lot.moisturePct <= targetPct) return [];
+    const plan = planDryerBatch(
+      lot.quantity,
+      lot.moisturePct,
+      targetPct,
+      dryer,
+      availableHours,
+    );
+    if (plan.acceptedBu <= 0) return [];
+    const removedPct =
+      (lot.moisturePct - targetPct) * (plan.acceptedBu / lot.quantity);
+    const fuelGallons = dryerBatchFuelGallons(
+      plan.acceptedBu,
+      removedPct,
+      DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
+    );
+    return [
+      {
+        lot,
+        moisturePct: lot.moisturePct,
+        targetPct,
+        removedPct,
+        plan,
+        fuelGallons,
+      },
+    ];
+  });
+  if (plans.length === 0) return { state, notes: [] };
+  const fuelGallons = plans.reduce(
+    (total, item) => total + item.fuelGallons,
     0,
   );
+  const energyCents = fuelDeliveryCostCents(
+    Math.round(fuelGallons * DRYER_LITRES_PER_GALLON),
+  );
+  if (
+    state.dryer?.fuelGallonsAvailable !== undefined &&
+    fuelGallons > state.dryer.fuelGallonsAvailable
+  ) {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_NO_DRYER_FUEL',
+          message: `Dryer controller idled: ${Math.round(fuelGallons * 100) / 100} gallons required exceeds the persisted tank`,
+        },
+      ],
+    };
+  }
   if (state.finance.cashCents < energyCents) {
     return {
       state,
       notes: [
         {
           code: 'AUTOMATION_NO_CASH',
-          message: `Dryer controller idled: ${energyCents}c energy unaffordable`,
+          message: `Dryer controller idled: ${energyCents}c metered fuel unaffordable`,
         },
       ],
     };
   }
   const inventory = state.inventory.map((lot) => {
-    if (!wet.some((candidate) => candidate.id === lot.id)) return lot;
-    const moisture = lot.moisturePct as number;
-    const removed = Math.min(
-      AUTO_DRYER_PCT_PER_NIGHT,
-      moisture - AUTO_DRYER_TARGET_MOISTURE_PCT,
-    );
-    return {
-      ...lot,
-      moisturePct: Math.round((moisture - removed) * 1000) / 1000,
-    };
+    const item = plans.find((candidate) => candidate.lot.id === lot.id);
+    if (item === undefined) return lot;
+    const moisturePct =
+      Math.round((item.moisturePct - item.removedPct) * 1000) / 1000;
+    return clearWetClockIfDry({ ...lot, moisturePct }, moisturePct);
   });
   const ledger = postLedgerEntry(
     state.ledger,
@@ -421,6 +478,10 @@ function autoGrainDrying(
       { accountId: 'utilities', direction: 'debit', amountCents: energyCents },
       { accountId: 'cash', direction: 'credit', amountCents: energyCents },
     ],
+  );
+  const totalAcceptedBu = plans.reduce(
+    (total, item) => total + item.plan.acceptedBu,
+    0,
   );
   return {
     state: {
@@ -435,7 +496,7 @@ function autoGrainDrying(
     notes: [
       {
         code: 'AUTOMATION_GRAIN_DRIED',
-        message: `Dryer controller moved ${wet.length} lot(s) toward ${AUTO_DRYER_TARGET_MOISTURE_PCT}% for ${energyCents}c`,
+        message: `Dryer controller accepted ${Math.round(totalAcceptedBu)} bu across ${plans.length} lot(s) within ${availableHours}h (cap ${MAX_DRYER_BUSHELS_PER_CALL} bu) for ${energyCents}c metered fuel`,
       },
     ],
   };
