@@ -5,11 +5,6 @@ import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { DEFAULT_CULL_WEIGHT_KG } from '../../engine/livestock-breeding.ts';
 import { geneticsStatusForHerd } from '../../engine/livestock-cohorts.ts';
-import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
-import {
-  processedLotProvenance,
-  removeHeadAndValue,
-} from '../../engine/livestock-value.ts';
 import {
   type BreedingCandidate,
   DEFAULT_REPLACEMENT_RATES,
@@ -27,10 +22,9 @@ import {
 } from '../../engine/livestock-growth.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
-  auctionBidsFromPrice,
+  auctionBidsForState,
   auctionFeeSchedule,
   auctionSale,
-  auctionSpreadFractionForState,
   processorCapacityForState,
   processorCapacityGate,
   processorDeliveryAcceptance,
@@ -38,6 +32,15 @@ import {
   processorWeightBounds,
 } from '../../engine/livestock-processing.ts';
 import { reserveQualityReport } from '../../engine/livestock-reserves.ts';
+import {
+  livestockResidueTest,
+  livestockSaleGate,
+  lotFoodSafetyBlock,
+} from '../../engine/livestock-sale-gate.ts';
+import {
+  processedLotProvenance,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import {
   farmMeetsWelfareStandard,
   herdWelfare,
@@ -86,10 +89,9 @@ export function manageProcessorQueue(
     dailyCapacityHead: capacity.dailyCapacityHead,
     usedToday: used,
   });
-  const ignoredArgs = [
-    'dailyCapacityHead',
-    'usedToday',
-  ].filter((key) => input[key] !== undefined);
+  const ignoredArgs = ['dailyCapacityHead', 'usedToday'].filter(
+    (key) => input[key] !== undefined,
+  );
   const plan = processorDeliverySlots({
     entries: state.livestock.map((candidate) => ({
       id: candidate.id,
@@ -272,6 +274,21 @@ export function manageLivestockDepth(
         },
       };
     }
+    const cullProductId = CULL_PRODUCT_BY_SPECIES[herd.speciesId];
+    const lotHold = lotFoodSafetyBlock(
+      state.inventory.filter((lot) => lot.productId === cullProductId),
+    );
+    if (lotHold !== null) {
+      return {
+        state,
+        code: lotHold.code,
+        data: {
+          herdId,
+          ...lotHold,
+          enablingTool: 'manage_livestock action:inspect',
+        },
+      };
+    }
     const welfare = herdWelfare(state, herd);
     const geneticsRecords = state.genetics?.records ?? [];
     const geneticsAdjustment = geneticsBookValueAdjustment(
@@ -340,18 +357,18 @@ export function manageLivestockDepth(
       'yardageCentsPerHead',
       'shrinkPct',
     ].filter((key) => input[key] !== undefined);
-    const spreadFraction = auctionSpreadFractionForState(gate.state);
+    const auctionLadder = auctionBidsForState(gate.state, {
+      head: headCount,
+      priceCentsPerHead: baseCentsPerHead,
+      seedDraws: draws,
+    });
+    const spreadFraction = auctionLadder.spreadFraction;
     const reserveCentsPerHead = Math.round(
       baseCentsPerHead * AUCTION_RESERVE_FRACTION,
     );
     const result = auctionSale({
       head: headCount,
-      bids: auctionBidsFromPrice({
-        head: headCount,
-        priceCentsPerHead: baseCentsPerHead,
-        seedDraws: draws,
-        spreadFraction,
-      }),
+      bids: auctionLadder.bids,
       reserveCentsPerHead,
       commissionBps: feeSchedule.commissionBps,
       yardageCentsPerHead: feeSchedule.yardageCentsPerHead,
@@ -462,6 +479,43 @@ export function manageLivestockDepth(
             ? { pathogen: gate.pathogen }
             : {}),
           withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+        },
+      };
+    }
+    const deliveryProductId = CULL_PRODUCT_BY_SPECIES[herd.speciesId];
+    const deliveryLotHold = lotFoodSafetyBlock(
+      state.inventory.filter((lot) => lot.productId === deliveryProductId),
+    );
+    if (deliveryLotHold !== null) {
+      return {
+        state,
+        code: deliveryLotHold.code,
+        data: {
+          herdId,
+          ...deliveryLotHold,
+          enablingTool: 'manage_livestock action:inspect',
+        },
+      };
+    }
+    const deliveryResidue = livestockResidueTest({
+      state,
+      productId: deliveryProductId ?? herd.speciesId,
+      lots: state.inventory.filter(
+        (lot) => lot.productId === deliveryProductId,
+      ),
+      seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    });
+    if (deliveryResidue.tested && !deliveryResidue.passed) {
+      return {
+        state,
+        code: 'RESIDUE_REJECTED',
+        data: {
+          herdId,
+          productId: deliveryProductId ?? herd.speciesId,
+          reason: deliveryResidue.reason,
+          riskPct: deliveryResidue.riskPct,
+          fineCents: 0,
+          enablingTool: 'manage_livestock action:standstill_status',
         },
       };
     }

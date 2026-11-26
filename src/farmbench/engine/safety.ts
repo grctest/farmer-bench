@@ -35,9 +35,7 @@ export type SafetyTask =
   | 'equipment_operation';
 
 /** True when any published safety certification is held. */
-export function isSafetyCertified(
-  certifications: readonly string[],
-): boolean {
+export function isSafetyCertified(certifications: readonly string[]): boolean {
   return SAFETY_CERTIFICATIONS.some((cert) => certifications.includes(cert));
 }
 
@@ -285,7 +283,10 @@ export function completeSafetyInspection(
     // duplicate the completion marker or its notice.
     return item === undefined
       ? state
-      : { ...state, scheduled: state.scheduled.filter((entry) => entry.id !== itemId) };
+      : {
+          ...state,
+          scheduled: state.scheduled.filter((entry) => entry.id !== itemId),
+        };
   }
   if (item === undefined) {
     throw new RangeError(`safety inspection schedule item missing: ${itemId}`);

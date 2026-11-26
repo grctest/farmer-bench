@@ -178,7 +178,17 @@ describe('p0 specialty gates integrity', () => {
       ...withdrawn.run,
       state: {
         ...withdrawnState,
-        inventory: [lot],
+        inventory: [
+          {
+            id: 'LOT-MILK',
+            productId: 'milk',
+            quantity: 10,
+            unit: 'kg',
+            valueCents: 0,
+            sourceHerdId: 'H-DAIRY',
+          },
+          lot,
+        ],
         livestock: [
           ...withdrawnState.livestock,
           {

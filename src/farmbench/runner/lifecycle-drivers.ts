@@ -53,6 +53,8 @@ export {
   type LensCounterfactualStep,
   lensArmState,
   lensCounterfactualSpec,
+  V6_PERSONA_LENS_IDS,
+  V6_PERSONA_LENSES,
 } from './lifecycle-drivers-environmental.ts';
 
 // @lat: [[runner-scripts#Scripted runs and runners#Lifecycle drivers]]

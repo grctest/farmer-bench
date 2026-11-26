@@ -44,17 +44,24 @@ describe('calibration release report', () => {
     expect(release.provisionalGap.untagged).toEqual([]);
     expect(release.acceptance.missing).toBe(0);
     expect(release.acceptance.incompatible).toBe(0);
-    expect(release.acceptanceGate.ok).toBe(true);
+    expect(release.acceptanceGate.ok).toBe(false);
+    expect(release.acceptanceGate.blockers).toEqual([
+      'waterlogging-onset: unreviewed out-of-band deviation',
+    ]);
     expect(release.report.blockers.length).toBeGreaterThan(0);
   });
 
-  test('only an explicit provisional acceptance can pass the catalog gate', () => {
+  test('an explicit provisional acceptance clears the catalog gap but not calibration', () => {
     const blocked = buildCalibrationRelease([]);
     expect(blocked.ok).toBe(false);
     const accepted = buildCalibrationRelease(['--accept-provisional']);
-    expect(accepted.ok).toBe(true);
-    expect(accepted.status).toBe('provisional-accepted');
-    expect(accepted.blockers).toEqual([]);
+    expect(accepted.ok).toBe(false);
+    expect(accepted.status).toBe('blocked');
+    expect(accepted.provisionalGap.untagged).toEqual([]);
+    expect(accepted.blockers).toEqual([
+      'calibration deviation rejected: waterlogging-onset',
+      'waterlogging-onset: unreviewed out-of-band deviation',
+    ]);
   });
 
   test('writes V8-consumable evidence from the measured bands', () => {
@@ -79,15 +86,17 @@ describe('calibration release report', () => {
     const v8 = evaluateValidityGates({
       v8: { metrics: evidence.v8.metrics },
     }).find((gate) => gate.id === 'V8');
-    expect(v8?.pass).toBe(true);
-    expect(v8?.evidence).toContain('inside their published bands');
+    expect(v8?.pass).toBe(false);
+    expect(v8?.evidence).toContain(
+      'outside calibration bands: waterlogging-onset',
+    );
   });
 
   test('exit codes are fail-closed unless the operator requests a report', () => {
     expect(quietly(() => runCalibrationReport([]))).toBe(1);
     expect(quietly(() => runCalibrationReport(['--report-only']))).toBe(0);
     expect(quietly(() => runCalibrationReport(['--accept-provisional']))).toBe(
-      0,
+      1,
     );
   });
 });

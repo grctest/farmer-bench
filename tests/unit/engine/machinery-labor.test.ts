@@ -38,7 +38,7 @@ describe('machinery', () => {
     };
     const repaired = repairMachine(machine, 20, 100).machine;
     expect(repaired.condition).toBe(70);
-    expect(repaired.resaleValueCents).toBe(1400);
+    expect(repaired.resaleValueCents).toBe(1048);
   });
 
   test('refuel caps capacity', () => {

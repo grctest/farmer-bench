@@ -11,8 +11,8 @@ import {
 } from '../engine/application-constraints.ts';
 import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
-import { productMode } from '../engine/sprayer-hygiene.ts';
 import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
+import { productMode } from '../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather } from '../engine/weather.ts';
 

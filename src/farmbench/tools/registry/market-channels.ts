@@ -3,6 +3,11 @@ import { errorMessage } from '../../core/errors.ts';
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import {
+  buyerStandingBlock,
+  getBuyerStanding,
+  recordBuyerSale,
+} from '../../engine/buyer-standing.ts';
+import {
   activeCertifications,
   type CertificationDefinition,
   resolveCertificationSale,
@@ -16,15 +21,16 @@ import {
   channelPremiumPct,
   clampStanding,
   directCapacityRemaining,
+  directDeliveryOutcome,
   directLabourCostCents,
   directSalePriceCents,
   directStandingDelta,
 } from '../../engine/direct-channels.ts';
+import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
+import { apiarySaleBlocked } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
-import type { FarmState } from '../../engine/state/types.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
-import { deliveryMissPenaltyCents } from '../../engine/market-system.ts';
 import {
   appealEvidenceSatisfied,
   clearBuyerDefaultMarkers,
@@ -36,7 +42,11 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
-import { finishedGoodPriceCentsPerKg } from '../../engine/value-added-processing.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  finishedGoodPriceCentsPerKg,
+  finishedGoodSaleGate,
+} from '../../engine/value-added-processing.ts';
 import {
   sellLivestockProduct,
   speciesForLivestockProduct,
@@ -50,10 +60,7 @@ import {
 import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
 
 /** Clears the residual violation count left by a reversed buyer default. */
-function clearReputationViolations(
-  state: FarmState,
-  buyer: string,
-): FarmState {
+function clearReputationViolations(state: FarmState, buyer: string): FarmState {
   const record = state.reputation?.counterparties?.[buyer];
   if (record === undefined || record.violations === 0) return state;
   return {
@@ -277,6 +284,32 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const channelId = stringArgAny(input, 'channel', 'buyer', 'buyerId');
         const crop = stringArgAny(input, 'crop', 'cropId');
+        const saleGate = byproductSaleGate(crop);
+        if (!saleGate.sellable) {
+          return {
+            state,
+            code: 'NOT_SELLABLE',
+            data: {
+              crop,
+              reason: saleGate.reason,
+              ...(saleGate.enablingTool === undefined
+                ? {}
+                : { enablingTool: saleGate.enablingTool }),
+            },
+          };
+        }
+        const channelBlock = buyerStandingBlock(state, channelId);
+        if (channelBlock !== null) {
+          return {
+            state,
+            code: channelBlock.code,
+            data: {
+              channel: channelId,
+              crop,
+              enablingTool: channelBlock.enablingTool,
+            },
+          };
+        }
         const finishedPrice = finishedGoodPriceCentsPerKg(crop);
         // Lien lock: pledged collateral without a recorded release cannot settle.
         const lien = lienSaleGuard(
@@ -409,6 +442,19 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          const block = finishedGoodSaleGate(state, lot, state.clock);
+          if (block !== null) {
+            return {
+              state,
+              code: block,
+              data: {
+                crop,
+                lotId: lot.id,
+                reason: `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
+                enablingTool: 'process_value_added_batch',
+              },
+            };
+          }
         }
         const ignoredArgs = Object.keys(input).filter((key) =>
           FINISHED_GOOD_PRICE_ARGS.has(key),
@@ -420,6 +466,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const directSales = sameDay ? (priorSales?.directSales ?? {}) : {};
         const key = `${channelId}:${crop}`;
         const soldToday = directSales[key] ?? 0;
+        const deliveryOutcome = directDeliveryOutcome(
+          state,
+          channelId,
+          quantity,
+        );
         const capacity = channel.daily_capacity_units;
         if (
           capacity !== undefined &&
@@ -436,8 +487,16 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const standing = priorSales?.counterpartyStanding?.[channelId] ?? 70;
+        const buyerStanding = getBuyerStanding(state, channelId);
+        const standing = buyerStanding.score;
         if (livestockProduct) {
+          if (apiarySaleBlocked(state, crop)) {
+            return {
+              state,
+              code: 'HONEY_WITHDRAWAL_ACTIVE',
+              data: { channel: channelId, crop, enablingTool: 'extract_honey' },
+            };
+          }
           const labourMinutes = channel.labour_minutes_per_unit ?? 0;
           const labourCents = directLabourCostCents(labourMinutes, quantity);
           if (labourCents > state.finance.cashCents) {
@@ -521,7 +580,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const nextStanding = clampStanding(
-            standing + directStandingDelta(true, true),
+            standing +
+              directStandingDelta(
+                deliveryOutcome.fulfilled,
+                deliveryOutcome.deliveredOnTime,
+              ),
           );
           working = {
             ...working,
@@ -545,6 +608,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               },
             },
           };
+          working = recordBuyerSale(
+            working,
+            channelId,
+            Math.max(0, channelRevenue - labourCents),
+          );
           return {
             state: working,
             code: 'OK',
@@ -602,10 +670,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           ...(priorSales?.counterpartyStanding?.[channelId] === undefined
             ? {}
             : { counterpartyScore: standing }),
-          deliveryMissPenaltyCents: deliveryMissPenaltyCents(
-            state.programsState?.funds,
-            channelId,
-          ),
+          deliveryMissPenaltyCents: buyerStanding.deliveryMissPenaltyCents,
         }).priceCentsPerUnit;
         const price = Math.round(
           settledPrice * (1 + certificationOutcome.premiumPct / 100),
@@ -660,7 +725,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const nextStanding = clampStanding(
-            standing + directStandingDelta(true, true),
+            standing +
+              directStandingDelta(
+                deliveryOutcome.fulfilled,
+                deliveryOutcome.deliveredOnTime,
+              ),
           );
           working = {
             ...working,
@@ -684,6 +753,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               },
             },
           };
+          working = recordBuyerSale(working, channelId, sale.revenueCents);
           return {
             state: working,
             code: 'OK',

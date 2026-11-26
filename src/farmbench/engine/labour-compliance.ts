@@ -138,7 +138,7 @@ export const PPE_PROFILES: Readonly<
 };
 
 /** Employed headcount that can be issued PPE. */
-export function ppeEligibleWorkers(state: FarmState): number {
+function ppeEligibleWorkers(state: FarmState): number {
   return state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
 }
 
@@ -194,8 +194,7 @@ export function labourFilingAnnualLiabilityCents(
     requirement.dailyPenaltyCents,
     requirement.penaltyCapCents,
   );
-  const followUp =
-    lateDays > 0 ? labourFollowUpPenaltyCents(requirement) : 0;
+  const followUp = lateDays > 0 ? labourFollowUpPenaltyCents(requirement) : 0;
   return Math.min(requirement.penaltyCapCents, initial + followUp);
 }
 
@@ -368,7 +367,10 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
       requirement.penaltyCapCents,
     );
     if (chargedCents <= 0) continue;
-    charge(`Overdue unfiled labour obligation: ${requirement.id}`, chargedCents);
+    charge(
+      `Overdue unfiled labour obligation: ${requirement.id}`,
+      chargedCents,
+    );
     obligations.push({
       filingId: requirement.id,
       yearIndex: state.clock.yearIndex,

@@ -203,6 +203,16 @@ describe('C2-02 planter depth, target population and replant', () => {
       ...run.state,
       clock: { ...run.state.clock, day: 60, phase: 'morning' as const },
       fields: [{ ...field, cropStand: failed }],
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-SEED-REPLANT',
+          productId: 'seed-corn',
+          unit: 'seeds',
+          quantity: 33_500 * field.acres,
+          valueCents: 1_000_000,
+        },
+      ],
     };
     const denied = createPlantingWorkOrder(
       state,

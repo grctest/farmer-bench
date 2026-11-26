@@ -631,9 +631,7 @@ export function replantFeasibleForDay(
   return replantFeasible({
     remainingSeasonGdd: remainingSeasonGddForDay(day),
     cropGddToMaturity,
-    ...(safetyMarginPct === undefined
-      ? {}
-      : { safetyMarginPct }),
+    ...(safetyMarginPct === undefined ? {} : { safetyMarginPct }),
   });
 }
 

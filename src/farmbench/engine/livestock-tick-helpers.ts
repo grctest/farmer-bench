@@ -1,4 +1,5 @@
 /** Cohesive per-herd tick steps split from livestock-tick.ts (CS-01). */
+import { uniqueNoticeId } from '../core/ids.ts';
 import { dairyDryOffDue } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { dailyMilkKg, missedMilkingFactor } from './dairy-operations.ts';
@@ -46,7 +47,10 @@ export function applyFoxRaid(input: {
     const taken = Math.max(1, Math.ceil(herd.head * FOX_RAID_TAKE_SHARE));
     headAfterFox = Math.max(0, herd.head - taken);
     notices.push({
-      id: `NOTICE-FOX-${herd.id}-${clock.yearIndex}-${clock.day}`,
+      id: uniqueNoticeId(
+        `NOTICE-FOX-${herd.id}-${clock.yearIndex}-${clock.day}`,
+        notices,
+      ),
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,
@@ -57,7 +61,10 @@ export function applyFoxRaid(input: {
   const ranging = (herd.housing ?? 'confined') === 'range';
   if (night && foxRaid && foxProofed) {
     notices.push({
-      id: `NOTICE-PROOFED-${herd.id}-${clock.yearIndex}-${clock.day}`,
+      id: uniqueNoticeId(
+        `NOTICE-PROOFED-${herd.id}-${clock.yearIndex}-${clock.day}`,
+        notices,
+      ),
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,
@@ -100,7 +107,10 @@ export function diseasePenalties(input: {
     diseaseHealthPenalty = 1;
     diseaseMortality = CONFINED_OUTBREAK_MORTALITY_PER_DAY;
     notices.push({
-      id: `NOTICE-DISEASE-${herdId}-${clock.yearIndex}-${clock.day}`,
+      id: uniqueNoticeId(
+        `NOTICE-DISEASE-${herdId}-${clock.yearIndex}-${clock.day}`,
+        notices,
+      ),
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,
@@ -339,7 +349,7 @@ export function herdSufficiency(input: {
       : 1;
   const layerCycle =
     herd.speciesId === 'layer' && herd.poultryCycle !== undefined
-      ? layerProductionFactor(herd)
+      ? layerProductionFactor(herd, clock)
       : null;
   return {
     deficiency,

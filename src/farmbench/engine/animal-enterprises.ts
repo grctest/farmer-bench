@@ -5,6 +5,7 @@
  * prices and post their costs through the ledger. State is additive, so farms
  * that never build a pond or clip wool remain byte-identical.
  */
+import { PROVISIONAL_REGISTER } from '../catalog/provisional.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
@@ -30,6 +31,49 @@ export const FISH_FEED_CENTS_PER_FINGERLING = 100;
 export const FISH_GROWTH_DAYS = 120;
 export const FISH_LB_PER_FINGERLING = 1.5;
 export const FISH_CENTS_PER_LB = 180;
+
+/**
+ * Catalog provisional binding for the fish price. The engine fallback is used
+ * only until the catalog entry lands; both paths publish the same constantId
+ * so a catalog change becomes the single price authority without a code edit.
+ */
+export const FISH_PROVISIONAL_PRICE = {
+  constantId: 'fish-cents-per-lb',
+  owner: 'animal-enterprises',
+  issue: 'fish-price-unverified',
+  limitation:
+    'The fish price is a provisional estimate until a sourced catalog entry is registered.',
+} as const;
+
+/** One shared provisional price readout, sourced from the catalog when bound. */
+export function fishProvisionalPrice(): {
+  readonly centsPerLb: number;
+  readonly source: 'catalog' | 'provisional';
+  readonly constantId: string;
+  readonly limitation: string;
+} {
+  const catalogEntry = PROVISIONAL_REGISTER.find(
+    (entry) => entry.constantId === FISH_PROVISIONAL_PRICE.constantId,
+  );
+  if (catalogEntry !== undefined) {
+    const catalogPrice = Number.parseFloat(catalogEntry.value);
+    if (Number.isFinite(catalogPrice) && catalogPrice > 0) {
+      return {
+        centsPerLb: Math.round(catalogPrice),
+        source: 'catalog',
+        constantId: catalogEntry.constantId,
+        limitation:
+          catalogEntry.limitation ?? FISH_PROVISIONAL_PRICE.limitation,
+      };
+    }
+  }
+  return {
+    centsPerLb: FISH_CENTS_PER_LB,
+    source: 'provisional',
+    constantId: FISH_PROVISIONAL_PRICE.constantId,
+    limitation: FISH_PROVISIONAL_PRICE.limitation,
+  };
+}
 export const FISH_GRADE_MULTIPLIER: Readonly<Record<string, number>> = {
   A: 1.1,
   B: 1,
@@ -152,7 +196,9 @@ export function shearWool(
   herdId: string,
   clock: SimClock,
 ): AnimalEnterpriseResult {
-  const index = state.livestock.findIndex((herd) => herd.id === herdId);
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
   const herd = state.livestock[index];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   if (herd.speciesId !== 'sheep') {
@@ -381,10 +427,20 @@ export function buildFishPond(
   }
   const field = state.fields.find((entry) => entry.id === fieldId);
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  const parcel = state.land?.parcels.find(
+    (entry) => entry.parcelId === field.parcelId,
+  );
+  if (parcel !== undefined && parcel.tenure !== 'owned') {
+    return {
+      ok: false,
+      code: 'FIELD_NOT_OWNED',
+      enablingTool: 'buy_land',
+    };
+  }
   if (field.energyUse !== undefined || field.enterpriseUse !== undefined) {
     return { ok: false, code: 'FIELD_UNAVAILABLE' };
   }
-  if (ponds.some((pond) => pond.fieldId === fieldId)) {
+  if (ponds.some((candidate) => candidate.fieldId === fieldId)) {
     return { ok: false, code: 'FIELD_ALREADY_PONDED' };
   }
   if (acres > field.acres) return { ok: false, code: 'CAPACITY_EXCEEDED' };
@@ -449,7 +505,7 @@ export function stockFishPond(
   clock: SimClock,
 ): AnimalEnterpriseResult {
   const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
-  const index = ponds.findIndex((pond) => pond.id === pondId);
+  const index = ponds.findIndex((candidate) => candidate.id === pondId);
   const pond = ponds[index];
   if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (pond.fingerlings !== undefined) {
@@ -532,18 +588,18 @@ export function harvestFishPond(
     return {
       ok: false,
       code: 'WORK_ORDER_REQUIRED',
-      enablingTool: 'start_fish_harvest_work_order',
+      enablingTool: 'harvest_fish_pond',
     };
   }
   if (
     order.operation !== 'harvest' ||
     order.fieldId !== pond.fieldId ||
-    !['proposed', 'reserved', 'active'].includes(order.status)
+    order.status !== 'active'
   ) {
     return {
       ok: false,
-      code: 'INVALID_WORK_ORDER',
-      enablingTool: 'start_fish_harvest_work_order',
+      code: 'WORK_ORDER_NOT_ACTIVE',
+      enablingTool: 'activate_work_order',
     };
   }
   const status = fishPondStatus(pond, clock);
@@ -557,7 +613,9 @@ export function harvestFishPond(
   if (quantityLb <= 0) return { ok: false, code: 'NO_SURVIVORS' };
   const grade = fishGrade(pond.healthPct);
   const valueCents = Math.round(
-    quantityLb * FISH_CENTS_PER_LB * (FISH_GRADE_MULTIPLIER[grade] ?? 1),
+    quantityLb *
+      fishProvisionalPrice().centsPerLb *
+      (FISH_GRADE_MULTIPLIER[grade] ?? 1),
   );
   const lotId = uniqueNoticeId(
     `FISH-${pondId}-${clock.yearIndex}-${clock.day}`,
@@ -704,13 +762,15 @@ export function sellFish(
     const take = Math.min(remaining, lot.quantity);
     remaining -= take;
     const perLb =
-      lot.quantity > 0 ? lot.valueCents / lot.quantity : FISH_CENTS_PER_LB;
+      lot.quantity > 0
+        ? lot.valueCents / lot.quantity
+        : fishProvisionalPrice().centsPerLb;
     const settledPerLb = settledLotPriceCents({
       quantity: take,
       valueCents: lot.valueCents,
       valueCentsPerUnit: perLb,
       grade: 'US No. 1',
-      marketPriceCentsPerUnit: FISH_CENTS_PER_LB,
+      marketPriceCentsPerUnit: fishProvisionalPrice().centsPerLb,
     }).priceCentsPerUnit;
     revenueCents += Math.max(0, Math.round(settledPerLb * take));
     if (take >= lot.quantity) inventory.splice(index, 1);

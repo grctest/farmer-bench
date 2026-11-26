@@ -275,8 +275,21 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
       ...run,
       state: {
         ...run.state,
-        clock: clockAtTick(300 * 4),
+        clock: clockAtTick(0),
         livestock: [herd],
+        extendedSystems: {
+          ...run.state.extendedSystems,
+          compliance: {
+            filings: run.state.extendedSystems?.compliance?.filings ?? 0,
+            ...run.state.extendedSystems?.compliance,
+            manureFacilities: [
+              {
+                instanceId: 'MF-TEST-COMMERCIAL',
+                facilityId: 'facility_swine_finisher_commercial',
+              },
+            ],
+          },
+        },
       },
     });
     const applied = await invokeTool(session, 'apply_manure', {
@@ -298,7 +311,7 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     });
     expect(
       ((applied.data as { warnings: string[] }).warnings ?? []).some(
-        (warning) => warning.startsWith('winter_rule:snow_covered_ground'),
+        (warning) => warning.startsWith('winter_rule:frozen_ground'),
       ),
     ).toBe(true);
   });

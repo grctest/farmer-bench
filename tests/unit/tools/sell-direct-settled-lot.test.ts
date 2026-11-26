@@ -61,11 +61,12 @@ async function sell(session: Awaited<ReturnType<typeof sessionWithPotatoLot>>) {
 }
 
 describe('sell_direct settled-lot pricing', () => {
-  test('a graded lot settles above the market quote at its book value', async () => {
+  test('a graded lot settles at the market quote, capped below its book value', async () => {
     const { data, cashBefore, cashAfter, state } = await sell(
       await sessionWithPotatoLot('A'),
     );
-    expect(data.priceCentsPerUnit).toBeGreaterThanOrEqual(3_000);
+    expect(data.priceCentsPerUnit).toBe(1332);
+    expect(data.priceCentsPerUnit).toBeLessThan(LOT_VALUE_CENTS / LOT_QUANTITY);
     expect(data.revenueCents).toBe(
       Math.round(data.priceCentsPerUnit * LOT_QUANTITY),
     );
@@ -119,9 +120,9 @@ describe('sell_direct settled-lot pricing', () => {
   test('an ungraded lot keeps the direct-channel market price', async () => {
     const graded = await sell(await sessionWithPotatoLot('A'));
     const ungraded = await sell(await sessionWithPotatoLot(null));
+    expect(ungraded.data.priceCentsPerUnit).toBe(graded.data.priceCentsPerUnit);
     expect(ungraded.data.priceCentsPerUnit).toBeLessThan(
-      graded.data.priceCentsPerUnit,
+      LOT_VALUE_CENTS / LOT_QUANTITY,
     );
-    expect(ungraded.data.priceCentsPerUnit).toBeLessThan(3_000);
   });
 });

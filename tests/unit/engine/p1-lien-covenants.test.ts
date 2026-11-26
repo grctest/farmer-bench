@@ -34,6 +34,10 @@ describe('P1 lien sale guards', () => {
     expect(pledge.code).toBe('OK');
     const blocked = await invokeTool(session, 'sell_machine', { machineId });
     expect(blocked.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    const paid = await invokeTool(session, 'pay_off_lien', {
+      collateralId: machineId,
+    });
+    expect(paid.code).toBe('OK');
     const released = await invokeTool(session, 'release_lien', {
       collateralId: machineId,
     });

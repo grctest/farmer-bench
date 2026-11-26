@@ -319,7 +319,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                   direction: 'debit',
                   amountCents: feePaidCents,
                 },
-                { accountId: 'cash', direction: 'credit', amountCents: feePaidCents },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: feePaidCents,
+                },
               ],
             );
           }
@@ -558,7 +562,8 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             code: 'UNKNOWN_COLLATERAL',
             data: {
               collateralId,
-              reason: 'collateral must resolve to a real machine, structure or lot',
+              reason:
+                'collateral must resolve to a real machine, structure or lot',
               ignoredArgs,
             },
           };
@@ -760,7 +765,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'debit',
               amountCents: payoffCents,
             },
-            { accountId: 'cash', direction: 'credit', amountCents: payoffCents },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: payoffCents,
+            },
           ],
         );
         return {

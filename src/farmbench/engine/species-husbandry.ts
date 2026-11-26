@@ -9,8 +9,17 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { checkLivestockSaleAllowed } from './livestock-health.ts';
+import { layerProductionFactor } from './poultry.ts';
 import type { SpeciesDetailState } from './state/herd-state.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
+
+declare module './state/herd-state.ts' {
+  interface HerdPredationState {
+    readonly guardianWalkYearIndex?: number;
+    readonly guardianWalkDay?: number;
+  }
+}
 
 /** Egg units credited per collected dozen. */
 const EGG_UNITS_PER_DOZEN = 12;
@@ -140,7 +149,11 @@ export type SpeciesChoreResult =
       readonly state: FarmState;
       readonly data: { readonly herdId: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Record<string, unknown>;
+    };
 
 /** Animal species ids that map to each supported detail kind. */
 function detailKindFor(speciesId: string): SpeciesDetailState['kind'] | null {
@@ -178,7 +191,7 @@ export function performSpeciesChore(
     -readonly [K in keyof SpeciesDetailState]?: SpeciesDetailState[K];
   } = { kind };
   let careState = state;
-  let productUnits = herd.productUnits ?? 0;
+  const productUnits = herd.productUnits ?? 0;
   if (choreId === 'check_brooder') {
     patch.brooderTempC = Math.max(
       20,
@@ -200,11 +213,45 @@ export function performSpeciesChore(
     ) {
       return { ok: false, code: 'PRECONDITION_FAILED' };
     }
-    const dozens = Math.max(0, Math.round(herd.head * 0.08));
+    // Eggs are minted only by the nightly production tick from an active
+    // laying batch. Collection books that accrual; it never creates units.
+    const laying = layerProductionFactor(herd, clock);
+    if (herd.speciesId !== 'layer' || laying.layingHead <= 0) {
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        data: { reason: 'no active laying batch' },
+      };
+    }
+    const eligibility = checkLivestockSaleAllowed(
+      herd.id,
+      herd.treatments ?? [],
+      clock.ticks,
+    );
+    if (!eligibility.allowed) {
+      return {
+        ok: false,
+        code: 'WITHDRAWAL_BLOCKED',
+        data: {
+          withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
+        },
+      };
+    }
+    const available = Math.max(0, Math.floor(herd.productUnits ?? 0));
+    const dozens = Math.min(
+      Math.floor(available / EGG_UNITS_PER_DOZEN),
+      Math.floor((laying.layingHead * 0.08 * 100) / 100),
+    );
+    if (dozens <= 0) {
+      return {
+        ok: false,
+        code: 'INSUFFICIENT_PRODUCTION',
+        data: { reason: 'no accrued egg units to collect' },
+      };
+    }
     patch.eggsCollectedDozens = (detail.eggsCollectedDozens ?? 0) + dozens;
     patch.lastEggCollectYearIndex = clock.yearIndex;
     patch.lastEggCollectDay = clock.day;
-    productUnits += dozens * EGG_UNITS_PER_DOZEN;
   } else if (choreId === 'hoof_check') {
     patch.lastHoofCheckYearIndex = clock.yearIndex;
     patch.lastHoofCheckDay = clock.day;
@@ -216,6 +263,37 @@ export function performSpeciesChore(
   } else if (choreId === 'walk_guardian_dogs') {
     patch.lastGuardianWalkYearIndex = clock.yearIndex;
     patch.lastGuardianWalkDay = clock.day;
+    // A walk refreshes a guardian animal already installed as a predator
+    // control, restoring its efficacy in the same risk product the Night
+    // predation pass reads. The stamp also publishes the walk to readouts.
+    const controls = herd.predation?.controls ?? [];
+    const refreshed = controls.some(
+      (control) => control.controlId === 'guardian_dog',
+    )
+      ? controls.map((control) =>
+          control.controlId === 'guardian_dog'
+            ? { ...control, conditionPct: 100 }
+            : control,
+        )
+      : controls;
+    if (herd.predation !== undefined) {
+      careState = {
+        ...careState,
+        livestock: careState.livestock.map((candidate) =>
+          candidate.id === herdId && candidate.predation !== undefined
+            ? {
+                ...candidate,
+                predation: {
+                  ...candidate.predation,
+                  controls: refreshed,
+                  guardianWalkYearIndex: clock.yearIndex,
+                  guardianWalkDay: clock.day,
+                },
+              }
+            : candidate,
+        ),
+      };
+    }
   }
   const careHerd = careState.livestock[index] ?? herd;
   const livestock = [...careState.livestock];
@@ -261,6 +339,34 @@ export function performSpeciesChore(
     },
     data: { herdId, costCents: profile.costCents },
   };
+}
+
+/**
+ * Freshness-backed guardian-walk efficacy. A walked guardian dog holds its
+ * published control efficacy for the current year; a stale walk decays it.
+ * Consumed by the Night predation risk product.
+ */
+export function guardianWalkReduction(
+  herd: HerdState,
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  const stamp = herd.predation;
+  const day =
+    stamp?.guardianWalkYearIndex === undefined ||
+    stamp.guardianWalkDay === undefined
+      ? undefined
+      : stamp.guardianWalkYearIndex * 365 + stamp.guardianWalkDay;
+  if (day === undefined) return 0;
+  const ageDays = Math.max(0, clock.yearIndex * 365 + clock.day - day);
+  const freshness = Math.max(0, 1 - ageDays / 30);
+  const guardian = (stamp?.controls ?? []).find(
+    (control) => control.controlId === 'guardian_dog',
+  );
+  const installed =
+    guardian === undefined
+      ? 0.55
+      : Math.min(1, guardian.conditionPct / 100) * 0.55;
+  return Math.round(installed * freshness * 1000) / 1000;
 }
 
 /** Chores whose interval has elapsed for any eligible herd. */

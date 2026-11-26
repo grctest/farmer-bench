@@ -135,7 +135,7 @@ export function applyTileRepairCompletion(
   completedClock: SimClock,
 ): FarmState {
   const fieldIndex = state.fields.findIndex(
-    (field) => field.id === order.fieldId,
+    (candidate) => candidate.id === order.fieldId,
   );
   const field = state.fields[fieldIndex];
   if (field === undefined || field.drainage === undefined) return state;

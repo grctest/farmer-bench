@@ -1,17 +1,47 @@
 /** V6 livestock sales, value write-down, movement-gate and apiary-ID regressions. */
 import { describe, expect, test } from 'bun:test';
-import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
-import { processorCapacityForState, processorWeightBounds, auctionSpreadFractionForState } from '../src/farmbench/engine/livestock-processing.ts';
-import { certificateForHerd, appendHerdMovement } from '../src/farmbench/engine/livestock-movements.ts';
-import { livestockSaleEnablingTool, livestockSaleGate } from '../src/farmbench/engine/livestock-sale-gate.ts';
-import type { HerdState } from '../src/farmbench/engine/state/herd-state.ts';
-import type { FarmState } from '../src/farmbench/engine/state/types.ts';
-import { removeHeadAndValue } from '../src/farmbench/engine/livestock-value.ts';
-import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
-import { honeyTradeBlocked } from '../src/farmbench/tools/livestock/registry-apiary-harvest.ts';
-import { withHiveMoveStressNotice } from '../src/farmbench/tools/livestock/registry-apiary-upkeep.ts';
-import { manageBees } from '../src/farmbench/tools/livestock/registry-livestock-bees.ts';
-import { buyLivestock, sellLivestockProduct } from '../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { pairedDisposalClear } from '../../src/farmbench/engine/care.ts';
+import { purchaseLactationDay } from '../../src/farmbench/engine/dairy-operations.ts';
+import { writeHerdCalvingGenetics } from '../../src/farmbench/engine/livestock-cohorts.ts';
+import {
+  weanedCalfProductId,
+  weanedHeadPremiumCents,
+} from '../../src/farmbench/engine/livestock-growth.ts';
+import {
+  disposalClock,
+  staleDisposalClock,
+} from '../../src/farmbench/engine/livestock-husbandry.ts';
+import {
+  appendHerdMovement,
+  certificateForHerd,
+} from '../../src/farmbench/engine/livestock-movements.ts';
+import {
+  auctionBidsForState,
+  auctionSpreadFractionForState,
+  processorCapacityForState,
+  processorWeightBounds,
+} from '../../src/farmbench/engine/livestock-processing.ts';
+import {
+  livestockResidueTest,
+  livestockSaleEnablingTool,
+  livestockSaleGate,
+  lotFoodSafetyBlock,
+} from '../../src/farmbench/engine/livestock-sale-gate.ts';
+import {
+  removeHeadAndValue,
+  weanedHerdNavCents,
+} from '../../src/farmbench/engine/livestock-value.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import type { HerdState } from '../../src/farmbench/engine/state/herd-state.ts';
+import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import { honeyTradeBlocked } from '../../src/farmbench/tools/livestock/registry-apiary-harvest.ts';
+import { withHiveMoveStressNotice } from '../../src/farmbench/tools/livestock/registry-apiary-upkeep.ts';
+import { manageBees } from '../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
+import {
+  buyLivestock,
+  sellLivestockProduct,
+} from '../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -80,7 +110,9 @@ describe('one-writer herd value removal', () => {
     });
     const result = removeHeadAndValue(batched, 5);
     expect(result.herd.head).toBe(5);
-    expect(result.herd.cohorts?.reduce((sum, row) => sum + row.head, 0)).toBe(5);
+    expect(result.herd.cohorts?.reduce((sum, row) => sum + row.head, 0)).toBe(
+      5,
+    );
     expect(result.herd.poultryCycle?.batches[0]?.birdCount).toBe(5);
   });
 });
@@ -143,12 +175,12 @@ describe('movement certificates and gate order', () => {
     );
     expect(result.code).toBe('QUARANTINE_BLOCK');
     expect(result.state).toBe(state);
-    expect(result.data.enablingTool).toBe(
+    expect((result.data as Record<string, unknown>)['enablingTool']).toBe(
       'manage_livestock action:standstill_status',
     );
-    expect(
-      livestockSaleEnablingTool('CERTIFICATE_REQUIRED'),
-    ).toBe('manage_livestock action:movement');
+    expect(livestockSaleEnablingTool('CERTIFICATE_REQUIRED')).toBe(
+      'manage_livestock action:movement',
+    );
   });
 
   test('sale gate reports fine idempotently for a persisted evasion', () => {
@@ -193,12 +225,16 @@ describe('state-derived processor and auction economics', () => {
     const state = baseState();
     const capacity = processorCapacityForState(state);
     expect(capacity.dailyCapacityHead).toBeGreaterThan(0);
-    expect(capacity.remainingToday).toBe(capacity.dailyCapacityHead - capacity.usedToday);
+    expect(capacity.remainingToday).toBe(
+      capacity.dailyCapacityHead - capacity.usedToday,
+    );
     expect(processorWeightBounds({ weight_kg: 500 }, 0)).toEqual({
       minWeightKg: 300,
       maxWeightKg: 700,
     });
-    expect(processorWeightBounds({ min_weight_kg: 10, max_weight_kg: 20 }, 80)).toEqual({
+    expect(
+      processorWeightBounds({ min_weight_kg: 10, max_weight_kg: 20 }, 80),
+    ).toEqual({
       minWeightKg: 10,
       maxWeightKg: 20,
     });
@@ -226,7 +262,7 @@ describe('honey trade and apiary identities', () => {
           },
           honeyWithdrawalUntilTick: state.clock.ticks + 4,
         },
-      ] as FarmState['apiary'],
+      ] as unknown as FarmState['apiary'],
     };
     expect(honeyTradeBlocked(withHold, 'honey_extracted')?.code).toBe(
       'HONEY_WITHDRAWAL_ACTIVE',
@@ -241,7 +277,11 @@ describe('honey trade and apiary identities', () => {
   });
 
   test('colony ids use a high-water mark after a loss', () => {
-    const established = manageBees(baseState(), { action: 'establish' }, { catalog });
+    const established = manageBees(
+      baseState(),
+      { action: 'establish' },
+      { catalog },
+    );
     expect(established.code).toBe('OK');
     const firstId = established.state.apiary[0]?.colony.id;
     expect(firstId).toBe('B-001');
@@ -253,18 +293,14 @@ describe('honey trade and apiary identities', () => {
 
   test('hive-move notices never reuse an id in one tick', () => {
     const state = baseState();
-    const first = withHiveMoveStressNotice(
-      [],
-      state.clock,
-      'B-001',
-      { healthLoss: 1, note: 'unbriefed move' },
-    );
-    const second = withHiveMoveStressNotice(
-      first,
-      state.clock,
-      'B-001',
-      { healthLoss: 1, note: 'second move' },
-    );
+    const first = withHiveMoveStressNotice([], state.clock, 'B-001', {
+      healthLoss: 1,
+      note: 'unbriefed move',
+    });
+    const second = withHiveMoveStressNotice(first, state.clock, 'B-001', {
+      healthLoss: 1,
+      note: 'second move',
+    });
     expect(second[0]?.id).not.toBe(second[1]?.id);
   });
 });
@@ -285,13 +321,232 @@ describe('livestock purchase trust boundary', () => {
       { catalog, seed: 'v6-buy' },
     );
     expect(result.code).toBe('OK');
-    expect(result.data.ignoredArgs).toContain('ageDays');
-    expect(result.data.ignoredArgs).toContain('daysBred');
-    expect(result.data.bred).toBe(false);
+    expect((result.data as Record<string, unknown>)['ignoredArgs']).toContain(
+      'ageDays',
+    );
+    expect((result.data as Record<string, unknown>)['bred']).toBe(false);
+    expect(
+      (result.data as Record<string, unknown>)['parturitionId'],
+    ).toBeUndefined();
     const bought = result.state.livestock.find(
-      (candidate) => candidate.id === result.data.herdId,
+      (candidate) =>
+        candidate.id === (result.data as Record<string, unknown>)['herdId'],
     );
     expect(bought?.daysSinceBirth).not.toBe(900);
     expect(bought?.breeding?.status).not.toBe('bred');
+  });
+
+  test('lactation day is bounded and a bred purchase schedules parturition', () => {
+    expect(
+      purchaseLactationDay({
+        speciesId: 'dairy_cow',
+        lactating: true,
+        lactationDay: 900,
+      }),
+    ).toBe(305);
+    expect(purchaseLactationDay({ speciesId: 'layer', lactating: true })).toBe(
+      0,
+    );
+    const result = buyLivestock(
+      baseState(),
+      {
+        speciesId: 'dairy_cow',
+        head: 1,
+        daysBred: 200,
+        lactating: true,
+        lactationDay: 900,
+      },
+      { catalog, seed: 'v6-lactation' },
+    );
+    expect(result.code).toBe('OK');
+    expect((result.data as Record<string, unknown>)['lactationDay']).toBe(305);
+    expect(
+      (result.data as Record<string, unknown>)['parturitionId'],
+    ).toBeDefined();
+  });
+});
+
+describe('cross-call sale value and food-safety wiring', () => {
+  test('gate publishes the one weaned-head premium and NAV basis', () => {
+    const state = baseState();
+    const weaned = herd({
+      speciesId: 'beef_cow_calf',
+      head: 6,
+      valueCents: 1_200,
+      weanedHead: 4,
+    });
+    const withWeaned: FarmState = {
+      ...state,
+      livestock: [weaned, ...state.livestock.slice(1)],
+    };
+    const gate = livestockSaleGate(withWeaned, {
+      herd: weaned,
+      ordinal: state.clock.yearIndex * 365 + state.clock.day,
+      currentTick: state.clock.ticks,
+    });
+    expect(gate.weanedHead).toBe(4);
+    expect(gate.weanedHeadPremiumCents).toBe(
+      weanedHeadPremiumCents('beef_cow_calf', 4),
+    );
+    expect(gate.weanedCalfProductId).toBe(weanedCalfProductId('beef_cow_calf'));
+    expect(gate.navCents).toBe(weanedHerdNavCents(weaned));
+  });
+
+  test('quarantined and unsafe lots are blocked before settlement', () => {
+    expect(
+      lotFoodSafetyBlock([
+        {
+          id: 'LOT-Q',
+          productId: 'milk',
+          quantity: 1,
+          unit: 'lb',
+          valueCents: 10,
+          quarantined: true,
+        },
+      ]),
+    ).toMatchObject({ code: 'LOT_QUARANTINED', lotId: 'LOT-Q' });
+    expect(
+      lotFoodSafetyBlock([
+        {
+          id: 'LOT-WET',
+          productId: 'grain',
+          quantity: 1,
+          unit: 'bu',
+          valueCents: 10,
+          moisturePct: 22,
+        },
+      ]),
+    ).toMatchObject({ code: 'FEED_SAFETY_HOLD', assay: 'contaminated' });
+  });
+
+  test('auction spread is read from state, never from the caller', () => {
+    const state = baseState();
+    const ladder = auctionBidsForState(state, {
+      head: 1,
+      priceCentsPerHead: 10_000,
+      seedDraws: [0.25, 0.5, 0.75],
+    });
+    expect(ladder.spreadFraction).toBe(auctionSpreadFractionForState(state));
+    expect(
+      auctionBidsForState(state, {
+        head: 1,
+        priceCentsPerHead: 10_000,
+        seedDraws: [0.25, 0.5, 0.75],
+      }).bids,
+    ).toEqual(ladder.bids);
+  });
+
+  test('ET calves inherit the donor genotype', () => {
+    const state = baseState();
+    const donorEpds = { weaning_weight: 12, calving_ease: 3 };
+    const donorHerd = herd({
+      id: 'H-ET-DAM',
+      speciesId: 'beef_cow_calf',
+      embryoDonorGenetics: {
+        herdId: 'H-ET-DONOR',
+        epds: donorEpds,
+        inbreedingPct: 2,
+      },
+    });
+    const written = writeHerdCalvingGenetics(state, donorHerd, 1, {
+      seed: 'v6-et',
+    });
+    expect(written.records[0]?.epds).toMatchObject(donorEpds);
+    expect(written.records[0]?.damId).toBe('H-ET-DONOR');
+    expect(written.records[0]?.inbreedingCoefficient).toBe(2);
+  });
+
+  test('paired disposal clears one carcass per disposal task', () => {
+    expect(pairedDisposalClear([10, 12], [13]).remainingDeaths).toEqual([12]);
+    const clock = disposalClock({
+      deathOrdinals: [10, 12],
+      disposeOrdinals: [13],
+      clockOrdinal: 20,
+      conditionSeverity: 1,
+    });
+    expect(clock.code).toBe('DISPOSAL_LATE');
+    const stale = staleDisposalClock(
+      {
+        id: 'H-TEST',
+        movements: [
+          { id: 'D1', kind: 'death', yearIndex: 0, day: 10 },
+          { id: 'D2', kind: 'death', yearIndex: 0, day: 12 },
+        ],
+        care: {
+          recentTasks: [
+            {
+              id: 'DISP',
+              task: 'dispose',
+              yearIndex: 0,
+              day: 13,
+              note: 'disposed',
+            },
+          ],
+        },
+        healthPct: 20,
+      } as unknown as Pick<
+        HerdState,
+        'id' | 'movements' | 'care' | 'healthPct' | 'disease'
+      >,
+      20,
+    );
+    expect(stale).not.toBeNull();
+  });
+});
+
+describe('deterministic residue gate', () => {
+  test('one lot draw is stable across day and phase', () => {
+    const state = baseState();
+    const lots = [
+      {
+        id: 'LOT-RESIDUE',
+        productId: 'milk',
+        quantity: 10,
+        unit: 'lb',
+        valueCents: 100,
+        origin: { herdId: 'H-TEST', yearIndex: 0, day: 1 },
+      },
+    ];
+    const input = {
+      state,
+      productId: 'milk',
+      lots,
+      seed: 'v6-residue',
+    };
+    const first = livestockResidueTest(input);
+    const later = livestockResidueTest({
+      ...input,
+      state: {
+        ...state,
+        clock: { ...state.clock, day: state.clock.day + 7, phase: 'night' },
+      },
+    });
+    expect(later).toEqual(first);
+  });
+
+  test('structural gate rejection leaves state untouched and names a tool', () => {
+    const state = baseState();
+    const quarantined = herd({
+      speciesId: 'dairy_cow',
+      disease: {
+        pathogen: 'foot_and_mouth',
+        severity: 0.5,
+        daysRemaining: 5,
+        quarantined: true,
+      },
+    });
+    const result = livestockSaleGate(
+      { ...state, livestock: [quarantined, ...state.livestock.slice(1)] },
+      {
+        herd: quarantined,
+        ordinal: state.clock.yearIndex * 365 + state.clock.day,
+        currentTick: state.clock.ticks,
+      },
+    );
+    expect(result.code).toBe('QUARANTINE_BLOCK');
+    expect(result.enablingTool).toBe(
+      'manage_livestock action:standstill_status',
+    );
+    expect(result.state.livestock[0]?.disease?.pathogen).toBe('foot_and_mouth');
   });
 });

@@ -6,8 +6,7 @@ import {
   isSecurityControlId,
   raiseSecurityAlarm,
   runSecurityPatrol,
-  securityAlerts,
-  theftDeterrenceFactor,
+  securityStatusView,
 } from '../../engine/farm-security.ts';
 import {
   asRecord,
@@ -114,12 +113,7 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: {
-          controls: state.extendedSystems?.security?.controls ?? [],
-          alarms: state.extendedSystems?.security?.alarms ?? [],
-          openAlarms: securityAlerts(state).length,
-          theftDeterrenceFactor: theftDeterrenceFactor(state),
-        },
+        data: securityStatusView(state),
       }),
     },
   },

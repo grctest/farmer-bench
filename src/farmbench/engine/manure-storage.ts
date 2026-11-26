@@ -109,6 +109,9 @@ export type ManureResult =
         readonly costCents: number;
         readonly lotId?: string;
         readonly nutrients?: NutrientApplication;
+        readonly freightCents?: number;
+        readonly revenueCents?: number;
+        readonly netProceedsCents?: number;
       };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
@@ -314,7 +317,10 @@ export function advanceManureStorageNight(
         notices: [
           ...next.notices,
           {
-            id: `NOTICE-MANURE-OVERFLOW-${clock.yearIndex}-${clock.day}-${facility.id}`,
+            id: uniqueNoticeId(
+              `NOTICE-MANURE-OVERFLOW-${clock.yearIndex}-${clock.day}-${facility.id}`,
+              next.notices,
+            ),
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
@@ -373,7 +379,14 @@ export function daysToFull(state: FarmState, facilityId: string): number {
   );
 }
 
-/** Hauls or exports manure, priced with the existing freight helper. */
+/** Published provisional manure price when no catalog product is registered. */
+export const MANURE_PROVISIONAL_CENTS_PER_KG = 1.2;
+
+/**
+ * Hauls or exports manure, priced with the existing freight helper. The sale
+ * price comes from one shared catalog/provisional accessor in the tool layer;
+ * freight is always charged separately and net proceeds are published.
+ */
 export function haulManure(
   state: FarmState,
   facilityId: string,
@@ -381,6 +394,7 @@ export function haulManure(
   distanceKm: number,
   clock: SimClock,
   sell: boolean,
+  priceCentsPerKg = MANURE_PROVISIONAL_CENTS_PER_KG,
 ): ManureResult {
   const current = manureStorageFor(state);
   const index = current?.facilities.findIndex(
@@ -401,7 +415,7 @@ export function haulManure(
   }
   const loads = Math.max(1, Math.ceil(kg / MANURE_KG_PER_LOAD));
   const costCents = freightCostCents(distanceKm, loads);
-  const revenueCents = sell ? Math.round(kg * 1.2) : 0;
+  const revenueCents = sell ? Math.round(kg * priceCentsPerKg) : 0;
   if (state.finance.cashCents + revenueCents < costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -461,6 +475,9 @@ export function haulManure(
     data: {
       id: record.id,
       costCents: costCents - revenueCents,
+      freightCents: costCents,
+      revenueCents,
+      netProceedsCents: revenueCents - costCents,
       ...(lotId === undefined ? {} : { lotId }),
     },
   };

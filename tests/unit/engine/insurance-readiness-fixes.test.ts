@@ -13,6 +13,10 @@ import {
   coinsurancePayoutCents,
   deductiblePayoutCents,
 } from '../../../src/farmbench/engine/non-crop-insurance.ts';
+import {
+  acreageReportKey,
+  programDocFiledKey,
+} from '../../../src/farmbench/engine/programs.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { insuranceToolEntries } from '../../../src/farmbench/tools/registry/insurance.ts';
 
@@ -157,7 +161,22 @@ describe('RF-5 RMA calendar wiring', () => {
       insuredAcres: 10,
     });
     expect(enrolled.code).toBe('OK');
-    const timely = invokeInsurance(enrolled.state, 'report_crop_loss', {
+    const documented: FarmState = {
+      ...enrolled.state,
+      programsState: {
+        applications: [
+          ...(enrolled.state.programsState?.applications ?? []),
+          acreageReportKey({
+            yearIndex: enrolled.state.clock.yearIndex,
+            crop: 'corn',
+            filedAcres: 10,
+          }),
+          programDocFiledKey('proof_of_loss:corn'),
+        ],
+        funds: enrolled.state.programsState?.funds ?? {},
+      },
+    };
+    const timely = invokeInsurance(documented, 'report_crop_loss', {
       policyId: 'POL-DATE',
       lossDay: 300,
       reportedDay: 301,
@@ -168,7 +187,7 @@ describe('RF-5 RMA calendar wiring', () => {
       'timely',
     );
 
-    const afterCutoff = invokeInsurance(enrolled.state, 'report_crop_loss', {
+    const afterCutoff = invokeInsurance(documented, 'report_crop_loss', {
       policyId: 'POL-DATE',
       lossDay: RMA_INSURANCE_DEADLINES.dec10CutoffDay + 1,
       reportedDay: RMA_INSURANCE_DEADLINES.dec10CutoffDay + 2,

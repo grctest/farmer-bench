@@ -35,7 +35,7 @@ function starter(): FarmState {
 }
 
 describe('v3 cross-file livestock wiring', () => {
-  test('adult purchase uses the shared birth date helper and a mature age', () => {
+  test('adult purchase uses the shared birth date helper with caller age ignored', () => {
     const bought = invoke('buy_livestock', starter(), {
       species: 'feedlot',
       head: 2,
@@ -46,7 +46,8 @@ describe('v3 cross-file livestock wiring', () => {
       (candidate) =>
         candidate.id === (bought.data as { herdId: string }).herdId,
     );
-    expect(herd?.daysSinceBirth).toBeGreaterThanOrEqual(450);
+    expect((bought.data as { ageDays: number | null }).ageDays).toBeNull();
+    expect(herd?.daysSinceBirth).toBeUndefined();
     for (const record of Object.values(
       bought.state.genetics?.records ?? {},
     ) as { bornYearIndex?: number; bornDay?: number }[]) {

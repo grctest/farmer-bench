@@ -12,7 +12,10 @@ import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { shouldDryOff, tankDumpNotice } from './dairy-operations.ts';
-import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import {
+  isRegisteredToolReference,
+  validateRegisteredToolReference,
+} from './enabling-tool-integrity.ts';
 import { farmPlanAlerts } from './farm-plan.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { buildFinancialReport } from './financial-report.ts';
@@ -1547,8 +1550,9 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
 export function noticeEnablingTool(code: string): string | undefined {
   const reference = NOTICE_TOOL_BY_CODE[code];
   if (reference === undefined) return undefined;
-  const validation = validateRegisteredToolReference(reference);
-  return validation.ok ? validation.tool : undefined;
+  return isRegisteredToolReference(reference)
+    ? validateRegisteredToolReference(reference).tool
+    : undefined;
 }
 
 /**

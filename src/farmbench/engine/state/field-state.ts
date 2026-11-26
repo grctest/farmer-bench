@@ -4,6 +4,7 @@
  * Owner: engine/state/. Sync: types.ts re-exports every symbol below; moving a symbol means updating the re-export list, not importers.
  */
 
+import type { PaddockState } from '../grazing.ts';
 import type { CropStand } from '../phenology.ts';
 import type { SoilState } from '../soil.ts';
 import type { SoilTestRecord } from '../soil-test.ts';
@@ -12,6 +13,7 @@ import type {
   ZonePlot,
 } from '../spatial-nutrients-spray-health.ts';
 import type { FieldDrainage } from '../tile-drainage.ts';
+import type { VriZoneSettlement } from '../variable-irrigation.ts';
 import type { FieldWeatherProfile } from '../weather.ts';
 import type {
   LimeIncorporationState,
@@ -33,6 +35,7 @@ export interface FieldState {
   readonly lengthM: number;
   readonly soilClass: string;
   readonly trafficable: boolean;
+  readonly trafficOverride?: boolean;
   readonly gddAccrued: number;
   readonly soil: SoilState;
   readonly soilTests?: readonly SoilTestRecord[];
@@ -81,6 +84,7 @@ export interface FieldState {
   readonly erosionLossKgHa?: number;
   /** Acres of this field managed as pasture rather than cropland. */
   readonly pastureAcres?: number;
+  readonly enrolledAcres?: number;
   /** Standing forage dry matter on pasture (kg/ha). */
   readonly forageKgHa?: number;
   /** Last pasture/forage cut on this field (the mower takes the flowers too). */
@@ -157,6 +161,7 @@ export interface FieldState {
   readonly pivotUniformityPct?: number;
   /** Crop-year ordinal (year*365+day) of the last armed frost-protection night. */
   readonly frostGuardOrdinal?: number;
+  readonly frostGuardSurvivalFactor?: number;
   /** Whole-field tillage strategy; absent means legacy conventional behaviour. */
   readonly tillageSystem?: TillageSystem;
   /** Bounded beneficial-insect releases active on this field. */
@@ -169,6 +174,8 @@ export interface FieldState {
   readonly perennialBlock?: PerennialBlockState;
   /** Optional companion-crop / cover-crop grazing state on this field. */
   readonly intercrop?: IntercropState;
+  /** Persisted rotational paddock view used by cover-crop grazing. */
+  readonly coverGrazingPaddock?: PaddockState;
   /** Land-use restriction from an enrolled conservation enterprise. */
   readonly enterpriseUse?: 'conservation_easement';
   /** Energy installation that has replaced cropping on this field. */
@@ -190,6 +197,7 @@ export interface FieldState {
     readonly zoneId: string;
     readonly factor: number;
   }[];
+  readonly vriSettlement?: readonly VriZoneSettlement[];
   /** Last digestate application, for bounded reporting. */
   readonly lastDigestateDay?: number;
   readonly lastDigestateYearIndex?: number;
@@ -199,6 +207,7 @@ export interface FieldState {
   readonly rainMmLast24h?: number;
   readonly rainMmLast48h?: number;
   readonly seasonPrecipMm?: number;
+  readonly burstUntilDay?: number;
 }
 
 /** Published whole-field tillage strategies. */

@@ -427,6 +427,22 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             ? state.clock.yearIndex
             : state.clock.yearIndex + 1;
         const prior = signedContractsFor(state)?.contracts ?? [];
+        const existing = prior.find(
+          (candidate) =>
+            candidate.programmeId === programmeId &&
+            candidate.status === 'signed',
+        );
+        if (existing !== undefined) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              ...terms,
+              contractId: existing.id,
+              alreadySigned: true,
+            },
+          };
+        }
         if (prior.length >= MAX_SIGNED_SPECIALTY_CONTRACTS) {
           return {
             state,

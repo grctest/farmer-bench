@@ -78,8 +78,21 @@ describe('W4 work-order planning seams', () => {
     const seedRate = catalog.crops.crops.find((crop) => crop.id === 'corn')
       ?.planting.seed_rates[0];
     if (seedRate === undefined) throw new TypeError('no corn seed rate');
+    const seeded: FarmState = {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'W4-CORN-SEED',
+          productId: 'seed-corn',
+          quantity: seedRate.quantity * field.acres,
+          unit: 'seeds',
+          valueCents: 1_000_000,
+        },
+      ],
+    };
     const result = createPlantingWorkOrder(
-      base,
+      seeded,
       {
         fieldId: field.id,
         cropId: 'corn',

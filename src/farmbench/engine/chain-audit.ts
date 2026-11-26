@@ -94,7 +94,7 @@ export function chainAuditTraceable(
 }
 
 /** Duty evidence derived from completed work and filed operations-log rows. */
-export function dutyEvidenceFor(
+function dutyEvidenceFor(
   state: FarmState,
   chainId: string,
   dutyId: string,
@@ -107,8 +107,7 @@ export function dutyEvidenceFor(
   return state.workOrders.some(
     (order) =>
       order.status === 'complete' &&
-      (order.operation === dutyId ||
-        duty.toolNames.includes(order.operation)),
+      (order.operation === dutyId || duty.toolNames.includes(order.operation)),
   );
 }
 
@@ -126,9 +125,7 @@ export function recordChainAudit(
   const chain = LIFECYCLE_CHAINS.find(
     (candidate) => candidate.id === input.chainId,
   );
-  const duty = chain?.duties.find(
-    (candidate) => candidate.id === input.dutyId,
-  );
+  const duty = chain?.duties.find((candidate) => candidate.id === input.dutyId);
   if (duty === undefined) return state;
   if (
     input.evidenceTool !== undefined &&
@@ -147,11 +144,11 @@ export function recordChainAudit(
         : 'missing';
   const records = state.chainAudit?.records ?? [];
   const duplicateIndex = records.findIndex(
-    (record) =>
-      record.chainId === input.chainId &&
-      record.dutyId === input.dutyId &&
-      record.yearIndex === state.clock.yearIndex &&
-      record.day === state.clock.day,
+    (entry) =>
+      entry.chainId === input.chainId &&
+      entry.dutyId === input.dutyId &&
+      entry.yearIndex === state.clock.yearIndex &&
+      entry.day === state.clock.day,
   );
   const record: ChainAuditRecordState = {
     id:

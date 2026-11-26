@@ -147,16 +147,25 @@ describe('w4 refuge programmes fail closed', () => {
 
   test('persisted refuge acres must meet the published share', () => {
     const state = stateWithRefugeContract(['refuge_record']);
-    const short = refugeOrderGate(state, 'seed-corn', {
+    const attested = refugeOrderGate(state, 'seed-corn', {
       refugeAcres: 10,
       refugeTotalAcres: 100,
     });
-    expect(short.code).toBe('REFUGE_SHORTFALL');
-    const compliant = refugeOrderGate(state, 'seed-corn', {
+    expect(attested.code).toBe('REFUGE_REQUIRED');
+    expect((attested.data as Record<string, unknown>)['ignoredArgs']).toEqual([
+      'refugeAcres',
+      'refugeTotalAcres',
+    ]);
+    const short = stateWithRefugeContract(['refuge_record'], {
+      refugeAcres: 10,
+      refugeTotalAcres: 100,
+    });
+    expect(refugeOrderGate(short, 'seed-corn').code).toBe('REFUGE_SHORTFALL');
+    const compliant = stateWithRefugeContract(['refuge_record'], {
       refugeAcres: 25,
       refugeTotalAcres: 100,
     });
-    expect(compliant.code).toBe('OK');
+    expect(refugeOrderGate(compliant, 'seed-corn').code).toBe('OK');
     const persisted = stateWithRefugeContract(['refuge_record'], {
       refugeAcres: 30,
       refugeTotalAcres: 100,
@@ -270,10 +279,12 @@ describe('w4 custom-work demand is neighbour-authored', () => {
     const offers = publishedCustomJobOffers(state);
     expect(offers.length).toBeGreaterThan(0);
     expect(
-      offers.every((offer) => offer.clientId.startsWith('neighbour:')),
+      offers.every((candidate) => candidate.clientId.startsWith('neighbour:')),
     ).toBe(true);
     expect(
-      offers.every((offer) => offer.rateCents > 0 && offer.units > 0),
+      offers.every(
+        (candidate) => candidate.rateCents > 0 && candidate.units > 0,
+      ),
     ).toBe(true);
     const offer = offers[0];
     if (offer === undefined) throw new Error('no published offer');
@@ -396,7 +407,7 @@ describe('w4 sale routing is unit-aware and lot-specific', () => {
 });
 
 describe('w4 limit orders do not pretend to fill', () => {
-  test('place_limit_order reports NOT_SIMULATED without moving cash', async () => {
+  test('place_limit_order parks a resting order without moving cash', async () => {
     const run = await createRun({ seed: 'w4-limit-order' });
     const session = createSession(run);
     const before = session.run.state.finance.cashCents;
@@ -404,8 +415,9 @@ describe('w4 limit orders do not pretend to fill', () => {
       priceCents: 500,
       expiresDay: 10,
     });
-    expect(result.code).toBe('NOT_SIMULATED');
+    expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
+    expect(data['status']).toBe('resting');
     expect(data['fillSimulated']).toBe(false);
     expect(data['cashEffectCents']).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(before);

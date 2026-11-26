@@ -29,6 +29,7 @@ export function settleApiaryWinterAndStorage(input: {
   readonly starvationGraceTicks: number;
   readonly starvationHealthPerTick: number;
   readonly smokeTaintOnsetIndex: number;
+  readonly smokeTaintMitigationPct?: number | undefined;
 }) {
   const {
     day,
@@ -46,6 +47,7 @@ export function settleApiaryWinterAndStorage(input: {
     starvationGraceTicks,
     starvationHealthPerTick,
     smokeTaintOnsetIndex,
+    smokeTaintMitigationPct,
   } = input;
   let colony = input.colony;
   let winterFeedDeficitKg = input.winterFeedDeficitKg;
@@ -84,7 +86,10 @@ export function settleApiaryWinterAndStorage(input: {
     };
   }
 
-  let smokeTaintPct = entry.smokeTaintPct ?? 0;
+  let smokeTaintPct = Math.max(
+    0,
+    (entry.smokeTaintPct ?? 0) - Math.max(0, smokeTaintMitigationPct ?? 0),
+  );
   if (smokeIndex >= smokeTaintOnsetIndex) {
     smokeTaintPct = Math.min(
       100,

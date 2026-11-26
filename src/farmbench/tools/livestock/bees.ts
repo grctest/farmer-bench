@@ -54,6 +54,7 @@ export const beesToolEntries: readonly OrderedToolDefinition[] = [
             : input['supersOn'] === true;
         const condemns = forcedTreatmentCondemnsLot(supersOn);
         const withdrawalUntil = entry.honeyWithdrawalUntilTick;
+        const lotHoldUntil = honeyLotHoldUntilTick(withdrawalUntil);
         const inWithdrawal =
           withdrawalUntil !== undefined && withdrawalUntil > state.clock.ticks;
         const honeySaleBlocked = apiarySaleBlocked(state, 'honey_extracted');
@@ -74,9 +75,9 @@ export const beesToolEntries: readonly OrderedToolDefinition[] = [
             withdrawalDaysRemaining,
             honeySaleBlocked,
             lotHoldActive: lotHoldActive(
-              honeyLotHoldUntilTick(withdrawalUntil) === undefined
+              lotHoldUntil === undefined
                 ? {}
-                : { lotHoldUntilTick: honeyLotHoldUntilTick(withdrawalUntil) },
+                : { lotHoldUntilTick: lotHoldUntil },
               state.clock.ticks,
             ),
             standingHit: condemns ? forcedTreatmentStandingHit() : 0,

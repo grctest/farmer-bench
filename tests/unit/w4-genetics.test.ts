@@ -132,7 +132,7 @@ describe('BG-04 pedigree-backed mating recommendations', () => {
     expect(data.recommendations[0]?.inbreedingPct).toBeCloseTo(3.125);
   });
 
-  test('a caller-supplied inbreedingPct remains an explicit override', () => {
+  test('a caller-supplied inbreedingPct cannot override ledger pedigree', () => {
     const status = getGeneticsStatus(stateWith(pedigreeRecords()), {
       herdId: HERD_ID,
       sires: [{ id: 'SIRE', epds: {}, inbreedingPct: 9 }],
@@ -141,7 +141,7 @@ describe('BG-04 pedigree-backed mating recommendations', () => {
     const data = status.data as {
       recommendations: readonly { inbreedingPct: number }[];
     };
-    expect(data.recommendations[0]?.inbreedingPct).toBe(9);
+    expect(data.recommendations[0]?.inbreedingPct).toBe(3.13);
   });
 });
 

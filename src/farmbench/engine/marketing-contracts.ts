@@ -7,6 +7,11 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { errorMessage } from '../core/errors.ts';
 import { toScaledInteger } from '../core/units.ts';
 import {
+  buyerStandingBlock,
+  getBuyerStanding,
+  recordBuyerSale,
+} from './buyer-standing.ts';
+import {
   basisLockFeeCentsPerBu,
   CONTRACT_FEE_BANDS,
   FORWARD_TERM_BANDS,
@@ -31,12 +36,7 @@ import {
   sellSpotLot,
 } from './markets.ts';
 import { forceMajeureEligible } from './programs.ts';
-import {
-  adjustReputation,
-  counterpartyReputationMultipliers,
-  recordDefaultReputation,
-  recordSaleReputation,
-} from './reputation.ts';
+import { adjustReputation, recordDefaultReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { forwardDefaultOutcome } from './transaction-friction.ts';
 
@@ -81,6 +81,47 @@ export function contractFeeBandMenu(): readonly ContractFeeBandLine[] {
       centsPerBu: minimumPriceServiceFeeCentsPerBu(),
     },
   ];
+}
+
+/** Observable settlement lines for one forward contract. */
+export interface ForwardSettlementReceipt {
+  readonly contractId: string;
+  readonly grossBu: number;
+  readonly deliveredBu: number;
+  readonly moistureRejectedBu: number;
+  readonly shrinkBu: number;
+  readonly grossCents: number;
+  readonly dryingFeeCents: number;
+  readonly penaltyCents: number;
+  readonly netCents: number;
+  readonly feeBands: readonly ContractFeeBandLine[];
+}
+
+/**
+ * Priced reconciliation for a force-majeure-relieved contract. Relief waives
+ * the buyback penalty but still books the published shortfall-cancellation fee
+ * band, so the claim is never silently free.
+ */
+export function forceMajeureReconciliationCents(quantityBu: number): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('relieved quantity must be finite and non-negative');
+  }
+  return Math.round(quantityBu * htaShortfallCancellationFeeCentsPerBu());
+}
+
+/** Builds a priced, audit-ready receipt from settled forward-contract lines. */
+export function forwardSettlementReceipt(input: {
+  readonly contractId: string;
+  readonly grossBu: number;
+  readonly deliveredBu: number;
+  readonly moistureRejectedBu: number;
+  readonly shrinkBu: number;
+  readonly grossCents: number;
+  readonly dryingFeeCents: number;
+  readonly penaltyCents: number;
+  readonly netCents: number;
+}): ForwardSettlementReceipt {
+  return { ...input, feeBands: contractFeeBandMenu() };
 }
 
 // @lat: [[marketing-channels#Marketing channels#Forward contracts and collections]]
@@ -901,6 +942,66 @@ export function settleDueForwardContracts(
     }
   }
   next = settleDueCollections(next, postingClock);
+  const relievedDue = (next.market?.contracts ?? []).filter(
+    (contract) =>
+      (contract.status as string) === 'relieved' &&
+      (contract.deliveryYearIndex < postingClock.yearIndex ||
+        (contract.deliveryYearIndex === postingClock.yearIndex &&
+          contract.deliveryDay <= postingClock.day)),
+  );
+  for (const contract of relievedDue) {
+    const reconciliationCents = forceMajeureReconciliationCents(
+      Math.max(0, contract.quantity - (contract.deliveredQuantity ?? 0)),
+    );
+    const ledger = postLedgerEntry(
+      next.ledger,
+      postingClock,
+      `Force-majeure reconciliation: ${contract.id}`,
+      [
+        {
+          accountId: 'marketing',
+          direction: 'debit',
+          amountCents: reconciliationCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: reconciliationCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-FORCE-MAJEURE-RECONCILIATION-${contract.id}`,
+          day: postingClock.day,
+          yearIndex: postingClock.yearIndex,
+          phase: postingClock.phase,
+          code: 'FORCE_MAJEURE_RECONCILIATION',
+          message: `${contract.id}: ${reconciliationCents}c relief reconciliation posted to cash`,
+        },
+      ],
+      market: {
+        ...(next.market ?? createMarketState()),
+        contracts: (next.market?.contracts ?? []).map((candidate) =>
+          candidate.id === contract.id
+            ? ({
+                ...candidate,
+                status: 'settled',
+                reconciliationCents,
+              } as ForwardMarketingContract)
+            : candidate,
+        ),
+      },
+    };
+  }
   const dueContracts = (next.market?.contracts ?? []).filter(
     (contract) =>
       contract.status === 'open' &&
@@ -913,6 +1014,9 @@ export function settleDueForwardContracts(
 
   const updates = new Map<string, ForwardMarketingContract>();
   for (const contract of dueContracts) {
+    // Structural gate first: a blacklisted buyer cannot settle a forward
+    // delivery, and no shortfall penalty is assessed on the blocked contract.
+    if (buyerStandingBlock(next, contract.buyer) !== null) continue;
     // HTA/basis/min-price settle against the delivery-day reference: unpriced
     // HTA floats with spot, basis adds the agreed spread, min-price takes the
     // better of its floor and spot. Priced HTAs keep their locked price.
@@ -933,14 +1037,15 @@ export function settleDueForwardContracts(
     // Reputation is read from persisted state, never from a caller: a trusted
     // buyer pays a small premium and earns friendlier shortfall terms. Neutral
     // (50) multipliers are exactly 1.0, so default runs are unchanged.
-    const reputation = counterpartyReputationMultipliers(next, contract.buyer);
+    const standing = getBuyerStanding(next, contract.buyer);
     const reputationBasePrice = Math.max(
       1,
-      Math.round(effectiveBasePrice * reputation.price),
+      Math.round(effectiveBasePrice * standing.priceMultiplier),
     );
     let remaining = contract.quantity;
     let deliveredQuantity = 0;
     let grossDeliveredQuantity = 0;
+    let moistureRejectedQuantity = 0;
     let scaleShrinkQuantity = 0;
     let dryingFeeCents = 0;
     let revenueCents = 0;
@@ -974,14 +1079,15 @@ export function settleDueForwardContracts(
       ) {
         continue;
       }
-      // Contract quality spec: lots wetter than the agreed ceiling are
-      // skipped at settle and count toward the shortfall, exactly like
-      // severe-moisture rejection at the elevator.
+      // Contract moisture-spec rejections are excused: the buyer refused those
+      // bushels at the agreed gate, so they are not an undelivered promise.
+      // Severe elevator safety rejects keep their existing shortfall behaviour.
       if (
         typeof moisturePct === 'number' &&
         typeof contract.maxMoisturePct === 'number' &&
         moisturePct > contract.maxMoisturePct
       ) {
+        moistureRejectedQuantity += lot.quantity;
         continue;
       }
       const shrinkRate =
@@ -1061,12 +1167,18 @@ export function settleDueForwardContracts(
       }
     }
 
+    const excusedQuantity = Math.min(
+      contract.quantity,
+      moistureRejectedQuantity,
+    );
     const remainingQuantity = Math.max(
       0,
-      contract.quantity - grossDeliveredQuantity,
+      contract.quantity - excusedQuantity - grossDeliveredQuantity,
     );
     const shortfallQuantity = remainingQuantity <= 1e-8 ? 0 : remainingQuantity;
-    if (shortfallQuantity === 0) deliveredQuantity = contract.quantity;
+    if (shortfallQuantity === 0) {
+      deliveredQuantity = contract.quantity - excusedQuantity;
+    }
     const spotPrice =
       marketPrice(
         next.market ?? createMarketState(),
@@ -1075,7 +1187,8 @@ export function settleDueForwardContracts(
     const shortfallAdder = Math.max(
       0,
       Math.round(
-        FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT * (2 - reputation.terms),
+        FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT *
+          (2 - standing.termsMultiplier),
       ),
     );
     const buybackPrice = spotPrice + shortfallAdder;
@@ -1212,7 +1325,7 @@ export function settleDueForwardContracts(
       };
     }
     if (revenueCents > 0 && shortfallQuantity === 0) {
-      next = recordSaleReputation(next, contract.buyer, revenueCents);
+      next = recordBuyerSale(next, contract.buyer, revenueCents);
     }
     const settlementCents = revenueCents - penaltyCents;
     if (!Number.isSafeInteger(settlementCents)) {
@@ -1230,12 +1343,24 @@ export function settleDueForwardContracts(
             : 'settled',
       deliveredQuantity,
       grossDeliveredQuantity,
+      moistureRejectedQuantity,
       scaleShrinkQuantity,
       dryingFeeCents,
       ...(contract.type === 'deferred_pay' ? { receivableCents } : {}),
       shortfallQuantity,
       settlementCents,
-    });
+      receipt: forwardSettlementReceipt({
+        contractId: contract.id,
+        grossBu: grossDeliveredQuantity,
+        deliveredBu: deliveredQuantity,
+        moistureRejectedBu: moistureRejectedQuantity,
+        shrinkBu: scaleShrinkQuantity,
+        grossCents: revenueCents + penaltyCents,
+        dryingFeeCents,
+        penaltyCents,
+        netCents: settlementCents,
+      }),
+    } as ForwardMarketingContract);
   }
 
   const contracts = (next.market?.contracts ?? []).map(

@@ -3,16 +3,16 @@ import { compareCodeUnits } from '../core/canonical.ts';
 import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
-import { accountBalanceCents } from './ledger.ts';
 import { landlordStandingDelta, leaseInstallments } from './lease-shared.ts';
+import { accountBalanceCents } from './ledger.ts';
+import { settledLotPriceCents } from './market-sale-paths.ts';
 import {
   createMarketState,
+  type MarketState,
   marketCrop,
   marketPrice,
   sellSpotLot,
-  type MarketState,
 } from './markets.ts';
-import { settledLotPriceCents } from './market-sale-paths.ts';
 import {
   cropShareFiftyFiftyCents,
   flexLeaseRentWithTriggerCents,
@@ -74,12 +74,8 @@ export const LEASE_RENT_PER_ACRE_BAND_CENTS = {
 
 /** Published sustainable per-AUM rate band at one acre per animal-unit-month. */
 export const GRAZING_RATE_PER_AUM_BAND_CENTS = {
-  min: Math.round(
-    LEASE_RENT_PER_ACRE_BAND_CENTS.min * GRAZING_ACRES_PER_AUM,
-  ),
-  max: Math.round(
-    LEASE_RENT_PER_ACRE_BAND_CENTS.max * GRAZING_ACRES_PER_AUM,
-  ),
+  min: Math.round(LEASE_RENT_PER_ACRE_BAND_CENTS.min * GRAZING_ACRES_PER_AUM),
+  max: Math.round(LEASE_RENT_PER_ACRE_BAND_CENTS.max * GRAZING_ACRES_PER_AUM),
 } as const;
 
 /** Bounds a negotiated per-acre rent to the published Story County band. */
@@ -105,7 +101,10 @@ export function clampGrazingRatePerAumCents(rateCentsPerAum: number): number {
 }
 
 /** Bounds animal-unit-months to the acres available at sustainable stocking. */
-export function clampAnimalUnitMonths(animalUnitMonths: number, acres: number): number {
+export function clampAnimalUnitMonths(
+  animalUnitMonths: number,
+  acres: number,
+): number {
   if (!Number.isFinite(animalUnitMonths) || animalUnitMonths <= 0) {
     throw new RangeError('animal-unit-months must be positive');
   }
@@ -130,7 +129,9 @@ export function cropShareLotPriceCents(
   const quoteCents = marketPrice(market, crop);
   const pricing = settledLotPriceCents({
     quantity: lot.quantity,
-    ...(typeof lot.valueCents === 'number' ? { valueCents: lot.valueCents } : {}),
+    ...(typeof lot.valueCents === 'number'
+      ? { valueCents: lot.valueCents }
+      : {}),
     ...(typeof lot.grade === 'string' ? { grade: lot.grade } : {}),
     marketPriceCentsPerUnit: quoteCents,
   });
@@ -1003,8 +1004,7 @@ export function settleDueCropShare(
     const funds = next.programsState?.funds ?? {};
     if (item.unit === 'flex') {
       const cycle =
-        funds[`cropshare_${item.id}_cycle`] ??
-        commodityCycleIndex(next.market);
+        funds[`cropshare_${item.id}_cycle`] ?? commodityCycleIndex(next.market);
       const flexPct = funds[`cropshare_${item.id}_flexPct`] ?? 50;
       const revenueCents =
         funds[`cropshare_${item.id}_revenueCents`] ??

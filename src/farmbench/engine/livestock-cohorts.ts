@@ -1183,6 +1183,8 @@ export function writeHerdCalvingGenetics(
   readonly sireId?: string;
 } {
   const sireId = herd.breedingInputs?.sireId;
+  const donor = herd.embryoDonorGenetics;
+  const donorEpds = donor?.epds as ExpectedProgenyDifferences | undefined;
   const { genetics: births } = calveAnimals(
     [],
     [{ id: herd.id, herdId: herd.id, sex: 'female' }],
@@ -1193,12 +1195,22 @@ export function writeHerdCalvingGenetics(
       phase: opts.phase ?? 'parturition',
       herdId: herd.id,
       ...(sireId === undefined ? {} : { sireId }),
+      ...(donorEpds === undefined ? {} : { damEpds: donorEpds }),
       speciesId: herd.speciesId,
       records: state.genetics?.records ?? [],
     },
   );
   let genetics = state.genetics;
-  const records = births.slice(0, Math.max(0, litter));
+  const records = births.slice(0, Math.max(0, litter)).map((record) =>
+    donor === undefined
+      ? record
+      : {
+          ...record,
+          ...(donorEpds === undefined ? {} : { epds: { ...donorEpds } }),
+          damId: donor.herdId,
+          inbreedingCoefficient: donor.inbreedingPct,
+        },
+  );
   for (const record of records) {
     genetics = appendGeneticsRecord(genetics, record);
   }
@@ -1208,7 +1220,6 @@ export function writeHerdCalvingGenetics(
     ...(sireId === undefined ? {} : { sireId }),
   };
 }
-
 /**
  * Unified sale gate: legacy group withdrawal + per-head withdrawal.
  * - No individuals: legacy group check only.

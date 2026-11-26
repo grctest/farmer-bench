@@ -181,7 +181,7 @@ describe('cow F15/L1/F18/F20', () => {
           groupId: 'H-CULL',
           product: 'antibiotic',
           startedTick: 0,
-          withdrawalTicks: 1000,
+          withdrawalTicks: 0,
         },
       ],
     };

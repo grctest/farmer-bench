@@ -204,7 +204,8 @@ export function rootHoldingWindowStatus(
   );
   const windowDays = rootHoldingDays(lot.productId);
   return {
-    exceeded: isRootWeightLot(lot.productId, lot.unit) && elapsedDays > windowDays,
+    exceeded:
+      isRootWeightLot(lot.productId, lot.unit) && elapsedDays > windowDays,
     windowDays,
     elapsedDays,
     cropId: lot.productId,

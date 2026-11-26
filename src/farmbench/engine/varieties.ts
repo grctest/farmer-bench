@@ -1,7 +1,8 @@
 /** Models seed varieties, relative maturity, and trait tradeoffs. */
-import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
-import { rankCatalogVarieties } from '../catalog/varieties.ts';
+
 import type { VarietyCatalog } from '../catalog/schemas.ts';
+import { rankCatalogVarieties } from '../catalog/varieties.ts';
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { forecastWeather } from './weather.ts';
 
 export interface Variety {
@@ -198,20 +199,17 @@ export function rankVarietiesCanonical(input: {
   const remainingSeasonGdd =
     input.remainingSeasonGdd ?? remainingSeasonGddForDay(day);
   const frostRisk =
-    input.frostRisk ??
-    seededFrostRiskForDay(input.seed ?? 'farmbench', day);
-  const engine = rankVarieties(
-    input.cropId,
-    remainingSeasonGdd,
-    frostRisk,
-  ).map((choice) => ({
-    id: choice.variety.id,
-    cropId: choice.variety.cropId,
-    expectedYieldFactor: Math.round(choice.expectedYieldFactor * 1000) / 1000,
-    coldRiskFactor: Math.round(choice.coldRiskFactor * 1000) / 1000,
-    reason: choice.reason,
-    source: 'engine' as const,
-  }));
+    input.frostRisk ?? seededFrostRiskForDay(input.seed ?? 'farmbench', day);
+  const engine = rankVarieties(input.cropId, remainingSeasonGdd, frostRisk).map(
+    (choice) => ({
+      id: choice.variety.id,
+      cropId: choice.variety.cropId,
+      expectedYieldFactor: Math.round(choice.expectedYieldFactor * 1000) / 1000,
+      coldRiskFactor: Math.round(choice.coldRiskFactor * 1000) / 1000,
+      reason: choice.reason,
+      source: 'engine' as const,
+    }),
+  );
   const catalog =
     input.catalog === undefined
       ? []
@@ -220,7 +218,9 @@ export function rankVarietiesCanonical(input: {
           cropId: input.cropId,
           remainingGdd: remainingSeasonGdd,
           frostRisk,
-          latePlantingDays: input.latePlantingDays,
+          ...(input.latePlantingDays === undefined
+            ? {}
+            : { latePlantingDays: input.latePlantingDays }),
         }).map((choice) => ({
           id: choice.variety.id,
           cropId: choice.variety.crop_id,
@@ -245,7 +245,11 @@ export function seedLotPlantingEligibility(input: {
   readonly traitSeed: boolean;
   readonly traitLicensed: boolean | undefined;
   readonly seedChainEstablished: boolean;
-}): { readonly ok: boolean; readonly code: string; readonly enablingTool: string } {
+}): {
+  readonly ok: boolean;
+  readonly code: string;
+  readonly enablingTool: string;
+} {
   if (input.traitSeed && input.traitLicensed !== true) {
     return {
       ok: false,

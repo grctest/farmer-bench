@@ -1,4 +1,6 @@
 /** Ditch, culvert, lane and field-entrance asset inventory and failure lifecycle. */
+
+import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -409,7 +411,10 @@ export function applyStructureWeatherDamage(
       notices: [
         ...state.notices,
         {
-          id: `NOTICE-STRUCTURE-DAMAGE-${input.clock.yearIndex}-${input.clock.day}-${input.eventId}`,
+          id: uniqueNoticeId(
+            `NOTICE-STRUCTURE-DAMAGE-${input.clock.yearIndex}-${input.clock.day}-${input.eventId}`,
+            state.notices,
+          ),
           day: input.clock.day,
           yearIndex: input.clock.yearIndex,
           phase: input.clock.phase,
@@ -515,7 +520,10 @@ export function applyFloodAssetExposure(
       notices: [
         ...state.notices,
         {
-          id: `NOTICE-FLOOD-ASSET-EXPOSURE-${clock.yearIndex}-${clock.day}`,
+          id: uniqueNoticeId(
+            `NOTICE-FLOOD-ASSET-EXPOSURE-${clock.yearIndex}-${clock.day}`,
+            state.notices,
+          ),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
@@ -699,7 +707,10 @@ export function advanceInfrastructureNight(
     notices: [
       ...state.notices,
       ...flagged.map((asset, index) => ({
-        id: `NOTICE-INFRA-${clock.yearIndex}-${clock.day}-${index}`,
+        id: uniqueNoticeId(
+          `NOTICE-INFRA-${clock.yearIndex}-${clock.day}-${index}`,
+          state.notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,

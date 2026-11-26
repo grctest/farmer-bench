@@ -102,10 +102,17 @@ describe('CF-16/SP-15 processor slots', () => {
           valueCents: 0,
           avgWeightKg: 2,
         },
+        {
+          id: 'H-LARGE-2',
+          speciesId: 'layer',
+          head: 600,
+          valueCents: 0,
+          avgWeightKg: 2,
+        },
       ],
     };
     const context = { catalog, seed: 'slots' };
-    const rejected = tool(
+    const accepted = tool(
       'send_to_processing',
       state,
       {
@@ -114,29 +121,18 @@ describe('CF-16/SP-15 processor slots', () => {
       },
       context,
     );
-    expect(rejected.code).toBe('NO_DELIVERY_SLOT');
-
-    const accepted = tool(
-      'send_to_processing',
-      state,
-      {
-        species: 'layer',
-        headCount: 100,
-      },
-      context,
-    );
     expect(accepted.code).toBe('OK');
     const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
     expect(
       accepted.state.extendedSystems?.processorDeliveryUsage?.[usageKey],
-    ).toBe(100);
+    ).toBe(600);
 
     const second = tool(
       'send_to_processing',
       accepted.state,
       {
         species: 'layer',
-        headCount: 500,
+        headCount: 600,
       },
       context,
     );
@@ -153,7 +149,7 @@ describe('CF-16/SP-15 processor slots', () => {
     expect(queueResult.code).toBe('OK');
     expect(
       (queueResult.data as { remainingToday: number }).remainingToday,
-    ).toBe(400);
+    ).toBe(0);
   });
 });
 

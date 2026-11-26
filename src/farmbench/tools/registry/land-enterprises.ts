@@ -4,7 +4,8 @@ import {
   enrollLandEnterprise,
   honourLandEnterpriseDuty,
   isLandEnterpriseId,
-  landEnterpriseAlerts,
+  landEnterpriseStatusView,
+  publishedLandEnterpriseBands,
   terminateLandEnterprise,
 } from '../../engine/land-enterprises.ts';
 import {
@@ -30,7 +31,15 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const kind = stringArgAny(input, 'kind');
         if (!isLandEnterpriseId(kind)) {
-          return { state, code: 'UNKNOWN_PRODUCT', data: { kind } };
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: {
+              kind,
+              validKinds: publishedLandEnterpriseBands().map((band) => band.id),
+              bands: publishedLandEnterpriseBands(),
+            },
+          };
         }
         const result = enrollLandEnterprise(
           state,
@@ -40,7 +49,14 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...result.data,
+                ...landEnterpriseStatusView(result.state),
+              },
+            }
           : { state, code: result.code, data: { fieldId, kind } };
       },
     },
@@ -62,7 +78,15 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
         );
         const result = terminateLandEnterprise(state, id, state.clock);
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...result.data,
+                clawbackPreviews: landEnterpriseStatusView(result.state)
+                  .clawbackPreviews,
+              },
+            }
           : { state, code: result.code, data: { id } };
       },
     },
@@ -109,11 +133,7 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: {
-          enrollments:
-            state.extendedSystems?.landEnterprises?.enrollments ?? [],
-          alerts: landEnterpriseAlerts(state).length,
-        },
+        data: landEnterpriseStatusView(state),
       }),
     },
   },

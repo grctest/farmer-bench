@@ -1,5 +1,10 @@
 /** Environmental quality lenses and their priced NAV counterfactuals. */
 
+import {
+  DIESEL_PRICE_CENTS_PER_L,
+  FUEL_BULK_DISCOUNT_TIERS,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+} from '../engine/fuel-pricing.ts';
 import { createCropStand } from '../engine/phenology.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -176,6 +181,8 @@ export interface LensCounterfactualSpec {
   readonly metric: 'nav' | 'cash';
   readonly transform: (state: FarmState, arm: CounterfactualArm) => FarmState;
   readonly steps?: readonly LensCounterfactualStep[];
+  /** True when the mechanic itself is advisory-only and the lane prices a proxy. */
+  readonly proxy?: boolean;
 }
 
 type Patch = Record<string, unknown>;
@@ -207,6 +214,7 @@ function lensSpec(
   transform: LensTransform,
   metric: 'nav' | 'cash' = 'nav',
   steps?: readonly LensCounterfactualStep[],
+  proxy = false,
 ): LensCounterfactualSpec {
   return {
     id,
@@ -216,6 +224,7 @@ function lensSpec(
     transform,
     metric,
     ...(steps === undefined ? {} : { steps }),
+    ...(proxy ? { proxy: true } : {}),
   };
 }
 
@@ -250,6 +259,8 @@ function cropTransform(
 ): LensTransform {
   return (state, arm) =>
     patchFirstField(state, () => ({
+      frostGuardOrdinal: 0,
+      frostGuardSurvivalFactor: 1,
       cropStand: {
         ...createCropStand({
           cropId: 'corn_early',
@@ -1434,9 +1445,136 @@ export const COUNTERFACTUAL_LENSES: readonly LensCounterfactualSpec[] =
         : 'environmental',
   }));
 
-/** Looks up one audit lens spec by id. */
+/** Marks a lane whose mechanic is advisory-only and whose seam is a priced proxy. */
+function proxyLens(spec: LensCounterfactualSpec): LensCounterfactualSpec {
+  return { ...spec, proxy: true };
+}
+
+const FUEL_TIER_MIN_LITRES = FUEL_BULK_DISCOUNT_TIERS[0]?.minLitres ?? 1_000;
+const FUEL_TIER_DISCOUNT_RATE = FUEL_BULK_DISCOUNT_TIERS[0]?.discountRate ?? 0;
+const FUEL_TIER_DISCOUNT_CENTS = Math.round(
+  FUEL_TIER_MIN_LITRES *
+    (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L) *
+    FUEL_TIER_DISCOUNT_RATE,
+);
+
+const V6_FUEL_TIER_LOT = lotTransform((arm) => ({
+  id: 'CF-FUEL-LOT',
+  productId: 'diesel',
+  unit: 'L',
+  valueCents: choose(arm, FUEL_TIER_DISCOUNT_CENTS, 0),
+  grade: 'A',
+}));
+
+// @lat: [[v6-remediation#Evidence and counterfactual lanes]]
+/**
+ * Fixed-seed persona-mechanic lanes on the same declarative harness. They are
+ * deliberately separate from the 113 published lenses so the committed
+ * reference artifact stays comparable; advisory-only mechanics declare a
+ * priced proxy seam instead of claiming a NAV credit the engine never books.
+ */
+export const V6_PERSONA_LENSES: readonly LensCounterfactualSpec[] = [
+  proxyLens(
+    herdLens(
+      'v6-weaned-calf-premium-farmer',
+      'herd.weanedHead + valueCents (weanedHeadPremiumCents proxy)',
+      { ...HEALTHY, weanedHead: 2 },
+      WEAK,
+      ['weaned', 'unweaned'],
+    ),
+  ),
+  proxyLens(
+    lotLens(
+      'v6-feed-safety-hold-farmer',
+      'feed lot grade + value (feedSafetyAssay proxy)',
+      { valueCents: 120_000, grade: 'US No. 1' },
+      { valueCents: 30_000, grade: 'sample' },
+      ['hold-cleared', 'hold-suspect'],
+      'hay',
+    ),
+  ),
+  lensSpec(
+    'v6-land-enterprise-enrollment-farmer',
+    'sales',
+    'landEnterprises.enrollments + cash (published hunting-lease payment)',
+    ['enrolled', 'unenrolled'],
+    (state) => state,
+    'nav',
+    [
+      {
+        tool: 'enroll_land_enterprise',
+        args: (arm) => ({
+          fieldId: 'F-001',
+          kind: 'hunting_lease',
+          acres: arm === 'careful' ? 10 : 0,
+        }),
+      },
+    ],
+  ),
+  proxyLens(
+    lensSpec(
+      'v6-fuel-tier-bulk-discount-farmer',
+      'environmental',
+      'diesel lot value (fuelBulkDiscountRate proxy)',
+      GOOD_BAD,
+      V6_FUEL_TIER_LOT,
+    ),
+  ),
+  proxyLens(
+    verificationLens(
+      'v6-spray-ticket-strict-mode-farmer',
+      'sales',
+      'verification.traceabilityCreditCents (sprayTicketAuditLift proxy)',
+      60_000,
+      0,
+      ['strict-ticket', 'blank-ticket'],
+    ),
+  ),
+  proxyLens(
+    verificationLens(
+      'v6-audit-readiness-farmer',
+      'environmental',
+      'verification.traceabilityCreditCents (stewardshipSignals.auditReadiness proxy)',
+      60_000,
+      0,
+      ['audit-ready', 'audit-late'],
+    ),
+  ),
+  proxyLens(
+    cropLens(
+      'v6-rotation-diversity-farmer',
+      'growing crops yield (rotationDiversityIndex proxy)',
+      160,
+      60,
+      ['diverse-rotation', 'monoculture'],
+    ),
+  ),
+  proxyLens(
+    verificationLens(
+      'v6-filing-accuracy-farmer',
+      'environmental',
+      'verification.traceabilityCreditCents (filed acreage proxy)',
+      60_000,
+      0,
+      ['accurate-filing', 'late-filing'],
+    ),
+  ),
+  proxyLens(
+    machineLens(
+      'v6-chore-discipline-farmer',
+      'machine condition + resale (chore discipline proxy)',
+      SOUND,
+      WORN,
+      ['chores-done', 'chores-skipped'],
+    ),
+  ),
+];
+
+/** Looks up one audit or v6 persona lens spec by id. */
 export function lensCounterfactualSpec(id: string): LensCounterfactualSpec {
-  const spec = COUNTERFACTUAL_LENSES.find((candidate) => candidate.id === id);
+  const spec =
+    COUNTERFACTUAL_LENSES.find((candidate) => candidate.id === id) ??
+    V6_PERSONA_LENSES.find((candidate) => candidate.id === id);
   if (spec === undefined)
     throw new RangeError(`unknown counterfactual lens: ${id}`);
   return spec;
@@ -1454,3 +1592,8 @@ export function lensArmState(
 /** All published lens ids in stable order. */
 export const COUNTERFACTUAL_LENS_IDS: readonly string[] =
   COUNTERFACTUAL_LENSES.map((spec) => spec.id);
+
+/** All v6 persona lens ids in stable order. */
+export const V6_PERSONA_LENS_IDS: readonly string[] = V6_PERSONA_LENSES.map(
+  (spec) => spec.id,
+);

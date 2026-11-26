@@ -224,7 +224,9 @@ export function planHiveMove(
   const planHighWater = existing.reduce((highest, candidate) => {
     if (!candidate.id.startsWith(planPrefix)) return highest;
     const sequence = Number(candidate.id.slice(planPrefix.length));
-    return Number.isSafeInteger(sequence) ? Math.max(highest, sequence) : highest;
+    return Number.isSafeInteger(sequence)
+      ? Math.max(highest, sequence)
+      : highest;
   }, 0);
   const plan = {
     id: `${planPrefix}${planHighWater + 1}`,

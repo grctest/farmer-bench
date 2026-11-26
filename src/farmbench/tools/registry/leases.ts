@@ -8,11 +8,11 @@ import {
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import {
+  CROP_SHARE_KIND,
   clampAnimalUnitMonths,
   clampGrazingRatePerAumCents,
   clampLeaseRentPerAcreCents,
   commodityCycleIndex,
-  CROP_SHARE_KIND,
   createLeaseAgreement,
   cropShareLotPriceCents,
   cropShareSettlement,
@@ -152,7 +152,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { field: 'annualRentCentsPerAcre', annualRentCentsPerAcre: rawRentPerAcre },
+            data: {
+              field: 'annualRentCentsPerAcre',
+              annualRentCentsPerAcre: rawRentPerAcre,
+            },
           };
         }
         const annualRentCentsPerAcre =
@@ -597,10 +600,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         let quotedAcres =
           typeof rawAcres === 'number' && rawAcres > 0
             ? rawAcres
-            : boundField?.acres ??
+            : (boundField?.acres ??
               (perAum && typeof rawAum === 'number'
                 ? Math.round(rawAum * GRAZING_ACRES_PER_AUM * 100) / 100
-                : 0);
+                : 0));
         let boundedAum: number | undefined;
         if (perAum && typeof rawAum === 'number') {
           try {
@@ -612,7 +615,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'VALIDATION_ERROR',
-              data: { reason: 'grazing AUM must be positive with positive acres' },
+              data: {
+                reason: 'grazing AUM must be positive with positive acres',
+              },
             };
           }
           quotedAcres = Math.max(
@@ -632,9 +637,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         try {
           annualRentCents = grazingLeaseCents({
             ...(typeof rawAcres === 'number' ? { acres: rawAcres } : {}),
-            ...(ratePerAcre === undefined ? {} : { rateCentsPerAcre: ratePerAcre }),
-            ...(boundedAum === undefined ? {} : { animalUnitMonths: boundedAum }),
-            ...(ratePerAum === undefined ? {} : { rateCentsPerAum: ratePerAum }),
+            ...(ratePerAcre === undefined
+              ? {}
+              : { rateCentsPerAcre: ratePerAcre }),
+            ...(boundedAum === undefined
+              ? {}
+              : { animalUnitMonths: boundedAum }),
+            ...(ratePerAum === undefined
+              ? {}
+              : { rateCentsPerAum: ratePerAum }),
           });
         } catch {
           return {
@@ -911,7 +922,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             ? undefined
             : state.inventory.find(
                 (candidate) =>
-                  candidate.id === lotId && candidate.unit === 'bu' && candidate.quantity > 0,
+                  candidate.id === lotId &&
+                  candidate.unit === 'bu' &&
+                  candidate.quantity > 0,
               );
         if (lot === undefined) {
           return {
@@ -959,7 +972,11 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const landlordSharePct = 0.5;
-        const settlement = cropShareSettlement(revenueCents, landlordSharePct, 0);
+        const settlement = cropShareSettlement(
+          revenueCents,
+          landlordSharePct,
+          0,
+        );
         return {
           state: {
             ...state,

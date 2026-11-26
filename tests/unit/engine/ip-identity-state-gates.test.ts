@@ -294,9 +294,18 @@ describe('state-derived IP identity evidence', () => {
     expect(badData['identityRecord']).toMatchObject({
       approvedSkuId: 'seed-soybean',
       refugeAcres: 5,
-      refugeTotalAcres: 100,
+      refugeTotalAcres: 40,
       offTypePct: 0.01,
       cleanoutHoursLogged: 0,
+      cleanoutHoursRequired: 2,
+      cleanoutEvidence: 'no_evidence',
+      isolationDistanceM: 50,
+      isolationRequiredM: 50,
+      programmeId: 'ip_corn',
+      sampleId: 'SAMPLE-0-1-L-HARVEST-IP',
+      sampledDay: 1,
+      sampledYearIndex: 0,
+      stewardshipAuditPassed: true,
     });
   });
 

@@ -308,7 +308,7 @@ describe('P0 livestock integrity', () => {
     expect(attempt.state.finance.cashCents).toBe(state.finance.cashCents);
   });
 
-  test('auction bidSpreadFraction is authoritative and reported as applied', () => {
+  test('auction bidSpreadFraction is engine-derived and caller marks are ignored', () => {
     const state = baseState();
     const baseline = manageLivestock(
       state,
@@ -330,12 +330,12 @@ describe('P0 livestock integrity', () => {
     const baseData = baseline.data as { netCents: number };
     const flatData = flat.data as {
       netCents: number;
-      appliedArgs?: string[];
+      ignoredArgs?: string[];
       appliedBidSpreadFraction: number;
     };
-    expect(flatData.appliedBidSpreadFraction).toBe(0);
-    expect(flatData.appliedArgs ?? []).toContain('bidSpreadFraction');
-    expect(flatData.netCents).not.toBe(baseData.netCents);
+    expect(flatData.appliedBidSpreadFraction).toBe(0.136);
+    expect(flatData.ignoredArgs ?? []).toContain('bidSpreadFraction');
+    expect(flatData.netCents).toBe(baseData.netCents);
   });
 
   test('processor acceptance uses the canonical welfare index and floor', () => {

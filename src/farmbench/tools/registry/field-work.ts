@@ -19,6 +19,7 @@ import {
 } from '../../engine/crop-plan.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { winterRationForHousing } from '../../engine/grazing.ts';
+import { validatePastureAssignment } from '../../engine/housing.ts';
 import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
@@ -1006,30 +1007,27 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (action === 'assign') {
-          if (field.energyUse !== undefined) {
-            return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
-          }
           const acres = numberArg(input, 'acres', field.acres);
-          if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
+          if (!Number.isFinite(acres) || acres <= 0) {
             return {
               state,
               code: 'VALIDATION_ERROR',
               data: { acres, fieldAcres: field.acres },
             };
           }
-          const failedAssets = failedInfrastructureKinds(state, fieldId);
-          if (failedAssets.includes('fence') || failedAssets.includes('gate')) {
+          const assignment = validatePastureAssignment(state, fieldId, acres);
+          if (!assignment.ok) {
             return {
               state,
-              code: 'PASTURE_ASSET_FAILED',
-              data: { fieldId, failedAssets },
-            };
-          }
-          if (field.cropStand !== undefined) {
-            return {
-              state,
-              code: 'FIELD_HAS_CROP',
-              data: { fieldId },
+              code: assignment.code,
+              data: {
+                fieldId,
+                acres,
+                fieldAcres: field.acres,
+                ...(assignment.enablingTool === undefined
+                  ? {}
+                  : { enablingTool: assignment.enablingTool }),
+              },
             };
           }
           return {

@@ -12,6 +12,7 @@ import {
   BREEDING_WINDOWS,
   type BreedingSpecies,
   breedingReady,
+  defaultSireBirthWeightKg,
 } from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_IDS_PER_OP_CAP,
@@ -39,7 +40,6 @@ import {
   ASSIST_FEES_CENTS,
   conceptionProbability,
   dystociaRisk,
-  heatFertilityFactor,
   nitrogenServiceFee,
   SEMEN_FEES_CENTS,
 } from '../../engine/livestock-ration.ts';
@@ -341,11 +341,19 @@ function breedLivestock(
       data: { method, allowed: ['natural', 'ai'] },
     };
   }
-  const sireBirthWeightKg = numberArg(
+  const callerSireBirthWeightKg = numberArg(
     input,
     'sireBirthWeightKg',
     numberArg(input, 'sire_birth_weight_kg', Number.NaN),
   );
+  const sireBirthWeightKg =
+    Number.isFinite(callerSireBirthWeightKg) && callerSireBirthWeightKg > 0
+      ? callerSireBirthWeightKg
+      : defaultSireBirthWeightKg(herd.speciesId);
+  const sireWeightFromCatalog =
+    !(
+      Number.isFinite(callerSireBirthWeightKg) && callerSireBirthWeightKg > 0
+    ) && sireBirthWeightKg > 0;
   const sireId = stringArg(input, 'sireId') || stringArg(input, 'sire_id');
   const technicianId =
     stringArg(input, 'technicianId') || stringArg(input, 'aiTechnicianId');
@@ -467,8 +475,16 @@ function breedLivestock(
       };
     }
   }
-  const naturalHeatFactor = heatFertilityFactor(tMaxC);
-  if (method === 'natural' && naturalHeatFactor < 1) {
+  let naturalConception: { readonly probability: number } | undefined;
+  if (method === 'natural') {
+    // Natural service settles on the same seeded conception authority as AI:
+    // heat detection is unassisted and the nitrogen tank is not involved.
+    naturalConception = conceptionProbability({
+      semenSku: 'standard',
+      heatDetection: 'none',
+      nitrogenTankLevelPct: 100,
+      tMaxC,
+    });
     const draw = uniform(
       seedValue,
       'livestock',
@@ -481,7 +497,7 @@ function breedLivestock(
       ),
       0,
     );
-    if (draw >= naturalHeatFactor) {
+    if (draw >= naturalConception.probability) {
       return {
         state,
         code: 'CONCEPTION_FAILED',
@@ -490,8 +506,8 @@ function breedLivestock(
           speciesId: herd.speciesId,
           method: 'natural',
           tMaxC,
-          heatFertilityFactor: naturalHeatFactor,
-          note: 'heat suppressed natural service: herd still open',
+          conceptionProbability: naturalConception.probability,
+          note: 'seeded natural service failed: herd still open',
         },
       };
     }
@@ -564,6 +580,11 @@ function breedLivestock(
             semenSku: ai.semenSku,
             conceptionProbability: ai.probability,
           }),
+      ...(naturalConception === undefined
+        ? {}
+        : { conceptionProbability: naturalConception.probability }),
+      sireBirthWeightKg,
+      sireWeightSource: sireWeightFromCatalog ? 'catalog' : 'caller',
       ...(dystociaAdvisory === null
         ? {}
         : {
@@ -694,13 +715,10 @@ function assistBirthLivestock(
       : { damWeightKg: herd.avgWeightKg }),
   });
   const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
-  const operator =
-    operatorId.length === 0
-      ? undefined
-      : state.labour?.workers.find((worker) => worker.id === operatorId);
+  // Assisted-birth skill comes from the assigned worker, never the caller.
   const operatorSkill = Math.max(
     0,
-    Math.min(1, numberArg(input, 'skill', operator?.skill ?? 1)),
+    Math.min(1, routineOperatorSkill(state, operatorId)),
   );
   const FEE_CENTS =
     method === 'section'
@@ -806,6 +824,7 @@ function assistBirthLivestock(
       method,
       feeCents: FEE_CENTS,
       operatorSkill,
+      ...(input['skill'] === undefined ? {} : { ignoredArgs: ['skill'] }),
       dystociaSeverity: risk.severity,
       dystociaNote: risk.note,
     },
@@ -1332,7 +1351,9 @@ function routineProcedureHusbandry(
         action,
         ...(result.code === 'OPERATOR_NOT_QUALIFIED'
           ? { enablingTool: 'manage_workforce' }
-          : {}),
+          : result.code === 'SKILL_TOO_LOW'
+            ? { enablingTool: 'train_worker' }
+            : {}),
         ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       },
     };

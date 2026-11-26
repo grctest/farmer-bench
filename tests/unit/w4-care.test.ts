@@ -287,11 +287,24 @@ describe('W4 cold chain', () => {
 
 describe('W4 care ledger', () => {
   test('daily feed/water tasks hold reserves above zero', () => {
-    let state = base();
+    let state: FarmState = {
+      ...base(),
+      inventory: [
+        ...base().inventory,
+        {
+          id: 'W4-FEED',
+          productId: 'layer-ration',
+          quantity: 10_000,
+          unit: 'kg',
+          valueCents: 300_000,
+        },
+      ],
+    };
     for (let day = 0; day < 4; day += 1) {
       const fed = invokeTool('husbandry_task', state, {
         herdId: HERD,
         task: 'feed',
+        inventoryLotId: 'W4-FEED',
       });
       const watered = invokeTool('husbandry_task', fed.state, {
         herdId: HERD,

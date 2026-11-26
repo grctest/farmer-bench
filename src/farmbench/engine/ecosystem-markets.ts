@@ -1,9 +1,13 @@
 /** Models carbon, water-quality and biodiversity market enrolment and settlement. */
 import type { EcosystemProgram } from '../catalog/schemas.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
-import { evaluatePracticeEvidence } from './verification.ts';
+import {
+  evaluatePracticeEvidence,
+  verificationEvidenceForState,
+} from './verification.ts';
 
 declare module './state/advanced-systems-state.ts' {
   interface EcosystemMarketRecordState {
@@ -353,7 +357,9 @@ export function verifyEcosystemCreditsFromState(
     ...(evidence === undefined ? {} : { fieldId: evidence.fieldId }),
     acres: record.acres,
     practice: record.practice,
-    loggedActions: evidence?.loggedActions ?? [],
+    loggedActions:
+      evidence?.loggedActions ??
+      verificationEvidenceForState(state, 'dig_check').loggedActions,
   });
   if (!claim.ok) {
     return {
@@ -510,7 +516,10 @@ export function expireEcosystemRecordsForState(
     cashChanged = true;
     settledIds.push(record.id);
     notices.push({
-      id: `NOTICE-ECOSYSTEM-SETTLED-${record.id}-${clock.yearIndex}`,
+      id: uniqueNoticeId(
+        `NOTICE-ECOSYSTEM-SETTLED-${record.id}-${clock.yearIndex}`,
+        state.notices,
+      ),
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,
@@ -536,7 +545,10 @@ export function expireEcosystemRecordsForState(
       ...newlyExpired
         .filter((record) => !settledIds.includes(record.id))
         .map((record) => ({
-          id: `NOTICE-ECOSYSTEM-EXPIRED-${record.id}-${clock.yearIndex}`,
+          id: uniqueNoticeId(
+            `NOTICE-ECOSYSTEM-EXPIRED-${record.id}-${clock.yearIndex}`,
+            state.notices,
+          ),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,

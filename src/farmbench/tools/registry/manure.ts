@@ -16,6 +16,7 @@ import {
   validateManureApplicationRecordUnits,
   validateManureProfile,
 } from '../../engine/manure-application.ts';
+import { manureManagementStatus } from '../../engine/manure-management.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type {
   FarmState,
@@ -281,23 +282,22 @@ function applyManure(
       },
     };
   }
-  const animalUnitCapacity = numericArg(
+  // Animal units are state-derived from the herd and catalog; a caller value
+  // can never choose the winter-ban branch. An echoed ignoredArgs keeps the
+  // substitution visible to the agent instead of silently changing the rule.
+  const animalUnitCapacity = Math.max(
+    0,
+    context?.catalog?.animals === undefined
+      ? 0
+      : (manureManagementStatus(state, context.catalog.animals)
+          .animalUnitCapacity ?? 0),
+  );
+  const ignoredCapacityArgs = hasArg(
     'animalUnitCapacity',
     'animal_unit_capacity',
-  );
-  if (
-    hasArg('animalUnitCapacity', 'animal_unit_capacity') &&
-    animalUnitCapacity === undefined
-  ) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: {
-        field: 'animal_unit_capacity',
-        reason: 'animal unit capacity must be a finite non-negative number',
-      },
-    };
-  }
+  )
+    ? { ignoredArgs: ['animalUnitCapacity'] }
+    : {};
   const permanentVegetatedBufferFt = numericArg(
     'permanentVegetatedBufferFt',
     'permanent_vegetated_buffer_ft',
@@ -399,21 +399,20 @@ function applyManure(
   let flagged: FarmState = state;
   const manureWarnings: string[] = [];
   let efficacyFactor = 1;
-  const useCalibratedWinter = hasArg(
-    'snowCoverCm',
-    'snow_cover_cm',
-    'groundFrozen',
-    'ground_frozen',
-    'animalUnitCapacity',
-    'animal_unit_capacity',
-    'emergencyDnrVariance',
-    'emergency_dnr_variance',
+  const winterWeather = dailyWeather(
+    context?.seed ?? 'farmbench',
+    state.clock.day,
   );
+  const useCalibratedWinter =
+    MANURE_PROFILES[calculation.profileId]?.nutrientBasis ===
+      'thousand_gallons' && animalUnitCapacity >= 500;
   let winterAssessment: ReturnType<typeof manureWinterSpreadAssessment> | null =
     null;
   if (useCalibratedWinter) {
-    const snowCoverCm = numericArg('snowCoverCm', 'snow_cover_cm');
-    const groundFrozen = booleanArg('groundFrozen', 'ground_frozen');
+    const snowCoverCm =
+      winterWeather.precipMm > 0 && winterWeather.tMinC <= 0 ? 5 : 0;
+    const groundFrozen =
+      winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0;
     const emergencyDnrVariance = booleanArg(
       'emergencyDnrVariance',
       'emergency_dnr_variance',
@@ -421,8 +420,7 @@ function applyManure(
     winterAssessment = manureWinterSpreadAssessment({
       cropYearDay: state.clock.day,
       nutrientBasis: MANURE_PROFILES[calculation.profileId].nutrientBasis,
-      animalUnitCapacity:
-        numericArg('animalUnitCapacity', 'animal_unit_capacity') ?? 0,
+      animalUnitCapacity,
       ...(snowCoverCm === undefined ? {} : { snowCoverCm }),
       ...(groundFrozen === undefined ? {} : { groundFrozen }),
       ...(emergencyDnrVariance === undefined ? {} : { emergencyDnrVariance }),
@@ -493,6 +491,19 @@ function applyManure(
       ? {}
       : { permanentVegetatedBufferFt }),
   });
+  const setbackDistancesUnknown =
+    field.distanceToWaterM === undefined ||
+    field.distanceToWellM === undefined ||
+    field.distanceToHouseM === undefined;
+  if (setbackDistancesUnknown) {
+    manureWarnings.push('setback_unknown:state_distances_required');
+    efficacyFactor *= 0.5;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_runoff',
+      fieldId,
+      herdId,
+    });
+  }
   if (setback.breach) {
     manureWarnings.push(...setback.warnings);
     efficacyFactor *= setback.efficacyFactor;
@@ -622,6 +633,7 @@ function applyManure(
         ? {}
         : { winterRuleAssessment: winterAssessment }),
       evidenceStatus: 'provisional',
+      ...ignoredCapacityArgs,
     },
   };
 }
@@ -637,7 +649,7 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_manure',
       phase: '*',
       description:
-        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/animal_unit_capacity/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 AU). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 animal units derived from herd and catalog; any supplied animal_unit_capacity is ignored). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
     },
   },

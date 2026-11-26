@@ -277,7 +277,7 @@ export function wetStateForDay(seed: string, day: number): DailyWetState {
 const CONVECTIVE_CELL_HALF_EXTENT_M = 10_000;
 
 /** One day's convective-cell centroid/intensity on the shared weather stream. */
-function convectiveCellForDay(
+export function convectiveCellForDay(
   seed: string,
   day: number,
 ): {
@@ -487,12 +487,21 @@ export function validateDailyWeather(weather: DailyWeather): void {
   validateRelativeHumidityPct(weather.relativeHumidityPct);
 }
 
+/** Optional field resolution for a forecast point. */
+export interface ForecastFieldOptions {
+  readonly fieldId?: string;
+  readonly profile?: FieldWeatherProfile;
+  readonly climate?: ClimateState | undefined;
+  readonly yearIndex?: number;
+}
+
 /** Generates a forecast for a future day with horizon-dependent error. */
 export function forecastWeather(
   seed: string,
   targetDay: number,
   horizonDays: number,
   issuedDay: number = targetDay - horizonDays,
+  field?: ForecastFieldOptions,
 ): DailyWeather {
   if (
     !Number.isSafeInteger(targetDay) ||
@@ -518,7 +527,17 @@ export function forecastWeather(
   ) {
     throw new RangeError('issuedDay must match targetDay and horizonDays');
   }
-  const truth = dailyWeather(seed, targetDay);
+  const truth =
+    field?.fieldId === undefined
+      ? dailyWeather(seed, targetDay)
+      : weatherForField({
+          seed,
+          ...(field.climate === undefined ? {} : { climate: field.climate }),
+          yearIndex: field.yearIndex ?? 0,
+          day: targetDay,
+          fieldId: field.fieldId,
+          ...(field.profile === undefined ? {} : { profile: field.profile }),
+        });
   const errorScale = forecastErrorScale(horizonDays);
   const tNoise =
     normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 0) *
@@ -555,8 +574,9 @@ export function forecastWeatherWithConfidence(
   targetDay: number,
   horizonDays: number,
   issuedDay: number = targetDay - horizonDays,
+  field?: ForecastFieldOptions,
 ): WeatherForecast {
-  const point = forecastWeather(seed, targetDay, horizonDays, issuedDay);
+  const point = forecastWeather(seed, targetDay, horizonDays, issuedDay, field);
   const temperatureSd = forecastErrorScale(horizonDays) * 5;
   const precipitationSd = forecastErrorScale(horizonDays) * 20;
   const humiditySd = forecastErrorScale(horizonDays) * 30;
@@ -602,6 +622,104 @@ export interface FieldWeatherProfile {
   readonly hailRiskMultiplier?: number;
   /** Field centroid on the local farm plane for hail/drift geometry. */
   readonly locationM?: FieldLocation;
+}
+
+export interface MicroclimateCatalogEntry {
+  readonly id: string;
+  readonly relativeElevationM: number;
+  readonly frostPocketOffsetC: number;
+  readonly slopePct: number;
+  readonly aspect: 'flat' | 'north' | 'south' | 'east' | 'west';
+  readonly hailRiskMultiplier: number;
+  readonly drydownRatePctPerDay: number;
+}
+
+export const MICROCLIMATE_CATALOG: readonly MicroclimateCatalogEntry[] = [
+  {
+    id: 'ridge-south',
+    relativeElevationM: 14,
+    frostPocketOffsetC: 0.6,
+    slopePct: 5,
+    aspect: 'south',
+    hailRiskMultiplier: 1.2,
+    drydownRatePctPerDay: 0.65,
+  },
+  {
+    id: 'low-frost-pocket',
+    relativeElevationM: -11,
+    frostPocketOffsetC: -2.6,
+    slopePct: 2,
+    aspect: 'north',
+    hailRiskMultiplier: 0.75,
+    drydownRatePctPerDay: 0.38,
+  },
+  {
+    id: 'east-draw',
+    relativeElevationM: -5,
+    frostPocketOffsetC: -1.2,
+    slopePct: 3,
+    aspect: 'east',
+    hailRiskMultiplier: 0.85,
+    drydownRatePctPerDay: 0.46,
+  },
+  {
+    id: 'benchmark-loam',
+    relativeElevationM: 0,
+    frostPocketOffsetC: 0,
+    slopePct: 1,
+    aspect: 'flat',
+    hailRiskMultiplier: 1,
+    drydownRatePctPerDay: 0,
+  },
+  {
+    id: 'exposed-west-knoll',
+    relativeElevationM: 22,
+    frostPocketOffsetC: 0.9,
+    slopePct: 7,
+    aspect: 'west',
+    hailRiskMultiplier: 1.45,
+    drydownRatePctPerDay: 0.72,
+  },
+];
+
+export const FROST_POCKET_OFFSET_LIMIT_C = 3;
+
+export function frostPocketOffsetForProfile(
+  profile?: FieldWeatherProfile,
+): number {
+  const pocket = profile?.frostPocketOffsetC ?? 0;
+  const elevation = profile?.relativeElevationM ?? 0;
+  const boundedPocket = Number.isFinite(pocket)
+    ? Math.max(
+        -FROST_POCKET_OFFSET_LIMIT_C,
+        Math.min(FROST_POCKET_OFFSET_LIMIT_C, pocket),
+      )
+    : 0;
+  const boundedElevation = Number.isFinite(elevation)
+    ? Math.max(-50, Math.min(50, elevation))
+    : 0;
+  return Math.round((boundedPocket + boundedElevation * 0.01) * 100) / 100;
+}
+
+export function microclimateForIdentity(
+  fieldId: string,
+  parcelId: string,
+): FieldWeatherProfile {
+  if (fieldId.length === 0) throw new RangeError('fieldId must not be empty');
+  const identity = `${parcelId}:${fieldId}`;
+  let hash = 2166136261;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619) >>> 0;
+  }
+  const entry = MICROCLIMATE_CATALOG[hash % MICROCLIMATE_CATALOG.length];
+  if (entry === undefined)
+    throw new RangeError('microclimate catalog is empty');
+  return {
+    relativeElevationM: entry.relativeElevationM,
+    frostPocketOffsetC: entry.frostPocketOffsetC,
+    drydownRatePctPerDay: entry.drydownRatePctPerDay,
+    hailRiskMultiplier: entry.hailRiskMultiplier,
+  };
 }
 
 /** Multi-year climate regimes layered over the monthly normals. */
@@ -690,14 +808,17 @@ export function weatherForField(input: {
   readonly fieldId: string;
   readonly profile?: FieldWeatherProfile | undefined;
   readonly climateCatalog?: ClimateCatalog | undefined;
+  readonly regional?: DailyWeather | undefined;
 }): DailyWeather {
-  const regional = weatherForRunDay({
-    seed: input.seed,
-    climate: input.climate,
-    yearIndex: input.yearIndex,
-    day: input.day,
-    climateCatalog: input.climateCatalog,
-  });
+  const regional =
+    input.regional ??
+    weatherForRunDay({
+      seed: input.seed,
+      climate: input.climate,
+      yearIndex: input.yearIndex,
+      day: input.day,
+      climateCatalog: input.climateCatalog,
+    });
   return fieldWeather(
     regional,
     input.seed,

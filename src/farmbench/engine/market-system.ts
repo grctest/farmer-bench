@@ -4,6 +4,11 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { ProductCatalog } from '../catalog/products.ts';
 import type { SupplyShockCatalog } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
+import {
+  buyerStandingBlock,
+  getBuyerStanding,
+  recordBuyerSale,
+} from './buyer-standing.ts';
 import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
@@ -15,6 +20,8 @@ import { grainNightShrinkLoss } from './drying.ts';
 import {
   deliveryDaysLate,
   deliveryWindowMissed,
+  elevatorDryingFeeCents,
+  elevatorScaleShrink,
   settlementGradeAfterStorage,
 } from './elevator.ts';
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
@@ -26,12 +33,14 @@ import {
   type LedgerEntry,
   postLedgerEntry,
 } from './ledger.ts';
+import { lienSaleGuard } from './lender.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   createMarketState,
   FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   grainGradeAfterAging,
+  marketCrop,
   marketPrice,
   sellSpotLot,
   stepMarketPrices,
@@ -43,10 +52,9 @@ import {
   optionNightMark,
 } from './options.ts';
 import {
-  getReputationScore,
-  recordSaleReputation,
-  reputationPriceMultiplier,
-} from './reputation.ts';
+  SPECIALTY_PROGRAMME_TERMS,
+  specialtyIdentityGates,
+} from './specialty-contracts.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -59,25 +67,23 @@ import {
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
+import { finishedGoodSaleGate } from './value-added-processing.ts';
 
 /**
- * Physical-delivery enforcement is a run-level rule, not a new state field.
- * The seam owner may add an explicit run config later; until then a run opts in
- * by setting `configId` to a delivery-enabled id, carrying an elevator queue
- * state, or supplying an explicit per-call override. Legacy runs stay direct.
+ * Physical-delivery enforcement is a run-level rule derived from state. A
+ * caller may escalate it with `true` but never opt out with `false`; legacy
+ * non-delivery configs stay direct only when no delivery state is present.
  */
 export function deliveryEnforcementEnabled(
   state: FarmState,
   override?: boolean,
 ): boolean {
-  // Standard runs enforce physical delivery by default, but an explicit
-  // per-call or run-level opt-out is honoured (e.g. a spot sale with no haul
-  // infrastructure). The legacy opt-in paths below remain for other config ids.
-  if (override === false) return false;
-  const rootFlag = asRecordValue(state);
-  if (rootFlag?.['deliveryEnforcement'] === false) return false;
-  if (state.configId === 'standard') return true;
+  // Delivery enforcement is state-derived and escalate-only at the dispatch
+  // boundary: a caller cannot disable it by passing false. Only state that
+  // actually carries delivery infrastructure can leave a non-standard run
+  // direct; the legacy opt-in paths below remain for those config ids.
   if (override === true) return true;
+  if (state.configId === 'standard') return true;
   if (state.elevator !== undefined) return true;
   if (state.configId.toLowerCase().includes('delivery')) return true;
   const root = asRecordValue(state);
@@ -251,7 +257,7 @@ export function createMarketSystem(
         next = settleExpiredFutures(next, clock);
         next = markFuturesToMarket(next, clock);
         next = enforceFuturesMaintenance(next, clock);
-        next = settleLimitOrdersNight(next, clock);
+        next = settleLimitOrdersNight(next, clock, grainHandling);
         next = markOptionsToMarket(next, clock);
         next = postOptionMarginCalls(next, clock);
         let shrinkageCents = 0;
@@ -681,17 +687,62 @@ export function applyDeliveryWindowMisses(
   }
   const missedIds = new Set(missed.map((item) => item.id));
   const missFunds = { ...(state.programsState?.funds ?? {}) };
+  let penaltyCents = 0;
   for (const item of missed) {
     const buyer = item.productId ?? 'elevator';
     const key = deliveryMissKey(buyer);
-    missFunds[key] = (missFunds[key] ?? 0) + (item.quantity ?? 0);
+    const bushels = item.quantity ?? 0;
+    penaltyCents += Math.round(bushels * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
+    missFunds[key] = (missFunds[key] ?? 0) + bushels;
+  }
+  const ledger =
+    penaltyCents > 0
+      ? postLedgerEntry(state.ledger, clock, 'Delivery window miss penalty', [
+          {
+            accountId: 'marketing',
+            direction: 'debit',
+            amountCents: penaltyCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: penaltyCents },
+        ])
+      : state.ledger;
+  const settledFunds = { ...missFunds };
+  for (const item of missed) {
+    const buyer = item.productId ?? 'elevator';
+    const key = deliveryMissKey(buyer);
+    const amount = Math.round(
+      (item.quantity ?? 0) * DELIVERY_MISS_PENALTY_CENTS_PER_BU,
+    );
+    settledFunds[key] = Math.max(
+      0,
+      (settledFunds[key] ?? 0) - (item.quantity ?? 0),
+    );
+    const noticeIndex = notices.findIndex(
+      (notice) =>
+        notice.code === 'DELIVERY_WINDOW_MISSED' &&
+        notice.id ===
+          `NOTICE-DELIVERY-MISSED-${clock.yearIndex}-${clock.day}-${item.id}`,
+    );
+    const notice = notices[noticeIndex];
+    if (notice !== undefined) {
+      notices[noticeIndex] = {
+        ...notice,
+        message: `${notice.message}; ${amount}c posted to cash`,
+        penaltyCents: amount,
+      } as (typeof notices)[number];
+    }
   }
   return {
     ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     scheduled: state.scheduled.filter((item) => !missedIds.has(item.id)),
     programsState: {
       applications: state.programsState?.applications ?? [],
-      funds: missFunds,
+      funds: settledFunds,
     },
     notices,
     extendedSystems: {
@@ -711,24 +762,13 @@ export function applyDeliveryWindowMisses(
  * the receivable is now recognized at send and collected here.
  */
 function settleDueProcessing(state: FarmState, clock: SimClock): FarmState {
+  const now = clock.yearIndex * 365 + clock.day;
   const due = state.scheduled.filter(
     (item) =>
       item.kind === 'processing' &&
-      (item.dueYearIndex ?? 0) < clock.yearIndex &&
-      (item.dueYearIndex ?? 0) * 365 + (item.dueDay ?? 0) <=
-        clock.yearIndex * 365 + clock.day,
+      (item.dueYearIndex ?? clock.yearIndex) * 365 + (item.dueDay ?? 0) <= now,
   );
-  if (due.length === 0) {
-    // Same-year items become due by day as well.
-    const dueSameYear = state.scheduled.filter(
-      (item) =>
-        item.kind === 'processing' &&
-        (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
-        (item.dueDay ?? 0) <= clock.day,
-    );
-    if (dueSameYear.length === 0) return state;
-    return settleProcessingItems(state, clock, dueSameYear);
-  }
+  if (due.length === 0) return state;
   return settleProcessingItems(state, clock, due);
 }
 
@@ -896,11 +936,8 @@ export function counterpartySalePriceCents(
   if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
     return 0;
   }
-  const score = getReputationScore(state, counterpartyId);
-  return Math.max(
-    1,
-    Math.round(basePriceCents * reputationPriceMultiplier(score)),
-  );
+  const standing = getBuyerStanding(state, counterpartyId);
+  return Math.max(1, Math.round(basePriceCents * standing.priceMultiplier));
 }
 
 /**
@@ -912,16 +949,163 @@ export function futuresMarginAssetCents(state: FarmState): number {
   return accountBalanceCents(state.ledger, 'margin');
 }
 
+/** Pre-sale block returned by the Night limit-order gate. */
+interface LimitFillBlock {
+  readonly code: string;
+  readonly reason: string;
+  readonly enablingTool: string;
+  readonly action?: string;
+}
+
+/** State-derived handling computed before a Night limit fill is allowed. */
+interface LimitFillHandling {
+  readonly block: LimitFillBlock | null;
+  readonly dryingFeeCents: number;
+  readonly paidQuantityBu: number;
+}
+
+/**
+ * Applies the same lien, identity, finished-good and severe-moisture gates the
+ * daytime outlets apply. Nothing is charged until every structural gate has
+ * passed; the drying fee and shrink are derived only from the catalog profile.
+ */
+function limitOrderFillHandling(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+  quantity: number,
+  clock: SimClock,
+  grainHandling?: GrainHandlingCatalog,
+): LimitFillHandling {
+  const empty: LimitFillHandling = {
+    block: null,
+    dryingFeeCents: 0,
+    paidQuantityBu: quantity,
+  };
+  const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
+  if (!lien.allowed) {
+    return {
+      ...empty,
+      block: {
+        code: 'SALE_REQUIRES_LIEN_RELEASE',
+        reason: lien.reason ?? 'lien release required',
+        enablingTool: 'release_lien',
+      },
+    };
+  }
+  const standing = buyerStandingBlock(state, 'elevator');
+  if (standing !== null) {
+    return {
+      ...empty,
+      block: {
+        code: standing.code,
+        reason: 'buyer is blacklisted',
+        enablingTool: standing.enablingTool,
+      },
+    };
+  }
+  const identity = lot.specialtyIdentity;
+  if (identity?.programmeId !== undefined) {
+    if (
+      !SPECIALTY_PROGRAMME_TERMS.some(
+        (terms) => terms.programmeId === identity.programmeId,
+      )
+    ) {
+      return {
+        ...empty,
+        block: {
+          code: 'IDENTITY_GATES_FAILED',
+          reason: 'unknown specialty programme on lot',
+          enablingTool: 'sample_lot',
+        },
+      };
+    }
+    const gates = specialtyIdentityGates(identity.programmeId, identity);
+    if (!gates.allMet) {
+      return {
+        ...empty,
+        block: {
+          code: 'IDENTITY_GATES_FAILED',
+          reason: 'persisted identity gates are not all met',
+          enablingTool: 'sample_lot',
+        },
+      };
+    }
+  }
+  if (lot.productId.startsWith('processed_')) {
+    const block = finishedGoodSaleGate(state, lot, clock);
+    if (block !== null) {
+      return {
+        ...empty,
+        block: {
+          code: block,
+          reason: 'finished-good sale gate blocked the lot',
+          enablingTool: 'process_value_added_batch',
+        },
+      };
+    }
+  }
+  const profile = grainHandling?.profiles.find(
+    (candidate) =>
+      candidate.crop_id === lot.productId ||
+      candidate.crop_id === marketCrop(lot.productId),
+  );
+  if (
+    profile === undefined ||
+    (profile.handling_class !== 'grain' &&
+      profile.handling_class !== 'oilseed') ||
+    lot.unit !== 'bu' ||
+    typeof lot.moisturePct !== 'number'
+  ) {
+    return empty;
+  }
+  const severeGate = profile.elevator_severe_moisture_pct;
+  if (severeGate !== null && lot.moisturePct > severeGate) {
+    return {
+      ...empty,
+      block: {
+        code: 'ELEVATOR_REJECTED',
+        reason: 'severe moisture at Night close',
+        enablingTool: 'manage_storage',
+        action: 'dry_batch',
+      },
+    };
+  }
+  const dryingGate = profile.elevator_drying_gate_pct;
+  if (dryingGate === null || lot.moisturePct <= dryingGate) return empty;
+  const feeRange = profile.elevator_drying_fee_cents_per_bu_per_point;
+  const shrinkRange = profile.elevator_shrink_pct_per_moisture_point;
+  const dryingFeeCents = elevatorDryingFeeCents(
+    quantity,
+    lot.moisturePct,
+    dryingGate,
+    feeRange === null ? null : (feeRange.min + feeRange.max) / 2,
+  );
+  const shrink = elevatorScaleShrink(
+    quantity,
+    lot.moisturePct,
+    dryingGate,
+    shrinkRange === null ? null : (shrinkRange.min + shrinkRange.max) / 2,
+  );
+  return {
+    block: null,
+    dryingFeeCents,
+    paidQuantityBu: shrink.paidQuantityBu,
+  };
+}
+
 /**
  * Evaluates parked `limit_order` queue rows against the engine close. The
  * caller-supplied `amountCents` is only the crossing threshold; the executed
  * price is always the engine quote, so a forged limit price cannot mint cash.
+ * Lots failing lien, identity, finished-good or severe-moisture gates are
+ * rejected before `sellSpotLot` is called, with a specific enabling tool.
  * Filled orders settle through `sellSpotLot` and unfilled orders expire with a
  * notice on their due day. All other scheduled-item kinds are left untouched.
  */
 export function settleLimitOrdersNight(
   state: FarmState,
   clock: SimClock,
+  grainHandling?: GrainHandlingCatalog,
 ): FarmState {
   const resting = state.scheduled.filter((item) => item.kind === 'limit_order');
   if (resting.length === 0) return state;
@@ -952,13 +1136,42 @@ export function settleLimitOrdersNight(
       lot?.quantity ?? 0,
       item.quantity ?? lot?.quantity ?? 0,
     );
+    const handling =
+      lot === undefined
+        ? null
+        : limitOrderFillHandling(next, lot, fillQuantity, clock, grainHandling);
     const canFill =
       lot !== undefined &&
       crop !== undefined &&
+      handling !== null &&
+      handling.block === null &&
       fillQuantity > 0 &&
       limitCents > 0 &&
       quoteCents >= limitCents;
-    if (canFill && lot !== undefined && crop !== undefined) {
+    if (handling?.block !== undefined && handling.block !== null) {
+      const block = handling.block;
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-LIMIT-REJECTED-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: block.code,
+            message: `Limit order ${item.id} rejected at Night close: ${block.reason}; enablingTool: ${block.enablingTool}${block.action === undefined ? '' : `:${block.action}`}`,
+          },
+        ],
+      };
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+      };
+    } else if (canFill && lot !== undefined && crop !== undefined && handling) {
       const sold = sellSpotLot(
         next,
         lot.id,
@@ -966,8 +1179,8 @@ export function settleLimitOrdersNight(
         fillQuantity,
         quoteCents,
         clock,
-        0,
-        fillQuantity,
+        handling.dryingFeeCents,
+        handling.paidQuantityBu,
         `Limit order fill: ${item.id}`,
         'cash',
       );
@@ -988,7 +1201,7 @@ export function settleLimitOrdersNight(
           },
         ],
       };
-      next = recordSaleReputation(next, 'elevator', sold.revenueCents);
+      next = recordBuyerSale(next, 'elevator', sold.revenueCents);
     } else if (due) {
       next = {
         ...next,

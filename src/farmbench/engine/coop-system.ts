@@ -405,11 +405,11 @@ export function settleDueContractorBookings(
   seed = 'farmbench',
   effectInput: ContractorBookingEffectInput = {},
 ): FarmState {
+  const now = clock.yearIndex * 365 + clock.day;
   const due = state.scheduled.filter(
     (item) =>
       item.kind === CONTRACTOR_BOOKING_KIND &&
-      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
-      item.dueDay === clock.day &&
+      (item.dueYearIndex ?? clock.yearIndex) * 365 + item.dueDay <= now &&
       (item.amountCents ?? 0) > 0,
   );
   let next = state;
@@ -417,9 +417,35 @@ export function settleDueContractorBookings(
     const noticeId = `NOTICE-CONTRACTOR-BOOKING-${item.id}`;
     if (next.notices.some((notice) => notice.id === noticeId)) continue;
     const costCents = item.amountCents ?? 0;
+    const dueStamp = (item.dueYearIndex ?? clock.yearIndex) * 365 + item.dueDay;
+    const deferralKey = `contractor_booking_deferrals:${item.id}`;
+    const deferrals = next.programsState?.funds?.[deferralKey] ?? 0;
+    // Stale bookings and bookings that exhaust the deferral cap expire once
+    // with a specific notice; they never linger as a silent liability.
+    if (
+      now - dueStamp > 7 ||
+      (next.finance.cashCents < costCents && deferrals >= 3)
+    ) {
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter(
+          (scheduled) => scheduled.id !== item.id,
+        ),
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-CONTRACTOR-BOOKING-EXPIRED-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'CONTRACTOR_BOOKING_EXPIRED',
+            message: `Contractor booking ${item.id} expired unsettled after ${deferrals} deferral(s)`,
+          },
+        ],
+      };
+      continue;
+    }
     if (next.finance.cashCents < costCents) {
-      const deferralKey = `contractor_booking_deferrals:${item.id}`;
-      const deferrals = next.programsState?.funds?.[deferralKey] ?? 0;
       if (deferrals < 3) {
         next = {
           ...next,

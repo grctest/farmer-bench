@@ -20,6 +20,7 @@ import {
 } from '../../../src/farmbench/engine/credit.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { fileLabourFiling } from '../../../src/farmbench/engine/labour-compliance.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
@@ -134,9 +135,26 @@ describe('government product ledgers', () => {
     expect(
       commercialDenialOnRecord(denied.state.programsState?.applications ?? []),
     ).toBe(false);
-    const recorded = invokeFinance(denied.state, 'record_credit_denial', {
-      product: 'operating_line',
+    const lowRated: FarmState = {
+      ...denied.state,
+      programsState: {
+        applications: [
+          ...(denied.state.programsState?.applications ?? []),
+          'credit_rating:D',
+        ],
+        funds: denied.state.programsState?.funds ?? {},
+      },
+    };
+    const recorded = invokeFinance(lowRated, 'request_credit', {
+      product: 'equipment_term',
+      amountCents: 50_000,
     });
+    expect(recorded.code).toBe('CREDIT_DENIED');
+    expect(
+      commercialDenialOnRecord(
+        recorded.state.programsState?.applications ?? [],
+      ),
+    ).toBe(true);
     const rated: FarmState = {
       ...recorded.state,
       programsState: {
@@ -229,31 +247,41 @@ describe('government product ledgers', () => {
 describe('pledge writer and lien guard', () => {
   test('pledge blocks the guard until a lien release', async () => {
     const run = await createRun({ seed: 'pledge-guard' });
-    expect(lienSaleGuard([], 'LOT-7').allowed).toBe(true);
+    const collateralId = run.state.inventory[0]?.id ?? 'L-001';
+    expect(lienSaleGuard([], collateralId).allowed).toBe(true);
     const pledged = invokeFinance(run.state, 'pledge_collateral', {
-      collateralId: 'LOT-7',
+      collateralId,
       loanId: 'LOAN-1',
     });
     expect(pledged.code).toBe('OK');
     expect(
       isCollateralPledged(
         pledged.state.programsState?.applications ?? [],
-        'LOT-7',
+        collateralId,
       ),
     ).toBe(true);
     expect(
-      lienSaleGuard(pledged.state.programsState?.applications ?? [], 'LOT-7'),
+      lienSaleGuard(
+        pledged.state.programsState?.applications ?? [],
+        collateralId,
+      ),
     ).toMatchObject({
       allowed: false,
       code: 'SALE_REQUIRES_LIEN_RELEASE',
     });
-    const released = invokeFinance(pledged.state, 'release_lien', {
-      collateralId: 'LOT-7',
+    const paidOff = invokeFinance(pledged.state, 'pay_off_lien', {
+      collateralId,
+    });
+    expect(paidOff.code).toBe('OK');
+    const released = invokeFinance(paidOff.state, 'release_lien', {
+      collateralId,
     });
     expect(released.code).toBe('OK');
     expect(
-      lienSaleGuard(released.state.programsState?.applications ?? [], 'LOT-7')
-        .allowed,
+      lienSaleGuard(
+        released.state.programsState?.applications ?? [],
+        collateralId,
+      ).allowed,
     ).toBe(true);
   });
 
@@ -508,6 +536,24 @@ describe('tax depth', () => {
 
 // @lat: [[unit-engine#Engine unit tests#MMP enforcement]]
 describe('MMP enforcement', () => {
+  /** Files both labour records on time so the Night only prices MMP duties. */
+  function withLabourFilings(
+    state: FarmState,
+    yearIndex = state.clock.yearIndex,
+  ): FarmState {
+    const clock = { ...state.clock, yearIndex, day: 1 };
+    let filed = state;
+    for (const filingId of [
+      'minimum_wage_report',
+      'guest_worker_plan',
+    ] as const) {
+      const result = fileLabourFiling(filed, filingId, clock);
+      if (!result.ok) throw new TypeError(result.code);
+      filed = result.state;
+    }
+    return filed;
+  }
+
   /** State with a recorded initial MMP filing at 1200 AU, anniversary day 100. */
   function withMmpPlan(state: FarmState): FarmState {
     const filedAt = {
@@ -570,7 +616,7 @@ describe('MMP enforcement', () => {
 
   test('within the anniversary grace the update stays quiet', async () => {
     const run = await createRun({ seed: 'mmp-grace' });
-    const seeded = withMmpPlan(run.state);
+    const seeded = withLabourFilings(withMmpPlan(run.state), 1);
     const reviewed = invokeFinance(seeded, 'record_construction_review', {
       yearIndex: 0,
     });
@@ -585,7 +631,7 @@ describe('MMP enforcement', () => {
 
   test('large confinements without a review are penalized once, then pass', async () => {
     const run = await createRun({ seed: 'mmp-construction' });
-    const seeded = withMmpPlan(run.state);
+    const seeded = withLabourFilings(withMmpPlan(run.state));
     const finesBefore = accountBalanceCents(seeded.ledger, 'fines');
     const acreage = COMPLIANCE_FILING_REQUIREMENTS.find(
       (candidate) => candidate.id === 'acreage_report',
@@ -622,7 +668,7 @@ describe('MMP enforcement', () => {
     });
     expect(recorded.code).toBe('OK');
     const finesAfter = accountBalanceCents(recorded.state.ledger, 'fines');
-    const next = nightTick(recorded.state, 200, 1);
+    const next = nightTick(withLabourFilings(recorded.state, 1), 200, 1);
     // No repeat construction penalty; the annual-update penalty (10% of
     // the 18_000c provisional fee) and the year-1 unfiled acreage-report
     // penalty post for the now-due year.
@@ -687,16 +733,17 @@ describe('ARC benchmark writer', () => {
     expect(
       result.state.programsState?.funds?.[arcBenchmarkFundKey('corn')],
     ).toBe(85_000);
-    // Re-recording replaces the old history keys.
+    // Olympic averaging needs three years; re-recording replaces old keys.
     const again = invokeFinance(result.state, 'record_arc_benchmark', {
       crop: 'corn',
-      yields: [160, 180],
+      yields: [160, 180, 200],
       priceCentsPerBu: 500,
     });
+    expect(again.code).toBe('OK');
     const keys = (again.state.programsState?.applications ?? []).filter(
       (entry) => entry.startsWith('arc_base:corn:'),
     );
-    expect(keys).toHaveLength(2);
+    expect(keys).toHaveLength(3);
   });
 
   test('unknown crops are refused', async () => {

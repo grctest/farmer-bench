@@ -49,10 +49,15 @@ describe('A10 fail-closed evidence gates', () => {
       7,
     );
     const suspended = certifications.applications[0];
-    if (suspended === undefined) throw new Error('missing suspended application');
-    expect(certificationStatus(suspended, ORGANIC_TRANSITIONAL_DEFINITION, clock)).toBe('suspended');
+    if (suspended === undefined)
+      throw new Error('missing suspended application');
+    expect(
+      certificationStatus(suspended, ORGANIC_TRANSITIONAL_DEFINITION, clock),
+    ).toBe('suspended');
     expect(suspended.suspendedUntilDay).toBeGreaterThan(0);
-    expect(certificationDaysUntilReinstatement(suspended, clock)).toBeGreaterThan(0);
+    expect(
+      certificationDaysUntilReinstatement(suspended, clock),
+    ).toBeGreaterThan(0);
 
     const session = createSession({
       ...run,
@@ -70,11 +75,16 @@ describe('A10 fail-closed evidence gates', () => {
     expect(data['status']).toBe('certified');
     expect(data['daysUntilReinstatement']).toBe(0);
     expect(data['feeCents']).toBe(7_500);
-    const restored = session.run.state.extendedSystems?.certifications?.applications[0];
+    const restored =
+      session.run.state.extendedSystems?.certifications?.applications[0];
     if (restored === undefined) throw new Error('missing restored application');
-    expect(certificationStatus(restored, ORGANIC_TRANSITIONAL_DEFINITION, clock)).toBe('certified');
+    expect(
+      certificationStatus(restored, ORGANIC_TRANSITIONAL_DEFINITION, clock),
+    ).toBe('certified');
     expect(restored.suspendedUntilDay).toBeUndefined();
-    expect(accountBalanceCents(session.run.state.ledger, 'cash')).toBeLessThan(beforeCash);
+    expect(accountBalanceCents(session.run.state.ledger, 'cash')).toBeLessThan(
+      beforeCash,
+    );
   });
 
   test('a granted appeal clears the residual reputation violations', async () => {
@@ -131,9 +141,13 @@ describe('A10 fail-closed evidence gates', () => {
         },
       },
     });
-    const deniedNoEvidence = await invokeTool(session, 'appeal_contract_default', {
-      buyer,
-    });
+    const deniedNoEvidence = await invokeTool(
+      session,
+      'appeal_contract_default',
+      {
+        buyer,
+      },
+    );
     expect(deniedNoEvidence.code).toBe('VALIDATION_ERROR');
     const appeal = await invokeTool(session, 'appeal_contract_default', {
       buyer,
@@ -143,9 +157,12 @@ describe('A10 fail-closed evidence gates', () => {
     expect(dataOf(appeal)['granted']).toBe(true);
     expect(dataOf(appeal)['priorReputationViolations']).toBe(2);
     expect(
-      session.run.state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [],
+      session.run.state.extendedSystems?.marketSalePaths?.blacklistedBuyers ??
+        [],
     ).not.toContain(buyer);
-    expect(session.run.state.reputation?.counterparties?.[buyer]?.violations).toBe(0);
+    expect(
+      session.run.state.reputation?.counterparties?.[buyer]?.violations,
+    ).toBe(0);
     expect(
       session.run.state.programsState?.applications.some((entry) =>
         entry.startsWith('buyer_default:'),
@@ -338,7 +355,12 @@ describe('A10 fail-closed evidence gates', () => {
         ecosystemMarkets: {
           ...run.state.ecosystemMarkets,
           records: [
-            { ...record, status: 'verified', creditsIssued: 10, permanenceYears: 0 },
+            {
+              ...record,
+              status: 'verified',
+              creditsIssued: 10,
+              permanenceYears: 0,
+            },
           ],
         },
       },

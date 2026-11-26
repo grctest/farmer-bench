@@ -6,6 +6,7 @@
  * labour, may require a certification, and remembers whether the farm showed
  * up. The helpers are pure so the sale tool and tests share one model.
  */
+import type { FarmState } from './state/types.ts';
 
 /** Published provisional hourly cost of direct-market labour. */
 export const DIRECT_LABOUR_CENTS_PER_HOUR = 1_800;
@@ -81,6 +82,49 @@ export function directStandingDelta(
 ): number {
   if (!fulfilled) return -8;
   return deliveredOnTime ? 2 : -2;
+}
+
+/** Delivery outcome derived from real delivery bookings and miss markers. */
+export interface DirectDeliveryOutcome {
+  readonly fulfilled: boolean;
+  readonly deliveredOnTime: boolean;
+  readonly daysLate: number;
+}
+
+/**
+ * Resolves a direct sale's delivery outcome from state. A recorded miss for
+ * the channel is a late fulfilment; a past-due unfulfilled booking is a miss.
+ * Caller flags can never manufacture an on-time delivery.
+ */
+export function directDeliveryOutcome(
+  state: FarmState,
+  channelId: string,
+  deliveredQuantity: number,
+): DirectDeliveryOutcome {
+  if (!Number.isFinite(deliveredQuantity) || deliveredQuantity <= 0) {
+    return { fulfilled: false, deliveredOnTime: false, daysLate: 0 };
+  }
+  const missedBushels =
+    state.programsState?.funds?.[`delivery_miss:${channelId}`] ?? 0;
+  if (Number.isFinite(missedBushels) && missedBushels > 0) {
+    return { fulfilled: true, deliveredOnTime: false, daysLate: 1 };
+  }
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const lateBookings = state.scheduled.filter(
+    (item) =>
+      item.kind === 'delivery' &&
+      (item.productId ?? 'elevator') === channelId &&
+      (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay < now,
+  );
+  const daysLate = lateBookings.reduce((max, item) => {
+    const due =
+      (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay;
+    return Math.max(max, now - due);
+  }, 0);
+  if (daysLate > 0) {
+    return { fulfilled: true, deliveredOnTime: false, daysLate };
+  }
+  return { fulfilled: true, deliveredOnTime: true, daysLate: 0 };
 }
 
 /** Standing change for an elevator/buyer delivery window, scaled by days late. */

@@ -28,7 +28,18 @@ describe('implementation-gaps closure', () => {
   });
   test('harvest leaves residue; baling converts it to bedding', async () => {
     const session = await morningState('round2-residue-test');
-    // Plant corn with provisional seed, force a mature stand, harvest it.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 121 },
+      },
+    };
+    await invokeTool(session, 'order_input', {
+      product: 'seed-corn',
+      quantity: 1_340_000,
+    });
+    await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
     const planted = await invokeTool(session, 'plant_field', {
@@ -56,6 +67,11 @@ describe('implementation-gaps closure', () => {
       field_id: 'F-001',
     });
     expect(bale.code).toBe('NO_RESIDUE');
+    await invokeTool(session, 'order_input', {
+      product: 'seed-cover_mix',
+      quantity: 3000,
+    });
+    await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
     const planted = await invokeTool(session, 'plant_field', {
@@ -148,6 +164,18 @@ describe('implementation-gaps closure', () => {
     expect(
       ((rank.data as { ranking: unknown[] }).ranking ?? []).length,
     ).toBeGreaterThan(0);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 121 },
+      },
+    };
+    await invokeTool(session, 'order_input', {
+      product: 'seed-corn',
+      quantity: 1_340_000,
+    });
+    await invokeTool(session, 'advance_one_day');
     const good = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
@@ -279,7 +307,7 @@ describe('implementation-gaps closure', () => {
     });
     const filed = await invokeTool(filingSession, 'file_tax_return', {
       incomeCents: 100000,
-      deductionsCents: 20000,
+      deductionsCents: 1_000_000,
     });
     expect(filed.code).toBe('OK');
     const filedData = filed.data as {

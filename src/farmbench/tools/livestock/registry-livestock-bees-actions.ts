@@ -14,6 +14,8 @@ import {
   hiveMoveStress,
   isApiaryPlacement,
   isColonyReservedForPollination,
+  SMOKE_TAINT_MITIGATION_PCT,
+  winterFeedRationKg,
 } from '../../engine/bees.ts';
 import {
   calibratedVarroaEfficacy,
@@ -334,7 +336,7 @@ export function manageBeesFeed(
           1;
   const winterTicks = Math.max(1, (365 - nectarDays) * 4);
   const dailyRationKg =
-    ((colonyRules?.winter_feed_target_kg ?? 15) / winterTicks) * 4;
+    (winterFeedRationKg(colonyRules?.winter_feed_target_kg) / winterTicks) * 4;
   const feedEtaTicks = beeFeedTicksRemaining(
     (apiary[colonyIndex]?.colony.honeyKg ?? 0) +
       (apiary[colonyIndex]?.syrupReserveKg ?? 0),
@@ -364,6 +366,7 @@ export function manageBeesFeed(
       valueCents,
       feedEtaTicks,
       beeFeedTicksRemaining: feedEtaTicks,
+      winterRationKg: winterFeedRationKg(colonyRules?.winter_feed_target_kg),
     },
   };
 }
@@ -1282,6 +1285,72 @@ export function manageBeesExtraction(
       extractedKg: Math.round(extractedKg * 100) / 100,
       ...labour,
       labourCostCents: labour.costCents,
+    },
+  };
+}
+
+/** Priced clean-store/ventilation action that mitigates accumulated smoke taint. */
+export function manageBeesCleanStorage(
+  state: FarmState,
+  input: Record<string, unknown>,
+  _context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const colonyId = stringArg(input, 'colonyId');
+  const costCents = 1_200;
+  if (
+    colonyId !== '' &&
+    !state.apiary.some((entry) => entry.colony.id === colonyId)
+  ) {
+    return { state, code: 'UNKNOWN_ID', data: { colonyId } };
+  }
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: costCents },
+    };
+  }
+  const apiary = state.apiary.map((entry) => {
+    if (colonyId !== '' && entry.colony.id !== colonyId) return entry;
+    return {
+      ...entry,
+      smokeTaintPct: Math.max(
+        0,
+        (entry.smokeTaintPct ?? 0) - SMOKE_TAINT_MITIGATION_PCT,
+      ),
+      smokeTaintMitigationPct: SMOKE_TAINT_MITIGATION_PCT,
+    };
+  });
+  if (apiary.length === 0) {
+    return { state, code: 'UNKNOWN_ID', data: { colonyId } };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    'Clean-store honey to lift smoke taint',
+    [
+      { accountId: 'storage', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      apiary,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    code: 'OK',
+    data: {
+      colonyId,
+      mitigationPct: SMOKE_TAINT_MITIGATION_PCT,
+      costCents,
+      smokeTaintPct: apiary
+        .filter((entry) => colonyId === '' || entry.colony.id === colonyId)
+        .map((entry) => entry.smokeTaintPct ?? 0),
     },
   };
 }

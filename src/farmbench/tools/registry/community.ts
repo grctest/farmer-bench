@@ -1,4 +1,5 @@
 /** Agent tools for neighbours, community relationships and per-counterparty reputation. */
+
 import {
   adjustNeighbourStanding,
   COMMUNITY_COMPLAINT_KINDS,
@@ -10,10 +11,28 @@ import {
   findNeighbour,
   nearestSensitiveNeighbour,
   neighbourReputationKey,
+  neighbourSaleBlock,
   recordNeighbourComplaint,
 } from '../../engine/community.ts';
+import {
+  COOP_DELIVERY_BUYER_ID,
+  COOP_PATRONAGE_CENTS_PER_BU,
+  coopEquityFromState,
+  patronageCents,
+  patronageSplitCents,
+} from '../../engine/coop.ts';
+import {
+  clampStanding,
+  deliveryWindowStandingDelta,
+} from '../../engine/direct-channels.ts';
 import { withLeaseAnnualRent } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+  sellSpotLot,
+} from '../../engine/markets.ts';
 import {
   adjustReputation,
   getCounterpartyReputation,
@@ -131,6 +150,177 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 84.5,
+    tool: {
+      name: 'deliver_to_coop',
+      domain: 'community',
+      action: 'deliver_to_coop',
+      phase: 'M/A/E',
+      description:
+        'Deliver a bushel grain lot to the co-op at the engine spot quote, split patronage into cash and allocated equity, and update co-op delivery standing from real delivery-miss state.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const lot =
+          lotId.length > 0
+            ? state.inventory.find((candidate) => candidate.id === lotId)
+            : state.inventory.find(
+                (candidate) =>
+                  candidate.unit === 'bu' && candidate.quantity > 0,
+              );
+        if (lot === undefined) {
+          return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        if (lot.unit !== 'bu') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { lotId, unit: lot.unit },
+          };
+        }
+        const bushels = numberArg(
+          input,
+          'bushels',
+          numberArg(input, 'quantity', lot.quantity),
+        );
+        if (
+          !Number.isFinite(bushels) ||
+          bushels <= 0 ||
+          bushels > lot.quantity + 1e-9
+        ) {
+          return {
+            state,
+            code: 'INSUFFICIENT_INVENTORY',
+            data: { lotId, bushels, available: lot.quantity },
+          };
+        }
+        const coop = state.extendedSystems?.coop;
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { enablingTool: 'join_coop' },
+          };
+        }
+        const price = marketPrice(
+          state.market ?? createMarketState(),
+          marketCrop(lot.productId),
+        );
+        if (!(price > 0)) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { lotId, reason: 'no co-op price available' },
+          };
+        }
+        const sale = sellSpotLot(
+          state,
+          lot.id,
+          lot.productId,
+          bushels,
+          price,
+          state.clock,
+          0,
+          bushels,
+          `Co-op delivery: ${lot.id}`,
+        );
+        const patronage = patronageSplitCents(
+          patronageCents(bushels, COOP_PATRONAGE_CENTS_PER_BU),
+        );
+        let ledger = sale.state.ledger;
+        if (patronage.cashCents > 0) {
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Co-op cash patronage',
+            [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: patronage.cashCents,
+              },
+              {
+                accountId: 'coop_patronage',
+                direction: 'credit',
+                amountCents: patronage.cashCents,
+              },
+            ],
+          );
+        }
+        if (patronage.equityCents > 0) {
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Co-op equity patronage',
+            [
+              {
+                accountId: 'coop_equity',
+                direction: 'debit',
+                amountCents: patronage.equityCents,
+              },
+              {
+                accountId: 'coop_patronage',
+                direction: 'credit',
+                amountCents: patronage.equityCents,
+              },
+            ],
+          );
+        }
+        const missed =
+          state.programsState?.funds?.[
+            `delivery_miss:${COOP_DELIVERY_BUYER_ID}`
+          ] ?? 0;
+        const daysLate = missed > 0 ? 1 : 0;
+        const standingDelta = deliveryWindowStandingDelta(daysLate);
+        const prior = state.extendedSystems?.marketSalePaths;
+        const standing = clampStanding(
+          (prior?.counterpartyStanding?.[COOP_DELIVERY_BUYER_ID] ?? 70) +
+            standingDelta,
+        );
+        const working: FarmState = {
+          ...sale.state,
+          ledger,
+          finance: {
+            ...sale.state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          extendedSystems: {
+            ...sale.state.extendedSystems,
+            coop: {
+              ...coop,
+              equityCents: coop.equityCents + patronage.equityCents,
+              cashPatronageCents:
+                (coop.cashPatronageCents ?? 0) + patronage.cashCents,
+            },
+            marketSalePaths: {
+              contracts: prior?.contracts ?? 0,
+              ...prior,
+              counterpartyStanding: {
+                ...(prior?.counterpartyStanding ?? {}),
+                [COOP_DELIVERY_BUYER_ID]: standing,
+              },
+            },
+          },
+        };
+        return {
+          state: working,
+          code: 'OK',
+          data: {
+            lotId: lot.id,
+            bushels,
+            priceCentsPerBu: price,
+            revenueCents: sale.revenueCents,
+            patronageCents: patronage,
+            standing,
+            standingDelta,
+            daysLate,
+            coopEquity: coopEquityFromState(working),
+          },
+        };
+      },
+    },
+  },
+  {
     order: 85,
     tool: {
       name: 'trade_with_neighbour',
@@ -224,6 +414,14 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { action, valid: ['buy', 'sell'] },
+          };
+        }
+        const saleBlock = neighbourSaleBlock(state, productId);
+        if (saleBlock !== null) {
+          return {
+            state,
+            code: saleBlock.code,
+            data: { productId, ...saleBlock },
           };
         }
         const lotIndex = state.inventory.findIndex(

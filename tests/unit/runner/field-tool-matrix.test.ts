@@ -117,10 +117,10 @@ describe('field tool happy/queued/error matrix', () => {
     expect(queued.code).toBe('OK');
     expect(session.run.state.workOrders[0]?.status).toBe('active');
     expect(session.run.state.workOrders[1]).toMatchObject({
-      status: 'queued',
-      machineId: null,
-      operatorId: null,
-      pausedReason: 'phase_capacity',
+      status: 'active',
+      machineId: secondMachine.machineId,
+      operatorId: 'W-002',
+      pausedReason: null,
     });
 
     const progressed = await invokeTool(session, 'end_phase');
@@ -130,7 +130,12 @@ describe('field tool happy/queued/error matrix', () => {
 
   test('planting covers success and catalog/occupancy errors', async () => {
     const run = await createRun({ seed: 'field-matrix-plant' });
-    const base = stateAt(run.state, DAY_60);
+    const base = withInventory(stateAt(run.state, DAY_60), {
+      id: 'L-SEED-CORN',
+      productId: 'seed-corn',
+      quantity: 2_680_000,
+      unit: 'seeds',
+    });
     expect(
       toolInvoke(
         'plant_field',

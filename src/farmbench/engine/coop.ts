@@ -7,6 +7,8 @@
  * event loses the equity while unpaid grain checks stay exposed.
  */
 
+import type { FarmState } from './state/types.ts';
+
 // @lat: [[community-welfare#Community and welfare#Cooperatives]]
 /** Share of a patronage distribution paid in cash rather than as equity. */
 export const PATRONAGE_CASH_PCT = 0.5;
@@ -16,6 +18,12 @@ export const COOP_EQUITY_HAIRCUT_PCT = 0.15;
 
 /** Membership share price charged when a co-op contract is signed. */
 export const COOP_MEMBERSHIP_SHARE_CENTS = 100_000;
+
+/** Published provisional patronage rate paid per delivered bushel. */
+export const COOP_PATRONAGE_CENTS_PER_BU = 5;
+
+/** Buyer id whose standing reflects co-op delivery reliability. */
+export const COOP_DELIVERY_BUYER_ID = 'coop_contract';
 
 /** A patronage distribution split into its cash and equity parts. */
 export interface PatronageSplit {
@@ -101,6 +109,25 @@ export function coopEquityValueCents(
     throw new RangeError('haircut must be in [0, 1)');
   }
   return Math.max(0, Math.round(equityCents * (1 - haircutPct)));
+}
+
+/** Single authority for the member's haircut-valued co-op equity. */
+export function coopEquityFromState(state: FarmState): {
+  readonly equityCents: number;
+  readonly valueCents: number;
+  readonly haircutPct: number;
+  readonly shares: number;
+} {
+  const equityCents = Math.max(
+    0,
+    Math.round(state.extendedSystems?.coop?.equityCents ?? 0),
+  );
+  return {
+    equityCents,
+    valueCents: coopEquityValueCents(equityCents),
+    haircutPct: COOP_EQUITY_HAIRCUT_PCT,
+    shares: state.extendedSystems?.coop?.membershipShares ?? 0,
+  };
 }
 
 /** Membership share purchased with a contract that requires co-op shares. */

@@ -1,0 +1,33 @@
+# Stage 2 — What the hire actually does versus what it only records (§3.2)
+
+**Stage verdict: Not fully functional. The immediate-use redirect is source-verified, but the booked path does not consume the booking in `plant_field` and the Night path can charge/post a stand without the enabling action. Evidence class: source-verified; runtime not re-probed.**
+
+## Evidence matrix
+
+| Claim | Exact source symbol | Class | Gate | Result |
+|---|---|---|---|---|
+| Immediate `service:'plant'` with no `startDay`/`bookOnly` is REJECTED | `src/farmbench/tools/registry/machinery.ts#hire_contractor.invoke` (971–993): `immediateEnabling.plant = 'plant_field'`, code `ENABLING_TOOL_REQUIRED` | source-verified | Executed / Observable | pass |
+| Rejection names the exact enabling tool and is non-destructive | `machinery.ts` (982–991) returns unchanged `state`; `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES` (503, 521) maps `ENABLING_TOOL_REQUIRED` to `rejected` via `registry-types.ts#toolStatusForCode` | source-verified | Observable / recoverable | pass |
+| Hire alone does not create a stand | `machinery.ts` booked branch (1016–1190) only appends to `state.scheduled`; immediate branch is unreachable for `plant` | source-verified | Effective | pass for hire alone |
+| `plant_field` consumes the persisted booking | Source-verified absence: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (385–1123) never reads `state.scheduled`, `bookingId`, or `contractor_booking`; grep over `src/farmbench/tools` finds `contractor_booking` only in `machinery.ts` | source-verified | Executed / Settled | **fail (CP-06)** |
+| Night settlement can plant a stand from an unrelated work order | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` (321–399, plant branch 364–388) + `src/farmbench/engine/labor-system.ts#contractorBookingEffectInput` (553–580, `.find()` at 561–563) | source-verified | Effective / Settled | **fail (CP-01)** |
+| Night settlement charges full cost when no enabling plant effect is available | `coop-system.ts#settleDueContractorBookings` (409–414, 479, 480–492): charge is unconditional after the effect call, which no-ops when `plantCropId`/`crops` are absent (`coop-system.ts` 365–366) | source-verified | Effective / Settled | **fail (CP-01)** |
+| Night plant effect bypasses the `COLD_SEEDBED_ZERO_YIELD` guard and seed re-consumption | `coop-system.ts` (367–387) builds a synthetic `plant_crop` order directly; `registry-work-order-planting.ts` (913–944, 1044–1058) and `src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` (1285–1348) are not on that path | source-verified | Effective | **fail (CP-01)** |
+| `bookOnly:true` with no `startDay` defaults to today and settles that Night | `machinery.ts` (971–973, 1033–1034, 1151–1159); `coop-system.ts#settleDueContractorBookings` (408–414) | source-verified | Reachable / Effective | **fail (CP-07)** |
+| Advertised "immediate use records the pass" branch is dead | `machinery.ts#hire_contractor` early return (974–993) precedes the booked return (1160–1190), so lines 1310–1316 (`planted_recorded`) are unreachable | source-verified | Exposed / effective | drift (CP-12) |
+
+## Full trace
+
+- **Public tool/action + exact schema.** `hire_contractor` (phase `M/A/E`, generated closed schema admitting `service`, `operation` alias, `fieldId`/`field_id`, `startDay`/`start_day`, `bookOnly`/`book_only`, `acres`, `rateCentsPerAcre`, `grade`, `boundaryId`, `cancellationPct`); `plant_field` (phase `M/A/E`, required alternatives `['field_id'|'fieldId']`, `['crop'|'cropId'|'crop_id']`, `['seed_units'|'seedUnits']` at `registry.ts#REQUIRED_TOOL_ARGS` 262–266).
+- **Registration / availability predicate.** `machinery.ts#machineryToolEntries` (order 72 for hire); `registry.ts#availableToolsForState` (510–512); dispatcher phase gate `dispatcher.ts` 1014–1035.
+- **Handler.** `machinery.ts#hire_contractor.invoke`: service parse (896–897), immediate redirect (974–993), field/energy checks (994–1000), booking branch (1016–1190), immediate branch (1192–1424, unreachable for `plant`). `registry-work-order-planting.ts#createPlantingWorkOrder` (385–1123) is the enabling handler.
+- **Engine mutation.** Booking: append one `contractor_booking` item to `state.scheduled` (`machinery.ts` 1149–1164); no ledger, no stand, no reputation. Enabling: seed inventory consumption (`input-market.ts#consumeSeedInventoryForPlantOrder` 1285–1348), work-order creation (`registry-work-order-planting.ts` 1023–1058), stand via scheduler completion (`crop-completion.ts#applyPlantCompletion` 439+). Night: `coop-system.ts#settleDueContractorBookings` (402–515).
+- **Scheduler / Night caller.** `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (582–614) calls settlement at 606–611 with `contractorBookingEffectInput(next, crops)`; `createLaborSystem` (623–...) is the `labor` TickSystem; `src/farmbench/engine/systems.ts` (195–197) supplies the crops catalog; `tick.ts#runTick` (80–106) runs it in canonical order and checks invariants.
+- **Persisted state + invariants.** Booking persists `{id, dueDay, dueYearIndex, kind:'contractor_booking', amountCents, productId:'plant', quantity:crewDays, unit:'crew-days', supplierId:fieldId}` (`machinery.ts` 1149–1159). `endDay`, `grade`, `boundaryId` are echoed in the result (1172–1175) but not persisted. No `assertStateInvariants` rule validates contractor bookings (source-verified absence in `engine/state/`).
+- **Observation / alert.** `ENABLING_TOOL_REQUIRED` data names `plant_field` (`machinery.ts` 985–989). Bookings appear in `observe.ts#Observation.contractor` (1503–1513) without service/field/week/crew-days; no enabling-tool alert for a booked planting (source-verified absence in `observe-alerts.ts`).
+- **Ledger / NAV settlement.** Charge at Night: debit `contractor_expense`, credit `cash`, once per booking id (`coop-system.ts` 417–418 dedupe, 480–492). `scoring.ts` uses `state.finance.cashCents` (508) and crop asset values (951–962), so both expense and any stand reach NAV.
+- **Exact source symbols.** `machinery.ts#hire_contractor`, `#bookedCrewDaysForWeek`; `coop-system.ts#settleDueContractorBookings`, `#contractorBookingFieldEffect`, `#contractorBookingWorkOrder`; `labor-system.ts#contractorBookingEffectInput`, `#runNightDomainPasses`; `registry-work-order-planting.ts#createPlantingWorkOrder`; `crop-completion.ts#applyPlantCompletion`, `#applyCropWorkOrderCompletion`; `input-market.ts#consumeSeedInventoryForPlantOrder`.
+
+## Findings
+
+CP-01, CP-02, CP-06, CP-07, CP-12. All source-verified; no dispatcher probe performed.

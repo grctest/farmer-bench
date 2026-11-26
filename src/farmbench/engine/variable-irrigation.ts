@@ -130,7 +130,7 @@ export function withIrrigationSettlement(
   field: FieldState,
   settlement: readonly VriZoneSettlement[],
 ): FieldState {
-  return { ...field, vriSettlement: settlement };
+  return { ...field, vriSettlement: settlement } as FieldState;
 }
 
 /** Stores bounded per-zone irrigation multipliers for a field. */

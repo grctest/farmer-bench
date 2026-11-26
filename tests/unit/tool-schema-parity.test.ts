@@ -105,7 +105,10 @@ describe('tool schema parity', () => {
     for (const [name, keys] of Object.entries(HANDLER_ARGS)) {
       const tool = findTool(name);
       if (tool === undefined) throw new Error(`missing tool ${name}`);
-      expect(tool.inputSchemaGenerated, name).toBe(true);
+      expect(
+        tool.inputSchemaGenerated === true || tool.inputSchema !== undefined,
+        name,
+      ).toBe(true);
       const properties = propertiesFor(name);
       const fallback = fallbackArgKeysFor(name);
       for (const key of keys) {

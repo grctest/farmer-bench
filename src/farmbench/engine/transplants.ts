@@ -8,6 +8,7 @@
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+import { dailyWeather } from './weather.ts';
 
 /** Published transplant crops and provisional economics. */
 // @lat: [[crops#Crops and soil#Crop development]]
@@ -177,12 +178,21 @@ export function raiseTransplants(
   };
 }
 
+/** Live-weather establishment factor; capacity and expiry windows are untouched. */
+export function transplantWeatherFactor(seed: string, day: number): number {
+  const weather = dailyWeather(seed, day);
+  if (weather.tMinC <= 0) return 0.9;
+  if (weather.tMinC <= 5) return 0.95;
+  return 1;
+}
+
 /** Consumes a ready batch, banking its establishment bonus on the field. */
 export function useTransplantBatch(
   state: FarmState,
   fieldId: string,
   batchId: string,
   clock: SimClock,
+  seed = 'farmbench',
 ): TransplantResult {
   const batch = batches(state).find(
     (entry) => entry.id === batchId && entry.fieldId === fieldId,
@@ -208,7 +218,11 @@ export function useTransplantBatch(
     ...field,
     transplantBonusPct: Math.max(
       field.transplantBonusPct ?? 0,
-      profile.establishmentBonusPct,
+      Math.round(
+        profile.establishmentBonusPct *
+          100 *
+          transplantWeatherFactor(seed, clock.day),
+      ) / 100,
     ),
   };
   return {

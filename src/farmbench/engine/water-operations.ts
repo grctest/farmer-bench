@@ -4,6 +4,7 @@
  */
 // @lat: [[land-water#Water operations]]
 
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
@@ -182,7 +183,7 @@ export function advanceWaterOpsNight(
     protectedCrop: true,
   });
   const notices = due.map((arm) => ({
-    id: `NOTICE-FROST-${arm.id}`,
+    id: uniqueNoticeId(`NOTICE-FROST-${arm.id}`, state.notices),
     day: clock.day,
     yearIndex: clock.yearIndex,
     phase: clock.phase,

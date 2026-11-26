@@ -6,6 +6,7 @@ import {
   dailyManureKg,
   daysToFull,
   haulManure,
+  MANURE_PROVISIONAL_CENTS_PER_KG,
   manureAlerts,
   manureStorageFor,
   registerManureFacility,
@@ -17,6 +18,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
@@ -31,7 +33,11 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, or apply finished compost through the soil-amendment path.',
-      invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
+      invoke: (
+        state: FarmState,
+        args: unknown,
+        context?: ToolInvocationContext,
+      ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         switch (action) {
@@ -94,6 +100,14 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
             const facilityId = stringArgAny(input, 'facilityId', 'facility_id');
             const kg = numberArg(input, 'kg', 0);
             const distanceKm = numberArg(input, 'distanceKm', 0);
+            const product = context?.catalog?.products.products.find(
+              (candidate) => candidate.id === 'manure',
+            );
+            const fromCatalog =
+              product !== undefined && product.base_price.unit === 'kg';
+            const priceCentsPerKg = fromCatalog
+              ? product.base_price.amount_cents
+              : MANURE_PROVISIONAL_CENTS_PER_KG;
             const result = haulManure(
               state,
               facilityId,
@@ -101,12 +115,20 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               distanceKm,
               state.clock,
               action === 'sell',
+              priceCentsPerKg,
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    priceCentsPerKg,
+                    priceSource: fromCatalog ? 'catalog' : 'provisional',
+                    freightCents: result.data.freightCents,
+                    revenueCents: result.data.revenueCents,
+                    netProceedsCents: result.data.netProceedsCents,
+                  },
                 }
               : {
                   state: result.state,

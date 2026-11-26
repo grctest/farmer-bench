@@ -6,6 +6,7 @@
  * terms, and only inside the owner-hour budget; a repeated acceptance cannot
  * settle the same offer twice.
  */
+
 import {
   ancillaryIncomeCents,
   cappedAncillaryIncomeCents,
@@ -14,8 +15,20 @@ import {
   ownerHourConflict,
   seasonAncillaryRemainingCents,
 } from './ancillary-income.ts';
+import { getBuyerStanding } from './buyer-standing.ts';
+import { postCustomWorkStanding } from './community.ts';
+import {
+  bookContractor,
+  type ContractorService,
+  contractorWeekQuote,
+} from './contractor-capacity.ts';
+import { contractorBookingWorkOrder } from './coop-system.ts';
+import { applyFieldOperationCompletion } from './crop-operations.ts';
+import { applyCustomWorkStandingHit, recordCustomWorkSale } from './finance.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState } from './state/types.ts';
+import { COUNTERPARTY } from './reputation.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type { FarmState, ScheduledItemState } from './state/types.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /** Published daily owner-hour budget for ancillary/custom work. */
@@ -83,6 +96,103 @@ function withCustomJobs(
   return {
     ...state,
     extendedSystems: { ...state.extendedSystems, customJobMarket: jobs },
+  };
+}
+
+/** Field services that can bind a real work order rather than cash only. */
+const FIELD_SERVICE_CONTRACTOR: Readonly<Record<string, ContractorService>> = {
+  custom_tillage: 'till',
+  custom_harvest: 'combine_harvest',
+  custom_spraying: 'spraying',
+};
+
+/** Routes one custom-work outcome to the priced buyer and the neighbour seam. */
+function customJobStanding(
+  state: FarmState,
+  offer: CustomJobOffer,
+  completed: boolean,
+  hit: number,
+): FarmState {
+  const neighbourId = offer.clientId.replace(/^neighbour:/, '');
+  const delta = completed ? 1 : -Math.max(1, hit);
+  const withClient = postCustomWorkStanding(
+    state,
+    offer.clientId,
+    neighbourId,
+    delta,
+    completed ? 'custom work completed on time' : 'custom work late or failed',
+    state.clock,
+  );
+  if (completed) return recordCustomWorkSale(withClient, 0);
+  return applyCustomWorkStandingHit(
+    withClient,
+    state.clock,
+    offer.clientId,
+    hit,
+    'custom work late or failed',
+  );
+}
+
+/** Buys real contractor capacity before a custom field job can execute. */
+function customJobFieldEffect(
+  state: FarmState,
+  offer: CustomJobOffer,
+): {
+  readonly state: FarmState;
+  readonly workOrderId: string | null;
+  readonly capacityPct: number | null;
+} {
+  const service = FIELD_SERVICE_CONTRACTOR[offer.service];
+  if (service === undefined) {
+    return { state, workOrderId: null, capacityPct: null };
+  }
+  const field = state.fields.find(
+    (candidate) =>
+      candidate.id === offer.clientId || candidate.parcelId === offer.clientId,
+  );
+  if (field === undefined) {
+    return { state, workOrderId: null, capacityPct: null };
+  }
+  const weekIndex = Math.floor((state.clock.day - 1) / 7);
+  const score = getBuyerStanding(state, COUNTERPARTY.contractor).score;
+  const booking = bookContractor({
+    seed: 'farmbench',
+    service,
+    weekIndex,
+    crewDays: Math.max(1, Math.ceil(offer.units)),
+    contractorScore: score,
+  });
+  if (!booking.ok) {
+    return {
+      state,
+      workOrderId: null,
+      capacityPct: booking.remainingCapacityPct,
+    };
+  }
+  const item: ScheduledItemState = {
+    id: `CJ-${offer.offerId}`,
+    dueDay: state.clock.day,
+    kind: 'custom_work',
+    amountCents: null,
+    productId: service,
+    supplierId: field.id,
+  };
+  const order = contractorBookingWorkOrder(
+    item,
+    field.id,
+    field.acres,
+    state.clock,
+  );
+  const workOrder: WorkOrderState = { ...order, operation: 'till' };
+  return {
+    state: applyFieldOperationCompletion(
+      { ...state, workOrders: [...state.workOrders, workOrder] },
+      workOrder,
+      state.clock,
+    ),
+    workOrderId: workOrder.id,
+    capacityPct: contractorWeekQuote('farmbench', service, weekIndex)
+      .remainingCapacityPct,
   };
 }
 
@@ -189,6 +299,8 @@ export function quoteCustomJob(
             offer,
             ownerHours: customJobOwnerHours(offer),
             accepted: customJobsFor(state).acceptedOfferIds.includes(offerId),
+            buyerStanding: getBuyerStanding(state, COUNTERPARTY.contractor)
+              .score,
           },
         };
   }
@@ -305,6 +417,13 @@ export function acceptCustomJob(
     }) + (completed ? 0 : Math.round(offer.rateCents * offer.units * 0.25)),
   );
   const netCents = Math.max(0, revenueCents - liabilityCents);
+  const completedCleanly = completed && daysLate === 0;
+  const standingHit = Math.max(1, Math.round(daysLate + (completed ? 0 : 2)));
+  let jobState = customJobStanding(state, offer, completedCleanly, standingHit);
+  const fieldEffect = completedCleanly
+    ? customJobFieldEffect(jobState, offer)
+    : { state: jobState, workOrderId: null, capacityPct: null };
+  jobState = fieldEffect.state;
   const entries = [
     ...(netCents > 0
       ? [
@@ -337,9 +456,19 @@ export function acceptCustomJob(
   ];
   if (entries.length === 0) {
     return {
-      state: withCustomJobs(state, {
+      state: withCustomJobs(jobState, {
         acceptedOfferIds: [...jobs.acceptedOfferIds, offerId],
-        settled: jobs.settled,
+        settled: [
+          ...jobs.settled,
+          {
+            offerId,
+            clientId: offer.clientId,
+            revenueCents: netCents,
+            ownerHours,
+            settledYearIndex: jobState.clock.yearIndex,
+            settledDay: jobState.clock.day,
+          },
+        ],
       }),
       code: 'OK',
       data: {
@@ -348,15 +477,22 @@ export function acceptCustomJob(
         rateCents: offer.rateCents,
         units: offer.units,
         ownerHours,
-        revenueCents: 0,
+        revenueCents: netCents,
+        grossCents: capped.incomeCents,
         liabilityCents,
-        netCents: 0,
+        netCents,
+        ...(fieldEffect.workOrderId === null
+          ? {}
+          : {
+              workOrderId: fieldEffect.workOrderId,
+              contractorCapacityPct: fieldEffect.capacityPct,
+            }),
       },
     };
   }
   const ledger = postLedgerEntry(
-    state.ledger,
-    state.clock,
+    jobState.ledger,
+    jobState.clock,
     `Custom job ${offerId} for ${offer.clientId}`,
     entries,
   );
@@ -365,16 +501,16 @@ export function acceptCustomJob(
     clientId: offer.clientId,
     revenueCents: netCents,
     ownerHours,
-    settledYearIndex: state.clock.yearIndex,
-    settledDay: state.clock.day,
+    settledYearIndex: jobState.clock.yearIndex,
+    settledDay: jobState.clock.day,
   };
   return {
     state: withCustomJobs(
       {
-        ...state,
+        ...jobState,
         ledger,
         finance: {
-          ...state.finance,
+          ...jobState.finance,
           cashCents: accountBalanceCents(ledger, 'cash'),
         },
       },
@@ -390,10 +526,17 @@ export function acceptCustomJob(
       rateCents: offer.rateCents,
       units: offer.units,
       ownerHours,
-      revenueCents: capped.incomeCents,
+      revenueCents: netCents,
+      grossCents: capped.incomeCents,
+      cappedCents: grossCents - capped.incomeCents,
       liabilityCents,
       netCents,
-      cappedCents: grossCents - capped.incomeCents,
+      ...(fieldEffect.workOrderId === null
+        ? {}
+        : {
+            workOrderId: fieldEffect.workOrderId,
+            contractorCapacityPct: fieldEffect.capacityPct,
+          }),
     },
   };
 }

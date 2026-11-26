@@ -149,7 +149,10 @@ describe('wave 2 compliance fixes', () => {
       },
       { parcelId: 'P-W3' },
     );
-    expect(secondParcel.code).toBe('OK');
+    expect(secondParcel.code).toBe('PROGRAM_CONFLICT');
+    expect((secondParcel.data as { conflictsWith: string }).conflictsWith).toBe(
+      'crp:P-W2',
+    );
   });
 
   test('missing fixed-deadline filings are penalized once', async () => {

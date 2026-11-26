@@ -93,6 +93,7 @@ const NavBreakdownSchema = Type.Object(
     ecosystemCredits: Type.Optional(MoneySchema),
     ecosystemCreditsNavCents: Type.Optional(MoneySchema),
     environmentalQuality: Type.Optional(MoneySchema),
+    weanedHeadPremium: Type.Optional(MoneySchema),
     landEnterpriseReceivable: Type.Optional(MoneySchema),
     leaseRentLiability: Type.Optional(MoneySchema),
     termLoanDebt: MoneySchema,

@@ -5,6 +5,7 @@
  * existing head-count purchase and daily product-unit accrual unchanged.
  */
 // @lat: [[livestock#Poultry lifecycle and hatchery]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { checkHousingCapacity, housingOccupancy } from './housing.ts';
@@ -247,7 +248,10 @@ export function advanceHatcheryNight(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-HATCH-${herd.id}-${clock.yearIndex}-${clock.day}`,
+          id: uniqueNoticeId(
+            `NOTICE-HATCH-${herd.id}-${clock.yearIndex}-${clock.day}`,
+            next.notices,
+          ),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
@@ -387,30 +391,75 @@ export function startForcedMolt(
 }
 
 /** Light-driven lay multiplier and molt/age effects on accrued egg units. */
-export function layerLayMultiplier(batch: PoultryBatchState): number {
+export function layerLayMultiplier(
+  batch: PoultryBatchState,
+  clock?: { readonly yearIndex: number; readonly day: number },
+): number {
   if (batch.phase !== 'laying') return 0;
   const light = batch.photoperiodHours ?? 12;
   const lightFactor = Math.max(
     0,
     Math.min(1, (light - 10) / (STIMULATORY_LIGHT_HOURS - 10)),
   );
-  const age = 1;
+  const age = layerAgeFactor(batch, clock);
   const shellFactor = (batch.shellQualityPct ?? 96) / 100;
   return Math.round(lightFactor * shellFactor * age * 1000) / 1000;
 }
 
+/**
+ * Age factor on the published layer curve: production ramps after onset of
+ * lay and tapers late in the cycle. Derived from the batch placement stamp
+ * and the live clock; batches without either use the mature baseline.
+ */
+function layerAgeFactor(
+  batch: PoultryBatchState,
+  clock?: { readonly yearIndex: number; readonly day: number },
+): number {
+  if (
+    clock === undefined ||
+    batch.placementYearIndex === undefined ||
+    batch.placementDay === undefined
+  ) {
+    return 1;
+  }
+  const placement = batch.placementYearIndex * 365 + batch.placementDay;
+  const ageDays = Math.max(0, clock.yearIndex * 365 + clock.day - placement);
+  if (ageDays < PULLET_REARING_DAYS) return 0;
+  const matureDays = ageDays - PULLET_REARING_DAYS;
+  return matureDays <= 150
+    ? Math.min(1, 0.85 + matureDays / 1000)
+    : Math.max(0.6, 1 - (matureDays - 150) / 900);
+}
+
 /** Active laying batch and its per-head production factor for the daily tick. */
-export function layerProductionFactor(herd: HerdState): {
+export function layerProductionFactor(
+  herd: HerdState,
+  clock?: { readonly yearIndex: number; readonly day: number },
+): {
   readonly layingHead: number;
   readonly multiplier: number;
 } {
-  const batch = herd.poultryCycle?.batches.find(
+  const laying = (herd.poultryCycle?.batches ?? []).filter(
     (candidate) => candidate.phase === 'laying',
   );
-  if (batch === undefined) return { layingHead: 0, multiplier: 0 };
+  if (laying.length === 0) return { layingHead: 0, multiplier: 0 };
+  const totalBirds = laying.reduce(
+    (sum, batch) => sum + Math.max(0, batch.birdCount),
+    0,
+  );
+  // One cap on live head: extra batch rows cannot manufacture birds.
+  const layingHead = Math.min(Math.max(0, herd.head), totalBirds);
+  if (layingHead === 0) return { layingHead: 0, multiplier: 0 };
+  const weighted = laying.reduce(
+    (sum, batch) =>
+      sum +
+      Math.max(0, batch.birdCount) *
+        (batch.moltDay !== undefined ? 0.15 : layerLayMultiplier(batch, clock)),
+    0,
+  );
   const multiplier =
-    batch.moltDay !== undefined ? 0.15 : layerLayMultiplier(batch);
-  return { layingHead: Math.max(0, batch.birdCount), multiplier };
+    Math.round((weighted / Math.max(1, totalBirds)) * 1000) / 1000;
+  return { layingHead, multiplier };
 }
 
 /** Night pass: rearing transitions, photoperiod effects and molt recovery. */

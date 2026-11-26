@@ -6,6 +6,7 @@
  * settlement exactly as before, so standard golden hashes stay unchanged.
  */
 // @lat: [[machinery-labor#Worker skill, authority, and standing rosters]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli } from '../core/rng.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
@@ -50,6 +51,29 @@ export const CERT_RETRY_COOLDOWN_DAYS = 7;
 
 /** Provisional estimate of delegated spend per acre, for authority checks. */
 export const DELEGATED_SPEND_CENTS_PER_ACRE = 1_800;
+/** Published base cash cost of one delegated job, even when it covers no acres. */
+export const DELEGATED_JOB_BASE_COST_CENTS = 5_000;
+
+/**
+ * Cash cost that a delegated job must fit under the manager's authority.
+ * A non-acre order still carries the published base cost, so acres alone can
+ * never waive the cap; an explicit bounded estimate overrides the area proxy.
+ */
+export function delegatedJobCostCents(
+  acres: number,
+  estimatedCostCents?: number,
+): number {
+  if (estimatedCostCents !== undefined) {
+    return Number.isFinite(estimatedCostCents) && estimatedCostCents >= 0
+      ? Math.round(estimatedCostCents)
+      : Number.MAX_SAFE_INTEGER;
+  }
+  if (!Number.isFinite(acres)) return Number.MAX_SAFE_INTEGER;
+  return Math.max(
+    DELEGATED_JOB_BASE_COST_CENTS,
+    Math.round(Math.max(0, acres) * DELEGATED_SPEND_CENTS_PER_ACRE),
+  );
+}
 
 /** Bounds on standing duty and completion records. */
 export const MAX_STANDING_DUTIES = 16;
@@ -305,6 +329,74 @@ export function advanceStandingDuties(
     if (status !== 'no_show' && duty.herdId !== undefined) {
       next = recordCareTask(next, duty.herdId, duty.task, state.clock);
     }
+    if (status === 'no_show' || status === 'late') {
+      const seam = next.workerSeams?.find(
+        (entry) => entry.workerId === workerId,
+      );
+      const hand = next.labour?.workers.find((entry) => entry.id === workerId);
+      const dayPayCents =
+        hand === undefined
+          ? 0
+          : Math.round(hand.shiftHours * hand.hourlyWageCents);
+      const unpaidCents =
+        status === 'no_show' ? dayPayCents : Math.round(dayPayCents / 2);
+      next = upsertWorkerSeam(next, {
+        workerId,
+        ...(seam ?? {}),
+        incidentCount: (seam?.incidentCount ?? 0) + 1,
+        ...(status === 'no_show'
+          ? { warningCount: (seam?.warningCount ?? 0) + 1 }
+          : {}),
+        reliabilityScore: Math.max(
+          0,
+          Math.round(
+            ((seam?.reliabilityScore ?? 0.85) -
+              (status === 'no_show' ? 0.05 : 0.02)) *
+              1000,
+          ) / 1000,
+        ),
+      });
+      next = {
+        ...next,
+        labour: {
+          workers: (next.labour?.workers ?? []).map((worker) =>
+            worker.id === workerId
+              ? {
+                  ...worker,
+                  morale: Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      Math.round(
+                        (worker.morale ?? 75) - (status === 'no_show' ? 5 : 2),
+                      ),
+                    ),
+                  ),
+                  payAccruedCents: Math.max(
+                    0,
+                    worker.payAccruedCents - unpaidCents,
+                  ),
+                }
+              : worker,
+          ),
+          wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-DUTY-${status.toUpperCase()}-${state.clock.yearIndex}-${state.clock.day}-${workerId}`,
+              next.notices,
+            ),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: status === 'no_show' ? 'DUTY_NO_SHOW' : 'DUTY_LATE',
+            message: `${duty.task} duty ${status} for ${workerId}: ${unpaidCents} cents unpaid, morale and reliability reduced`,
+          },
+        ],
+      };
+    }
     completions = [
       ...completions,
       {
@@ -379,8 +471,10 @@ export const RESERVE_HOURS_PER_ON_CALL_HEAD = 2;
 export function reserveHoursForState(state: FarmState): number {
   const heads = state.labourReserve?.onCallHead;
   if (heads === undefined || !Number.isFinite(heads)) return 0;
-  return Math.max(0, Math.min(MAX_RESERVE_ON_CALL_HEAD_LOCAL, Math.floor(heads))) *
-    RESERVE_HOURS_PER_ON_CALL_HEAD;
+  return (
+    Math.max(0, Math.min(MAX_RESERVE_ON_CALL_HEAD_LOCAL, Math.floor(heads))) *
+    RESERVE_HOURS_PER_ON_CALL_HEAD
+  );
 }
 const MAX_RESERVE_ON_CALL_HEAD_LOCAL = 10;
 
@@ -393,17 +487,18 @@ export function crewHoursAfterReserve(
   return Math.max(0, crewHours - reserveHoursForState(state));
 }
 
-/** True when a delegated job's provisional cost fits the manager's authority. */
+/** True when a delegated job's cash cost fits the manager's authority. */
 export function withinSpendAuthority(
   state: FarmState,
   workerId: string,
   acres: number,
+  estimatedCostCents?: number,
 ): boolean {
   const limit = state.workerSeams?.find(
     (item) => item.workerId === workerId,
   )?.spendLimitCents;
   if (limit === undefined) return true;
-  return acres * DELEGATED_SPEND_CENTS_PER_ACRE <= limit;
+  return delegatedJobCostCents(acres, estimatedCostCents) <= limit;
 }
 
 /** Assigns a production specialty after checking the worker's skill floor. */

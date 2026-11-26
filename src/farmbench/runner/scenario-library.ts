@@ -710,6 +710,7 @@ import type { LensCounterfactualSpec } from './lifecycle-drivers-environmental.t
 import {
   COUNTERFACTUAL_LENS_IDS,
   lensCounterfactualSpec,
+  V6_PERSONA_LENS_IDS,
 } from './lifecycle-drivers-environmental.ts';
 import { runScriptedFarmYears } from './scripted.ts';
 
@@ -734,6 +735,8 @@ export interface LensCounterfactualResult {
   readonly carefulHash: string;
   readonly controlHash: string;
   readonly pass: boolean;
+  /** Present when the lane prices a proxy for an advisory-only mechanic. */
+  readonly proxy?: boolean;
 }
 
 const lensSeedProfitability = new Map<string, Promise<boolean>>();
@@ -816,6 +819,7 @@ export async function runLensCounterfactual(
     carefulHash: careful.finalHash,
     controlHash: control.finalHash,
     pass: metric.delta > 0,
+    ...(spec.proxy === true ? { proxy: true } : {}),
   };
 }
 
@@ -831,6 +835,20 @@ export async function runAllLensCounterfactuals(
   return results;
 }
 
+/** Published profitable seed reused by the v6 persona lanes; never seed 1. */
+export const V6_PERSONA_COUNTERFACTUAL_SEED = '3';
+
+/** Runs the v6 persona lanes on one fixed, published-profitable seed. */
+export async function runV6PersonaCounterfactuals(
+  seed: string = V6_PERSONA_COUNTERFACTUAL_SEED,
+): Promise<readonly LensCounterfactualResult[]> {
+  const results: LensCounterfactualResult[] = [];
+  for (const lensId of V6_PERSONA_LENS_IDS) {
+    results.push(await runLensCounterfactual(lensId, seed));
+  }
+  return results;
+}
+
 /** Slim published form of one lens counterfactual. */
 export function publishLensCounterfactual(result: LensCounterfactualResult): {
   readonly lens: string;
@@ -840,6 +858,7 @@ export function publishLensCounterfactual(result: LensCounterfactualResult): {
   readonly carefulHash: string;
   readonly controlHash: string;
   readonly pass: boolean;
+  readonly proxy?: boolean;
 } {
   return {
     lens: result.lens,
@@ -849,6 +868,7 @@ export function publishLensCounterfactual(result: LensCounterfactualResult): {
     carefulHash: result.carefulHash,
     controlHash: result.controlHash,
     pass: result.pass,
+    ...(result.proxy === true ? { proxy: true } : {}),
   };
 }
 

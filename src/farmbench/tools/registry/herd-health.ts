@@ -7,9 +7,9 @@ import {
   runHealthDiagnostic,
   scheduleHealthProgramme,
 } from '../../engine/herd-health-programme.ts';
+import { routineOperatorSkill } from '../../engine/routine-husbandry.ts';
 import {
   asRecord,
-  numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
@@ -64,7 +64,10 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
         if (!isHealthTaskKind(kind)) {
           return { state, code: 'UNKNOWN_TASK', data: { herdId, kind } };
         }
-        const skill = numberArg(input, 'operatorSkill', 1);
+        const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+        const skill = routineOperatorSkill(state, operatorId);
+        const ignoredArgs =
+          input['operatorSkill'] === undefined ? [] : ['operatorSkill'];
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const result = runHealthDiagnostic(
@@ -74,10 +77,29 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
           skill,
           state.clock,
           seed,
+          { allowEarly: input['allowEarly'] === true },
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { herdId, kind } };
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...result.data,
+                ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+              },
+            }
+          : {
+              state,
+              code: result.code,
+              data: {
+                herdId,
+                kind,
+                ...(result.nextDueDay === undefined
+                  ? {}
+                  : { nextDueDay: result.nextDueDay }),
+                ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+              },
+            };
       },
     },
   },

@@ -27,13 +27,13 @@ function parseArg(name: string, fallback: string): string {
 }
 
 /** Percentile. */
-function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
+function percentile(values: number[], p: number): number {
+  if (values.length === 0) return 0;
   const rank = Math.min(
-    sorted.length - 1,
-    Math.floor((p / 100) * sorted.length),
+    values.length - 1,
+    Math.floor((p / 100) * values.length),
   );
-  return sorted[rank] ?? 0;
+  return values[rank] ?? 0;
 }
 
 const ticks = Number(parseArg('--ticks', '20'));

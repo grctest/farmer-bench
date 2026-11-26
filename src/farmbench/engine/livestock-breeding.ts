@@ -1,6 +1,10 @@
 /** Models breeding readiness, gestation, calving, culling, and feed conversion. */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { shouldDryOff } from './dairy-operations.ts';
-import { REPRODUCTION_CURVES } from './livestock-growth.ts';
+import {
+  REPRODUCTION_CURVES,
+  SPECIES_GROWTH_CURVES,
+} from './livestock-growth.ts';
 import type { HerdState } from './state/types.ts';
 
 const DRY_OFF_LACTATION_DAY = 305;
@@ -229,6 +233,11 @@ function assertFemale(female: BreedingFemale): void {
 export function advanceHerdGestation(
   herd: HerdState,
   phase: string,
+  context: {
+    readonly seed?: string;
+    readonly yearIndex: number;
+    readonly day: number;
+  } = { yearIndex: 0, day: 0 },
 ): Partial<
   Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth' | 'lactationDay'>
 > {
@@ -254,17 +263,59 @@ export function advanceHerdGestation(
     herd.breeding.species,
   );
   if (advanced.calved) {
-    const litter = Math.max(
-      1,
-      Math.round(REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1),
-    );
+    const lossChance = gestationLossProbability(herd);
+    const loss =
+      lossChance > 0 &&
+      uniform(
+        context.seed ?? 'farmbench',
+        'livestock',
+        context.day,
+        rngPhaseCoordinate(context.yearIndex, 'night', 'gestation', herd.id),
+        0,
+      ) < lossChance;
+    const litter = loss
+      ? 0
+      : Math.max(
+          1,
+          Math.round(
+            REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1,
+          ),
+        );
     return {
       breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
       head: herd.head + litter,
       daysSinceBirth: 0,
+      ...(herd.speciesId === 'dairy_cow' && !loss ? { lactationDay: 0 } : {}),
     };
   }
   return { breeding: { ...herd.breeding, daysBred: advanced.female.daysBred } };
+}
+
+/**
+ * Seeded gestation-loss chance from the condition and health the herd already
+ * carries. Thin/overconditioned or sick dams lose the pregnancy; a managed
+ * herd keeps the published low baseline.
+ */
+export function gestationLossProbability(herd: HerdState): number {
+  const condition = herd.conditionScore;
+  let chance = 0.01;
+  if (condition !== undefined && (condition < 2.5 || condition > 4.5)) {
+    chance += 0.06;
+  }
+  if ((herd.healthPct ?? 100) < 70) chance += 0.04;
+  if (herd.disease !== undefined) chance += 0.05;
+  return Math.round(Math.min(0.25, chance) * 1000) / 1000;
+}
+
+/**
+ * Catalog-birth-weight default for a sire when no individual weight was
+ * supplied. Derived from the published species growth curve so dystocia rolls
+ * without a caller-supplied sire weight use the same authority as growth.
+ */
+export function defaultSireBirthWeightKg(speciesId: string): number {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) return 0;
+  return Math.round(curve.birthWeightKg * 1.1 * 10) / 10;
 }
 
 /** Maps a herd species to its breeding-species tag for rebreeding pressure. */

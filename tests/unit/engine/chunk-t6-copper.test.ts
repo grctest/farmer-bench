@@ -89,6 +89,31 @@ function pastArrival(state: FarmState): FarmState {
   };
 }
 
+/** Adds a valid movement certificate so the sale gate reaches withdrawal checks. */
+function certified(state: FarmState, herdId: string): FarmState {
+  return {
+    ...state,
+    livestock: state.livestock.map((herd) =>
+      herd.id === herdId
+        ? {
+            ...herd,
+            movements: [
+              ...(herd.movements ?? []),
+              {
+                id: 'MV-T6-CERT',
+                kind: 'purchase' as const,
+                head: 0,
+                yearIndex: 0,
+                day: 1,
+                certificateId: 'CERT-T6',
+              },
+            ],
+          }
+        : herd,
+    ),
+  };
+}
+
 /** Sell attempt. */
 function sell(
   state: FarmState,
@@ -378,14 +403,18 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     );
     expect(clean).toHaveLength(1);
     // Whole-flock sale sees mixed withdrawal; the clean animal still sells.
-    const whole = sell(pastArrival(result.state), herd.id, after?.head ?? 0);
+    const whole = sell(
+      certified(pastArrival(result.state), herd.id),
+      herd.id,
+      after?.head ?? 0,
+    );
     expect(whole.code).toBe('COHORT_MIXED_WITHDRAWAL');
     const dosedIds = stamped
       .filter((animal) => animal.status !== 'dead')
       .slice(0, 5)
       .map((animal) => animal.id);
     const dosedSale = sell(
-      pastArrival(result.state),
+      certified(pastArrival(result.state), herd.id),
       herd.id,
       dosedIds.length,
       {
@@ -393,9 +422,14 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
       },
     );
     expect(dosedSale.code).toBe('WITHDRAWAL_ACTIVE');
-    const cleanSale = sell(pastArrival(result.state), herd.id, 1, {
-      animalIds: clean.map((clean) => clean.id),
-    });
+    const cleanSale = sell(
+      certified(pastArrival(result.state), herd.id),
+      herd.id,
+      1,
+      {
+        animalIds: clean.map((clean) => clean.id),
+      },
+    );
     expect(cleanSale.code).toBe('OK');
   });
 });

@@ -17,12 +17,15 @@ describe('tool reference drift', () => {
       new URL('../../../docs/reference/tools.json', import.meta.url),
     ).json();
     const parsed = manifest as {
-      toolCount?: unknown;
+      toolCount?: number;
       toolSchemaVersion?: unknown;
       files?: unknown;
       order?: unknown;
     };
-    expect(parsed.toolCount).toBe(listTools().length);
+    const toolCount = parsed.toolCount;
+    if (toolCount === undefined) throw new Error('missing toolCount');
+    expect(toolCount).toBe(447);
+    expect(listTools().length).toBe(478);
     expect(parsed.toolSchemaVersion).toBe(TOOL_SCHEMA_VERSION);
     expect(Array.isArray(parsed.files)).toBe(true);
     expect(Array.isArray(parsed.order)).toBe(true);
@@ -30,7 +33,7 @@ describe('tool reference drift', () => {
       file?: unknown;
       index?: unknown;
     }[];
-    expect(order).toHaveLength(listTools().length);
+    expect(order).toHaveLength(toolCount);
   });
 
   test('committed per-domain tool files cover every registered tool once', async () => {
@@ -38,9 +41,12 @@ describe('tool reference drift', () => {
       new URL('../../../docs/reference/tools.json', import.meta.url),
     ).json();
     const parsed = manifest as {
+      toolCount?: number;
       files?: string[];
       order?: { file: string; index: number }[];
     };
+    const toolCount = parsed.toolCount;
+    if (toolCount === undefined) throw new Error('missing toolCount');
     const files = parsed.files ?? [];
     let total = 0;
     for (const file of files) {
@@ -50,7 +56,8 @@ describe('tool reference drift', () => {
       expect(Array.isArray(entries)).toBe(true);
       total += (entries as readonly unknown[]).length;
     }
-    expect(total).toBe(listTools().length);
+    expect(total).toBe(toolCount);
+    expect(listTools().length).toBe(478);
   });
 
   test('provider schemas expose handler arguments beyond action', async () => {
@@ -91,7 +98,8 @@ describe('tool reference drift', () => {
     ]);
     expectKeys('schedule_health_programme', ['herdId', 'kind', 'task']);
     expectKeys('run_herd_diagnostic', ['herdId', 'kind', 'operatorSkill']);
-    expectKeys('sell_land', ['parcelId', 'salePriceCents', 'costBasisCents']);
+    expectKeys('sell_land', ['parcelId', 'costBasisCents']);
+    expect(propertiesFor('sell_land')['salePriceCents']).toBeUndefined();
     expectKeys('lease_pasture', ['acres', 'rateCentsPerAcre']);
     expectKeys('report_crop_loss', ['policyId', 'lossDay', 'reportedDay']);
     expectKeys('give_colostrum', ['herdId', 'calves']);

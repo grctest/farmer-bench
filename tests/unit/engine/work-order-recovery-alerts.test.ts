@@ -9,7 +9,23 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 async function plantedState(): Promise<FarmState> {
-  const session = createSession(await createRun({ seed: 'recovery-alert' }));
+  const run = await createRun({ seed: 'recovery-alert' });
+  const session = createSession({
+    ...run,
+    state: {
+      ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-SEED-CORN-EARLY',
+          productId: 'seed-corn_early',
+          quantity: 100_000,
+          unit: 'seeds',
+          valueCents: 100_000,
+        },
+      ],
+    },
+  });
   const planted = await invokeTool(session, 'plant_field', {
     field_id: 'F-001',
     crop: 'corn_early',

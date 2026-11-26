@@ -10,6 +10,7 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { isEventActive } from './events.ts';
 import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
@@ -72,6 +73,42 @@ export type ForageStorageId = keyof typeof FORAGE_STORAGE;
 /** True when a string names a published storage kind. */
 export function isForageStorageId(value: string): value is ForageStorageId {
   return Object.hasOwn(FORAGE_STORAGE, value);
+}
+
+/** Daily standing-forage share lost when a declared drought withers pasture. */
+export const DROUGHT_WITHER_SHARE_PER_DAY = 0.02;
+
+/** Standing grazed forage after a day of drought withering. */
+export function witherGrazedForage(
+  forageKgHa: number | undefined,
+  drought: boolean,
+): number {
+  const standing = Math.max(0, forageKgHa ?? 0);
+  if (!drought) return standing;
+  return (
+    Math.round(standing * (1 - DROUGHT_WITHER_SHARE_PER_DAY) * 1000) / 1000
+  );
+}
+
+/**
+ * Writes a bounded pasture acreage onto a field. Acres cannot exceed the
+ * field's deeded area, so the grazing lever never invents land.
+ */
+export function setPastureAcres(
+  state: FarmState,
+  fieldId: string,
+  acres: number,
+): FarmState {
+  const index = state.fields.findIndex((field) => field.id === fieldId);
+  if (index < 0 || !Number.isFinite(acres) || acres < 0) return state;
+  const bounded = Math.min(state.fields[index]?.acres ?? 0, acres);
+  if (state.fields[index]?.pastureAcres === bounded) return state;
+  return {
+    ...state,
+    fields: state.fields.map((field, fieldIndex) =>
+      fieldIndex === index ? { ...field, pastureAcres: bounded } : field,
+    ),
+  };
 }
 
 /** Bounds on retained forage records. */
@@ -386,8 +423,18 @@ export function advanceForageNight(
     }
     return { ...lot, testedRfv: rfv, valueCentsPerKg };
   });
+  const drought =
+    isEventActive(state.events, 'drought', clock.ticks) ||
+    state.climate?.regime?.kind === 'drought';
+  const grazedFields = drought
+    ? state.fields.map((field) =>
+        (field.pastureAcres ?? 0) > 0
+          ? { ...field, forageKgHa: witherGrazedForage(field.forageKgHa, true) }
+          : field,
+      )
+    : state.fields;
   return withForage(
-    { ...state, inventory },
+    { ...state, inventory, fields: grazedFields },
     {
       fields,
       lots: lotsWithResults,

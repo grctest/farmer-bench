@@ -13,14 +13,13 @@ import {
 } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
 import {
-  availableCrewHours,
   capacityResourcesForState,
+  crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
   overheadReserveHoursForState,
   ownerHoursForState,
   phaseCapacity,
   resolveOverheadReserveHours,
-  schedulableCrewSlots,
 } from '../../engine/scheduler/capacity.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
@@ -61,6 +60,7 @@ import {
   nextAuditId,
   scoreWorkInstruction,
 } from '../../engine/task-assignments.ts';
+import { replantFeasibleForDay } from '../../engine/timing-curves.ts';
 import {
   calibrationKindForCheck,
   checkKindForOperation,
@@ -68,11 +68,11 @@ import {
   recordVerificationOutcome,
 } from '../../engine/verification.ts';
 import { dailyWeather } from '../../engine/weather.ts';
+import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import {
   observedWorkWindow,
   workWindowGate,
 } from '../../engine/work-windows.ts';
-import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -181,6 +181,12 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
         const effectiveCrew = resources.crew;
+        const crewAfterReserve = crewSlotsAfterReserves(
+          state,
+          capacity,
+          effectiveCrew,
+          reserve,
+        );
         const boundMachines = new Set(
           state.workOrders
             .filter(
@@ -232,7 +238,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             crewHours: capacity.crewHours,
             overheadReserveHours: reserve,
             overheadReserveHoursPerDay: overheadReserveHoursForState(state),
-            availableCrewHours: availableCrewHours(capacity, reserve),
+            availableCrewHours: crewAfterReserve.crewHours,
             ...ownerHoursForState(state),
             crew: effectiveCrew,
             effectiveCrew,
@@ -243,7 +249,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               0,
               resources.machines - boundMachines.size,
             ),
-            schedulableCrew: schedulableCrewSlots(effectiveCrew, reserve),
+            schedulableCrew: crewAfterReserve.slots,
             workOrders: state.workOrders.length,
             queued,
             pausedWeather,
@@ -511,7 +517,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const priorId = stringArgAny(
           input,
@@ -649,6 +655,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
           },
           loggedActions: loggedActionsFor(state),
+          state,
         });
         const field = state.fields.find(
           (candidate) => candidate.id === prior.fieldId,
@@ -739,6 +746,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         // a bin-probe finding docks spoiled grain, a calibration finding books
         // the uniformity fix.
         let followUpOrderId: string | undefined;
+        let replantFeasible: boolean | undefined;
         let downstreamCode = 'VERIFY_PASS';
         let extraCostCents = 0;
         let spoilageDockedCents = 0;
@@ -753,6 +761,16 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           } else if (checkKind === 'stand_count') {
             downstreamCode = 'VERIFY_RESEED';
             if (prior.effectData?.kind === 'plant_crop') {
+              const cropId = prior.effectData.cropId;
+              const cropGdd = context?.catalog?.crops.crops.find(
+                (entry) => entry.id === cropId,
+              )?.gdd?.to_maturity_c_days;
+              if (typeof cropGdd === 'number') {
+                replantFeasible = replantFeasibleForDay(
+                  state.clock.day,
+                  cropGdd,
+                );
+              }
               followUpOrderId = `WO-${String(next.workOrders.length + 1).padStart(3, '0')}-R`;
               const replant = createWorkOrder({
                 id: followUpOrderId,
@@ -763,7 +781,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 createdTick: next.clock.ticks,
                 effectData: {
                   kind: 'plant_crop',
-                  cropId: prior.effectData.cropId,
+                  cropId,
                   seedUnits: 0,
                   seedUnit: 'unit',
                   populationFactor: 1,
@@ -924,6 +942,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             spoilageDockedCents,
             ...(auditId === undefined ? {} : { auditId }),
             ...(followUpOrderId === undefined ? {} : { followUpOrderId }),
+            ...(replantFeasible === undefined ? {} : { replantFeasible }),
           },
         };
       },
@@ -1223,8 +1242,9 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         'Night re-validation plan for every paused work order, with the cached-seam smoke/lightning gate and enabling alerts for resume, hold or cancel outcomes.',
       invoke: (state, _args, context) => {
         const seed = resumeSeed(context);
-        const plan = autoResumePlan(state.workOrders.filter(isPaused), (order) =>
-          resumeContextFor(state, order, seed),
+        const plan = autoResumePlan(
+          state.workOrders.filter(isPaused),
+          (order) => resumeContextFor(state, order, seed),
         );
         const gate = workWindowGate(state, 'outdoor');
         const alerts = plan.flatMap(({ decision }) =>

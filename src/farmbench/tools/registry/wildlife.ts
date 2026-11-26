@@ -4,6 +4,7 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { scoutingCostCents } from '../../engine/scouting.ts';
 import {
   controlEfficacy,
+  freshWildlifeObservation,
   installWildlifeControl,
   isWildlifeControlId,
   observedWildlifePressureStatus,
@@ -153,7 +154,10 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
         const wildlife = field.wildlife;
-        const pressureStatus = observedWildlifePressureStatus(field, state.clock);
+        const pressureStatus = observedWildlifePressureStatus(
+          field,
+          state.clock,
+        );
         return {
           state,
           code: 'OK',
@@ -162,7 +166,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             observedPressure: pressureStatus.pressure,
             observationAgeDays: pressureStatus.observationAgeDays,
             staleObservation: pressureStatus.stale,
-            lastObservation: wildlife?.observations.at(-1)?.values ?? null,
+            lastObservation:
+              freshWildlifeObservation(field, state.clock)?.values ?? null,
             controls: (wildlife?.controls ?? []).map((control) => {
               const profile = isWildlifeControlId(control.controlId)
                 ? WILDLIFE_CONTROLS[control.controlId]

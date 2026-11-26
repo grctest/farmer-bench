@@ -6,12 +6,9 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { canonicalPollinationFactor } from './agronomy-field-weather.ts';
-import {
-  activePollinationContractColonyIds,
-  effectiveHives,
-} from './bees.ts';
+import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
+import { activePollinationContractColonyIds, effectiveHives } from './bees.ts';
 import { soybeanShatterBushelsPerAcre } from './calibrated-weather.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
@@ -1394,34 +1391,6 @@ function applyHarvestCompletion(
       },
     ],
   };
-}
-
-/**
- * Shared refuge verification for the scheduler's planting gate. A declared
- * refuge is only compliant when the corresponding acres were actually planted,
- * so an order-time attestation alone never earns the trait premium.
- */
-export function refugePlantedAcresCheck(input: {
-  readonly declaredRefugeAcres: number;
-  readonly plantedRefugeAcres: number;
-  readonly totalPlantedAcres: number;
-  readonly requiredPct?: number;
-}): { readonly ok: boolean; readonly code: string; readonly enablingTool: string } {
-  const requiredPct = input.requiredPct ?? 20;
-  if (
-    !Number.isFinite(input.declaredRefugeAcres) ||
-    !Number.isFinite(input.plantedRefugeAcres) ||
-    !Number.isFinite(input.totalPlantedAcres) ||
-    input.totalPlantedAcres <= 0
-  ) {
-    return { ok: false, code: 'REFUGE_INVALID', enablingTool: 'order_input' };
-  }
-  const plantedPct = (Math.max(0, input.plantedRefugeAcres) / input.totalPlantedAcres) * 100;
-  const meetsDeclared =
-    input.plantedRefugeAcres + 1e-9 >= input.declaredRefugeAcres;
-  return meetsDeclared && plantedPct + 1e-9 >= requiredPct
-    ? { ok: true, code: 'OK', enablingTool: 'plant_field' }
-    : { ok: false, code: 'REFUGE_SHORTFALL', enablingTool: 'order_input' };
 }
 
 // @lat: [[crops#Crops and soil#Crop development]]

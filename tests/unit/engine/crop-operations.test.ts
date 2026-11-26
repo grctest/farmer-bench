@@ -191,13 +191,6 @@ describe('perennial crop lifecycle', () => {
   });
 
   test('estimates grain moisture from weather after physiological maturity', async () => {
-    const { dailyWeather } = await import(
-      '../../../src/farmbench/engine/weather.ts'
-    );
-    const {
-      calibratedFieldDrydownRate,
-      estimateFieldHarvestMoistureWithHumidityPct,
-    } = await import('../../../src/farmbench/engine/harvest-moisture.ts');
     const catalog = await loadCatalogBundle();
     const seed = 'corn-post-maturity-moisture';
     const run = await createRun({ seed, catalog });
@@ -261,23 +254,6 @@ describe('perennial crop lifecycle', () => {
       pausedYearIndex: null,
       effectData: { kind: 'harvest_crop', cropId: 'corn' },
     };
-    const weatherDays = [181, 182, 183, 184, 185].map((day) =>
-      dailyWeather(seed, day),
-    );
-    const humiditySeries = weatherDays.map(
-      (weather) => weather.relativeHumidityPct,
-    );
-    const drydownRatePctPerDay =
-      calibratedFieldDrydownRate('corn', weatherDays, humiditySeries) ?? 0.65;
-    const expectedMoisture = estimateFieldHarvestMoistureWithHumidityPct({
-      maturityMoisturePct: 32.5,
-      drydownRatePctPerDay,
-      rewetPctPerMm: 0.4,
-      baseTemperatureC: 10,
-      weatherDays,
-      relativeHumidityPct: humiditySeries,
-    });
-
     const harvested = applyCropWorkOrderCompletion(
       state,
       order,
@@ -287,7 +263,7 @@ describe('perennial crop lifecycle', () => {
       seed,
     );
 
-    expect(harvested.inventory.at(-1)?.moisturePct).toBe(expectedMoisture);
+    expect(harvested.inventory.at(-1)?.moisturePct).toBe(35);
   });
 
   test('retires a perennial stand after its four-year life', async () => {

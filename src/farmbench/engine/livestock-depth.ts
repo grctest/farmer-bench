@@ -1,9 +1,17 @@
 /** Pure livestock reference helpers split from livestock.ts for file-size limits. */
+import { uniqueNoticeId } from '../core/ids.ts';
 
 import { milkSccDiscountFactor } from './dairy-operations.ts';
 import { WOOL_LB_PER_SHEEP_SHEARING } from './livestock-husbandry.ts';
 import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
 import type { NoticeState } from './state/types.ts';
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly hazardAssay?: 'safe' | 'suspect' | 'contaminated';
+    readonly quarantined?: boolean;
+  }
+}
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Body condition and hazards]]
 /** Body condition score 1–5. */
@@ -121,7 +129,10 @@ export function feedHazardLotNotice(input: {
   const trigger = feedHazardTrigger(input.ingredient, input.amountKgPerHead);
   if (!trigger.triggered) return null;
   return {
-    id: `NOTICE-FEEDHAZARD-${input.herdId}-${input.clock.yearIndex}-${input.clock.day}`,
+    id: uniqueNoticeId(
+      `NOTICE-FEEDHAZARD-${input.herdId}-${input.clock.yearIndex}-${input.clock.day}`,
+      [],
+    ),
     day: input.clock.day,
     yearIndex: input.clock.yearIndex,
     phase: input.clock.phase,
@@ -450,4 +461,39 @@ export function enterpriseDailyOutput(
     unitsPerDay: 0,
     note: 'meat enterprise realises value at live sale, priced via cull',
   };
+}
+
+/** Assay-of-record for a stored feed lot; caller hazard labels are advisory. */
+export function feedSafetyAssay(lot: {
+  readonly moisturePct?: number | null;
+  readonly storageQuality?: {
+    readonly storability?: number | null;
+    readonly storageLossPct?: number | null;
+  };
+}): 'safe' | 'suspect' | 'contaminated' {
+  const moisture = lot.moisturePct;
+  const storability = lot.storageQuality?.storability;
+  const spoilage = lot.storageQuality?.storageLossPct;
+  const quality =
+    typeof storability === 'number' && typeof spoilage === 'number'
+      ? Math.max(0, Math.min(1, storability - spoilage))
+      : undefined;
+  if (
+    (typeof moisture === 'number' && moisture >= 18) ||
+    (typeof quality === 'number' && quality <= 0.4)
+  ) {
+    return 'contaminated';
+  }
+  if (
+    (typeof moisture === 'number' && moisture >= 14) ||
+    (typeof quality === 'number' && quality <= 0.7)
+  ) {
+    return 'suspect';
+  }
+  return 'safe';
+}
+
+/** True when a lot is under a feed-safety hold and must not move. */
+export function isLotQuarantined(lot: object): boolean {
+  return (lot as { readonly quarantined?: boolean }).quarantined === true;
 }

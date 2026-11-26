@@ -260,7 +260,7 @@ describe('pay, retention and reliability levers ()', () => {
 
 // @lat: [[unit-tools#Tool unit tests#overhead reserve scheduling discipline ()]]
 describe('overhead reserve scheduling discipline ()', () => {
-  test('booking at 100% of nominal queues under the default reserve', async () => {
+  test('booking at 100% of nominal keeps both bindings active under the default reserve', async () => {
     const run = await createRun({ seed: 'delegation-f-2' });
     const session = createSession(run, { crew: 2, machines: 2, trucks: 0 });
     const cap = await invokeTool(session, 'get_action_capacity', {});
@@ -301,8 +301,8 @@ describe('overhead reserve scheduling discipline ()', () => {
     expect(second.code).toBe('OK');
     expect(session.run.state.workOrders[0]?.status).toBe('active');
     expect(session.run.state.workOrders[1]).toMatchObject({
-      status: 'queued',
-      pausedReason: 'phase_capacity',
+      status: 'active',
+      pausedReason: null,
     });
   });
 

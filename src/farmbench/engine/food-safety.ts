@@ -8,7 +8,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import type { HerdState, InventoryLotState } from './state/types.ts';
+import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
 /** Products that a buyer may residue-test. */
 export const RESIDUE_TESTED_PRODUCTS: ReadonlySet<string> = new Set([
@@ -61,17 +61,30 @@ export function herdWithdrawalActive(
   );
 }
 
-/** True when a herd of a matching species is inside a withdrawal window. */
+/**
+ * True when a herd relevant to a product is inside a withdrawal window.
+ * Finished goods use the lineage's source herd ids; missing lineage is a
+ * traceability failure handled by `finishedGoodSaleBlock`, not a reason to
+ * penalise unrelated herds.
+ */
 export function matchingWithdrawalActive(
   livestock: readonly HerdState[],
   productId: string,
   currentTick: number,
+  sourceHerdIds: readonly string[] = [],
 ): boolean {
+  if (processedProductResiduePossible(productId)) {
+    if (sourceHerdIds.length === 0) return false;
+    return livestock.some(
+      (herd) =>
+        sourceHerdIds.includes(herd.id) &&
+        herdWithdrawalActive(herd, currentTick),
+    );
+  }
   const species = PRODUCT_RESIDUE_SPECIES[productId] ?? [];
-  const anySpecies = processedProductResiduePossible(productId);
   return livestock.some(
     (herd) =>
-      (anySpecies || species.includes(herd.speciesId)) &&
+      species.includes(herd.speciesId) &&
       herdWithdrawalActive(herd, currentTick),
   );
 }
@@ -84,6 +97,11 @@ export interface ResidueTestResult {
   readonly riskPct: number;
   readonly fineCents: number;
 }
+
+/** Lot shape carrying a persisted, replay-stable residue outcome. */
+type ResidueTestedLot = InventoryLotState & {
+  readonly residueTestResult?: ResidueTestResult;
+};
 
 /** Published provisional residue-test fine. */
 export const RESIDUE_TEST_FINE_CENTS = 30_000;
@@ -106,7 +124,10 @@ export function residueTestOutcome(input: {
   readonly withdrawalActive: boolean;
   /** Lots without a stable farm lot identity face a foreign-matter check. */
   readonly traceable?: boolean;
+  /** Persisted outcome for this lot; replay returns it instead of re-rolling. */
+  readonly persisted?: ResidueTestResult;
 }): ResidueTestResult {
+  if (input.persisted?.tested === true) return input.persisted;
   if (!residueTestRequired(input.productId)) {
     return {
       tested: false,
@@ -123,28 +144,20 @@ export function residueTestOutcome(input: {
     input.traceable === false
       ? UNTRACEABLE_FOREIGN_MATTER_RISK
       : BASELINE_FOREIGN_MATTER_RISK;
+  const stableCoordinate = (kind: string): string =>
+    rngPhaseCoordinate(0, 'stable', kind, `${input.productId}:${input.lotId}`);
   const residueDraw = uniform(
     input.seed,
     'events',
-    input.clock.day,
-    rngPhaseCoordinate(
-      input.clock.yearIndex,
-      input.clock.phase,
-      'residue',
-      `${input.productId}:${input.lotId}`,
-    ),
+    0,
+    stableCoordinate('residue'),
     0,
   );
   const foreignDraw = uniform(
     input.seed,
     'events',
-    input.clock.day,
-    rngPhaseCoordinate(
-      input.clock.yearIndex,
-      input.clock.phase,
-      'foreign_matter',
-      `${input.productId}:${input.lotId}`,
-    ),
+    0,
+    stableCoordinate('foreign_matter'),
     0,
   );
   if (residueDraw < residueRisk) {
@@ -232,6 +245,12 @@ export function residueTestAcrossLots(input: {
       clock: input.clock,
       withdrawalActive: input.withdrawalActive,
       traceable: traceabilityComplete(lot),
+      ...((lot as ResidueTestedLot).residueTestResult === undefined
+        ? {}
+        : {
+            persisted: (lot as ResidueTestedLot)
+              .residueTestResult as ResidueTestResult,
+          }),
     }),
   }));
   const failures = results.filter((entry) => !entry.result.passed);
@@ -246,6 +265,27 @@ export function residueTestAcrossLots(input: {
       0,
     ),
     results,
+  };
+}
+
+/** Persists a seeded residue outcome on every lot tested in a sale. */
+export function withPersistedResidueResults(
+  state: FarmState,
+  outcome: ResidueLotTestOutcome,
+): FarmState {
+  if (!outcome.tested) return state;
+  const byLot = new Map(
+    outcome.results.map((entry) => [entry.lotId, entry.result]),
+  );
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) => {
+      const result = byLot.get(lot.id);
+      return result === undefined ||
+        (lot as ResidueTestedLot).residueTestResult !== undefined
+        ? lot
+        : ({ ...lot, residueTestResult: result } as InventoryLotState);
+    }),
   };
 }
 
@@ -266,7 +306,8 @@ export function traceabilityComplete(lot: InventoryLotState): boolean {
     (typeof lot.seedLotId === 'string' && lot.seedLotId.length > 0) ||
     (typeof (lot as { processedFromLotId?: unknown }).processedFromLotId ===
       'string' &&
-      (lot as { processedFromLotId: string }).processedFromLotId.length > 0) ||
+      ((lot as { processedFromLotId?: unknown }).processedFromLotId as string)
+        .length > 0) ||
     lot.seedLot !== undefined ||
     lot.harvestReport !== undefined ||
     (typeof origin === 'string' && origin.length > 0) ||
@@ -289,6 +330,7 @@ export function finishedGoodSaleBlock(input: {
   readonly productId: string;
   readonly withdrawalActive: boolean;
   readonly traceable: boolean;
+  readonly sourceHerdIds?: readonly string[];
 }): FinishedGoodSaleBlock {
   if (!processedProductResiduePossible(input.productId)) return null;
   if (input.withdrawalActive) return 'WITHDRAWAL_ACTIVE';

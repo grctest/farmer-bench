@@ -7,9 +7,12 @@
  */
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { ANTIBIOTIC_WITHDRAWAL_DAYS } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import { mastitisSccUplift } from './dairy-operations.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { vaccinateHerd } from './livestock-disease.ts';
+import { recordTreatment } from './livestock-health.ts';
 import type { HealthTaskRecord, HerdState } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
 import { vaccineEfficacy } from './vaccine-efficacy.ts';
@@ -70,11 +73,17 @@ export type HealthResult =
         readonly herdId: string;
         readonly kind: HealthTaskKind;
         readonly result?: number;
+        readonly scc?: number;
+        readonly mastitis?: boolean;
         readonly vaccineEfficacy?: number;
         readonly vaccineEffective?: boolean;
       };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly nextDueDay?: number;
+    };
 
 /** Absolute day used for due-date comparisons. */
 function absoluteDay(yearIndex: number, day: number): number {
@@ -104,7 +113,8 @@ export function scheduleHealthProgramme(
     id: `HP-${herdId}-${kind}`,
     kind,
     dueYearIndex: clock.yearIndex,
-    dueDay: Math.min(365, clock.day + profile.intervalDays),
+    // A newly scheduled task is due now; the interval governs repeats.
+    dueDay: clock.day,
     status: 'scheduled',
     ...(existing?.lastDoneDay === undefined
       ? {}
@@ -139,6 +149,7 @@ export function runHealthDiagnostic(
   operatorSkill: number,
   clock: SimClock,
   seed: string,
+  options: { readonly allowEarly?: boolean } = {},
 ): HealthResult {
   const index = state.livestock.findIndex(
     (candidate) => candidate.id === herdId,
@@ -153,6 +164,22 @@ export function runHealthDiagnostic(
   const tasks = herd.healthProgramme?.tasks ?? [];
   const task = tasks.find((entry) => entry.kind === kind);
   if (task === undefined) return { ok: false, code: 'UNKNOWN_TASK' };
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const due = taskIsDue(task, now);
+  if (!due.due && options.allowEarly !== true) {
+    const lastOrdinal =
+      task.status === 'complete' &&
+      task.lastDoneYearIndex !== undefined &&
+      task.lastDoneDay !== undefined
+        ? absoluteDay(task.lastDoneYearIndex, task.lastDoneDay)
+        : absoluteDay(task.dueYearIndex, task.dueDay);
+    return {
+      ok: false,
+      code: 'TASK_NOT_DUE',
+      nextDueDay:
+        Math.min(365, (lastOrdinal + profile.intervalDays) % 365) || 365,
+    };
+  }
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -182,6 +209,33 @@ export function runHealthDiagnostic(
       tasks: tasks.map((entry) => (entry.kind === kind ? updated : entry)),
     },
   };
+  let sccData: { readonly scc: number; readonly mastitis: boolean } | undefined;
+  if (kind === 'scc' && herd.speciesId === 'dairy_cow') {
+    const measuredScc = Math.round(80 + result * 420);
+    const mastitis = measuredScc > 250;
+    const scc = mastitis
+      ? mastitisSccUplift(herd.scc ?? measuredScc, 1)
+      : measuredScc;
+    const treatment = mastitis
+      ? recordTreatment(
+          herd.id,
+          'mastitis',
+          clock.ticks,
+          Math.round((ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours / 24) * 4),
+          undefined,
+          `scc-${clock.yearIndex}-${clock.day}`,
+        )
+      : undefined;
+    sccData = { scc, mastitis };
+    updatedHerd = {
+      ...updatedHerd,
+      scc,
+      mastitis: mastitis ? (herd.mastitis ?? 0) + 1 : 0,
+      ...(treatment === undefined
+        ? {}
+        : { treatments: [...(herd.treatments ?? []), treatment] }),
+    };
+  }
   let vaccineData:
     | {
         readonly vaccineEfficacy: number;
@@ -254,7 +308,15 @@ export function runHealthDiagnostic(
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
-    data: { herdId, kind, result, ...(vaccineData ?? {}) },
+    data: {
+      herdId,
+      kind,
+      result,
+      ...(sccData === undefined
+        ? {}
+        : { scc: sccData.scc, mastitis: sccData.mastitis }),
+      ...(vaccineData ?? {}),
+    },
   };
 }
 
@@ -266,7 +328,7 @@ export interface DueHealthTask {
 }
 
 /** True when one task is due now, including a completed task past its interval. */
-function taskIsDue(
+export function taskIsDue(
   task: HealthTaskRecord,
   now: number,
 ): { readonly due: boolean; readonly daysOverdue: number } {

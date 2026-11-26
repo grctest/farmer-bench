@@ -36,7 +36,28 @@ async function openingState(): Promise<FarmState> {
 
 /** A state whose verification seam is fully clean. */
 function cleanAuditState(state: FarmState): FarmState {
-  let next = state;
+  const actions = [
+    ...new Set(
+      LIFECYCLE_CHAINS.flatMap((chain) =>
+        chain.duties.flatMap((duty) => [...duty.toolNames]),
+      ),
+    ),
+  ];
+  let next: FarmState = {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      operationsLog: actions.map((action, index) => ({
+        id: `AUDIT-LOG-${index}`,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        phase: state.clock.phase,
+        actor: 'W-owner',
+        action,
+        filedByAgent: false,
+      })),
+    },
+  };
   for (const chain of LIFECYCLE_CHAINS) {
     for (const duty of chain.duties) {
       next = recordChainAudit(next, {

@@ -34,6 +34,36 @@ export interface PowerState {
 /** Published engine-derived net-metering tariff (cents per exported kWh). */
 export const POWER_EXPORT_CENTS_PER_KWH = 8;
 
+/** Published provisional retail price for bought electricity (cents/kWh). */
+export const POWER_BUY_CENTS_PER_KWH = 8;
+
+/** Catalog-backed power prices; absent fields fall back to published values. */
+export interface PowerPriceCatalog {
+  readonly buyCentsPerKwh?: number;
+  readonly exportCentsPerKwh?: number;
+}
+
+/** Resolves buy/export prices from catalog state, never from a sale caller. */
+export function catalogPowerPrices(prices?: PowerPriceCatalog): {
+  readonly buyCentsPerKwh: number;
+  readonly exportCentsPerKwh: number;
+} {
+  const buy = prices?.buyCentsPerKwh;
+  const exportPrice = prices?.exportCentsPerKwh;
+  return {
+    buyCentsPerKwh:
+      typeof buy === 'number' && Number.isFinite(buy) && buy >= 0
+        ? buy
+        : POWER_BUY_CENTS_PER_KWH,
+    exportCentsPerKwh:
+      typeof exportPrice === 'number' &&
+      Number.isFinite(exportPrice) &&
+      exportPrice >= 0
+        ? exportPrice
+        : POWER_EXPORT_CENTS_PER_KWH,
+  };
+}
+
 /** Generator litres burned per kW of installed capacity each carried outage night. */
 const GENERATOR_BURN_L_PER_KW_NIGHT = 0.05;
 
@@ -177,7 +207,6 @@ export function advancePowerNight(state: FarmState): FarmState {
   }
   const remaining = Math.max(0, power.outageDaysRemaining - 1);
   const carrying = !power.gridUp && generatorUsable(state);
-  const burn = carrying ? generatorBurnForNight(power.generatorKw) : 0;
   const { cause: _clearedCause, ...withoutCause } = power;
   const litres = carrying
     ? generatorNightFuelLitres(power.generatorKw, power.generatorFuelL)
@@ -205,7 +234,7 @@ export function advancePowerNight(state: FarmState): FarmState {
     gridUp: remaining === 0,
     generatorFuelL: Math.max(
       0,
-      Math.round((power.generatorFuelL - burn) * 100) / 100,
+      Math.round((power.generatorFuelL - litres) * 100) / 100,
     ),
   };
   return {
@@ -338,20 +367,54 @@ export function creditPowerExportMeter(
   };
 }
 
+/** Standalone surplus path: metered kWh bounded by installed generation. */
+export function standalonePowerSurplusKwh(
+  state: FarmState,
+  generatedKwh: number,
+): number {
+  const power = state.extendedSystems?.power;
+  if (
+    power === undefined ||
+    !power.gridUp ||
+    !Number.isFinite(generatedKwh) ||
+    generatedKwh <= 0
+  ) {
+    return 0;
+  }
+  const capacityKw = power.generatorKw + installedAutomationLoadKw(state);
+  const capKwh = capacityKw * 24;
+  return Math.max(0, Math.round(Math.min(generatedKwh, capKwh)));
+}
+
+/** Credits a validated standalone surplus onto the state export meter. */
+export function creditStandalonePowerSurplus(
+  state: FarmState,
+  generatedKwh: number,
+): FarmState {
+  const surplusKwh = standalonePowerSurplusKwh(state, generatedKwh);
+  return surplusKwh > 0 ? creditPowerExportMeter(state, surplusKwh) : state;
+}
+
 /** Engine-derived quote for the state-metered exportable kWh. */
-export function powerExportQuoteCents(state: FarmState): {
+export function powerExportQuoteCents(
+  state: FarmState,
+  prices?: PowerPriceCatalog,
+): {
   readonly exportableKwh: number;
   readonly tariffCentsPerKwh: number;
+  readonly buyCentsPerKwh: number;
   readonly creditCents: number;
 } {
   const exportableKwh = Math.max(
     0,
     Math.round(state.extendedSystems?.power?.exportMeterKwh ?? 0),
   );
+  const tariff = catalogPowerPrices(prices);
   return {
     exportableKwh,
-    tariffCentsPerKwh: POWER_EXPORT_CENTS_PER_KWH,
-    creditCents: Math.round(exportableKwh * POWER_EXPORT_CENTS_PER_KWH),
+    tariffCentsPerKwh: tariff.exportCentsPerKwh,
+    buyCentsPerKwh: tariff.buyCentsPerKwh,
+    creditCents: Math.round(exportableKwh * tariff.exportCentsPerKwh),
   };
 }
 
@@ -359,6 +422,7 @@ export function powerExportQuoteCents(state: FarmState): {
 export function settlePowerExport(
   state: FarmState,
   clock: SimClock = state.clock,
+  prices?: PowerPriceCatalog,
 ):
   | {
       readonly ok: true;
@@ -376,7 +440,7 @@ export function settlePowerExport(
       readonly data: Record<string, unknown>;
     } {
   const power = state.extendedSystems?.power;
-  const quote = powerExportQuoteCents(state);
+  const quote = powerExportQuoteCents(state, prices);
   if (quote.exportableKwh <= 0 || quote.creditCents <= 0) {
     return {
       ok: false,
@@ -463,9 +527,12 @@ export function lowGeneratorReserveAlert(
 ): GeneratorReserveAlert | undefined {
   const power = state.extendedSystems?.power;
   if (power === undefined) return undefined;
-  const burn = generatorBurnForNight(power.generatorKw);
-  if (burn <= 0 || power.generatorFuelL <= 0) return undefined;
-  const nightsRemaining = power.generatorFuelL / burn;
+  const litres = generatorNightFuelLitres(
+    power.generatorKw,
+    power.generatorFuelL,
+  );
+  if (litres <= 0 || power.generatorFuelL <= 0) return undefined;
+  const nightsRemaining = power.generatorFuelL / litres;
   if (nightsRemaining >= GENERATOR_LOW_RESERVE_NIGHTS) return undefined;
   return {
     code: 'GENERATOR_LOW_RESERVE',

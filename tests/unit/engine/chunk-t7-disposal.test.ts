@@ -304,8 +304,12 @@ describe('T7 avian ban: reported bird moves block, mammals move freely', () => {
     const state = buySpecies(bannedFlock(baseState()), 'sheep', 10);
     const sheepId = (state.livestock.find((herd) => herd.speciesId === 'sheep')
       ?.id ?? 'missing') as string;
+    const pastArrival: FarmState = {
+      ...state,
+      clock: { ...state.clock, day: state.clock.day + 7 },
+    };
     // Same clock, ban active on the farm: the sheep move commits.
-    const free = move(state, sheepId, { head: 2 });
+    const free = move(pastArrival, sheepId, { head: 2 });
     expect(free.code).toBe('OK');
     // Non-avian standstills still refuse, even unreported (core untouched).
     const fluSheep = (() => {

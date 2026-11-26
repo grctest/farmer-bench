@@ -1,7 +1,6 @@
 /** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
 import { readyTickAfterDays } from './machinery.ts';
 import type { DailyQualityRecord } from './phenology.ts';
-import type { InventoryLotState } from './state/types.ts';
 
 /**
  * One idempotency marker shared by completion-time and Night combine loss:
@@ -18,6 +17,17 @@ export function hasCombineLossApplied(lot: {
   readonly combineLossApplied?: boolean;
 }): boolean {
   return lot.combineLossApplied === true;
+}
+
+/**
+ * Scheduler adapter: reads the same single-writer marker from an order effect
+ * so activation can refuse a second loss application without importing lot
+ * internals.
+ */
+export function combineLossAppliedOnOrder(order: {
+  readonly effectData?: { readonly combineLossApplied?: boolean } | undefined;
+}): boolean {
+  return order.effectData?.combineLossApplied === true;
 }
 
 /** Structured harvest lot input exchanged between harvest callers. */

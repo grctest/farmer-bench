@@ -349,6 +349,22 @@ describe('calibration debits bite through dispatcher work ()', () => {
   test('a lapsed planter debit is caught behind planting', async () => {
     const run = await createRun({ seed: 'chunk-d-cal-2' });
     const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'CAL-SEED',
+            productId: 'seed-corn',
+            quantity: 2_000_000,
+            unit: 'seeds',
+            valueCents: 1_000_000,
+          },
+        ],
+      },
+    };
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',

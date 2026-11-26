@@ -54,6 +54,11 @@ describe('human baseline and curriculum scenarios', () => {
       [
         { name: 'get_fields', args: {} },
         {
+          name: 'order_input',
+          args: { product: 'seed-cover_mix', quantity: 3000 },
+        },
+        { name: 'advance_one_day', args: {} },
+        {
           name: 'plant_field',
           args: {
             field_id: fieldId,

@@ -390,6 +390,9 @@ export function authoritativeCreditedNRecommendation(
   readonly creditKinds: readonly NitrogenCreditKind[];
 } {
   const recommendation = cornNitrogenRecommendation(input);
+  if (recommendation === null) {
+    throw new RangeError('no MRTN nitrogen band for the given previous crop');
+  }
   return {
     rateLbNPerAcre: recommendation.recommendedLbNPerAcre,
     creditLbNPerAcre: recommendation.creditLbNPerAcre,

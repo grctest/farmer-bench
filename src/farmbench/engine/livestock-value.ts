@@ -6,6 +6,7 @@
  * counts follow the same remaining head so a partial delivery cannot leave a
  * phantom batch behind.
  */
+import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import type { HerdState } from './state/herd-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 
@@ -51,8 +52,9 @@ function apportionHead(total: number, weights: readonly number[]): number[] {
     0,
   );
   if (weightSum <= 0 || total <= 0) return allocated;
-  const exact = weights.map((weight) =>
-    (total * (Number.isFinite(weight) ? Math.max(0, weight) : 0)) / weightSum,
+  const exact = weights.map(
+    (weight) =>
+      (total * (Number.isFinite(weight) ? Math.max(0, weight) : 0)) / weightSum,
   );
   const floors = exact.map((value) => Math.floor(value));
   let remainder = total - floors.reduce((sum, value) => sum + value, 0);
@@ -81,11 +83,17 @@ function withUpdatedBatchCounts(
   const batches = herd.poultryCycle?.batches ?? [];
   const cohortHeads =
     cohorts.length > 0
-      ? apportionHead(remainingHead, cohorts.map((cohort) => cohort.head))
+      ? apportionHead(
+          remainingHead,
+          cohorts.map((cohort) => cohort.head),
+        )
       : [];
   const batchHeads =
     batches.length > 0
-      ? apportionHead(remainingHead, batches.map((batch) => batch.birdCount))
+      ? apportionHead(
+          remainingHead,
+          batches.map((batch) => batch.birdCount),
+        )
       : [];
   if (cohortHeads.length === 0 && batchHeads.length === 0) return herd;
   return {
@@ -167,6 +175,22 @@ export function removeHeadAndValue(
   };
 }
 
+/**
+ * NAV basis for a herd with weaned young stock: book value plus the one
+ * published weaned-head premium, so readouts and sales cannot invent a second
+ * valuation path.
+ */
+export function weanedHerdNavCents(herd: HerdState): number {
+  const weanedHead =
+    Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead as number) > 0
+      ? Math.min(herd.head, herd.weanedHead as number)
+      : 0;
+  return (
+    Math.max(0, herd.valueCents) +
+    weanedHeadPremiumCents(herd.speciesId, weanedHead)
+  );
+}
+
 /** Mortality path uses the same one-writer value reduction. */
 export function applyMortalityWriteDown(
   herd: HerdState,
@@ -185,10 +209,17 @@ export function processedLotProvenance(
 
 /** Head already written off when this lot was created (0 for raw products). */
 export function headAlreadyRemovedFromLot(lot: InventoryLotState): number {
-  if (typeof lot.sourceHerdId !== 'string' || lot.sourceHerdId.length === 0) {
+  const provenance = lot as {
+    readonly sourceHerdId?: unknown;
+    readonly headAlreadyRemoved?: unknown;
+  };
+  if (
+    typeof provenance.sourceHerdId !== 'string' ||
+    provenance.sourceHerdId.length === 0
+  ) {
     return 0;
   }
-  return Number.isSafeInteger(lot.headAlreadyRemoved)
-    ? Math.max(0, lot.headAlreadyRemoved as number)
+  return Number.isSafeInteger(provenance.headAlreadyRemoved)
+    ? Math.max(0, provenance.headAlreadyRemoved as number)
     : 0;
 }

@@ -63,30 +63,42 @@ describe('livestock tool depth (/02/03/05, )', () => {
   });
 
   test('genetics action ranks sire/dam candidates', async () => {
-    const session = createSession(await createRun({ seed: 'genetics-flow' }));
-    const herd = session.run.state.livestock[0];
+    const run = await createRun({ seed: 'genetics-flow' });
+    const herd = run.state.livestock[0];
     if (herd === undefined) throw new Error('starter herd missing');
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        genetics: {
+          records: [
+            {
+              id: 'S1',
+              herdId: herd.id,
+              speciesId: herd.speciesId,
+              role: 'sire',
+              bornYearIndex: -1,
+              bornDay: 1,
+              epds: { weaning_weight: 30, calving_ease: 3 },
+              status: 'active',
+            },
+            {
+              id: 'D1',
+              herdId: herd.id,
+              speciesId: herd.speciesId,
+              role: 'dam',
+              bornYearIndex: -1,
+              bornDay: 1,
+              epds: { weaning_weight: 20, calving_ease: 2 },
+              status: 'active',
+            },
+          ],
+        },
+      },
+    });
     const result = await invokeTool(session, 'manage_livestock', {
       action: 'genetics',
       herdId: herd.id,
-      sires: [
-        {
-          id: 'S1',
-          ageDays: 800,
-          conditionScore: 4,
-          epds: { weaning_weight: 30, calving_ease: 3 },
-          ancestors: ['A1'],
-        },
-      ],
-      dams: [
-        {
-          id: 'D1',
-          ageDays: 700,
-          conditionScore: 3,
-          epds: { weaning_weight: 20, calving_ease: 2 },
-          ancestors: ['A2'],
-        },
-      ],
     });
     expect(result.code).toBe('OK');
     const recs = (result.data as { recommendations: { accepted: boolean }[] })
@@ -171,27 +183,41 @@ describe('livestock tool depth (/02/03/05, )', () => {
 // @lat: [[unit-runner#Runner unit tests#get_genetics tool ()]]
 describe('get_genetics tool ()', () => {
   test('returns herd structure and optional mating recommendations', async () => {
-    const session = createSession(await createRun({ seed: 'genetics-tool' }));
-    const herd = session.run.state.livestock[0];
+    const run = await createRun({ seed: 'genetics-tool' });
+    const herd = run.state.livestock[0];
     if (herd === undefined) throw new Error('starter herd missing');
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        genetics: {
+          records: [
+            {
+              id: 'S1',
+              herdId: herd.id,
+              speciesId: herd.speciesId,
+              role: 'sire',
+              bornYearIndex: -1,
+              bornDay: 1,
+              epds: { weaning_weight: 30, calving_ease: 3 },
+              status: 'active',
+            },
+            {
+              id: 'D1',
+              herdId: herd.id,
+              speciesId: herd.speciesId,
+              role: 'dam',
+              bornYearIndex: -1,
+              bornDay: 1,
+              epds: { weaning_weight: 20, calving_ease: 2 },
+              status: 'active',
+            },
+          ],
+        },
+      },
+    });
     const result = await invokeTool(session, 'get_genetics', {
       herdId: herd.id,
-      sires: [
-        {
-          id: 'S1',
-          ageDays: 800,
-          conditionScore: 4,
-          epds: { weaning_weight: 30, calving_ease: 3 },
-        },
-      ],
-      dams: [
-        {
-          id: 'D1',
-          ageDays: 700,
-          conditionScore: 3,
-          epds: { weaning_weight: 20, calving_ease: 2 },
-        },
-      ],
     });
     expect(result.code).toBe('OK');
     const data = result.data as {

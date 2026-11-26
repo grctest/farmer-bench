@@ -78,14 +78,14 @@ function stats(s: number[]) {
 }
 
 /** Build rasters. */
-function buildRasters(seed: string): Float32Array[] {
+function buildRasters(seedKey: string): Float32Array[] {
   const out: Float32Array[] = [];
   for (let fieldIndex = 0; fieldIndex < FIELDS; fieldIndex += 1) {
     const raster = new Float32Array(CELLS_PER_FIELD * LAYERS);
     for (let cellIndex = 0; cellIndex < raster.length; cellIndex += 1) {
       const chunk = Math.floor(cellIndex / (64 * 64)) % 256;
       raster[cellIndex] = uniform(
-        seed,
+        seedKey,
         cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
         `bench|field-${fieldIndex}|chunk-${chunk}`,
@@ -97,12 +97,18 @@ function buildRasters(seed: string): Float32Array[] {
   return out;
 }
 /** Build herd. */
-function buildHerd(seed: string, head: number): Float64Array {
+function buildHerd(seedKey: string, head: number): Float64Array {
   const herdWeights = new Float64Array(head);
   for (let headIndex = 0; headIndex < head; headIndex += 1) {
     herdWeights[headIndex] =
       50 +
-      uniform(seed, 'herd.individual', 1, `bench|herd-0|head-${headIndex}`, 0) *
+      uniform(
+        seedKey,
+        'herd.individual',
+        1,
+        `bench|herd-0|head-${headIndex}`,
+        0,
+      ) *
         600;
   }
   return herdWeights;

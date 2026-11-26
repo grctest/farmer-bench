@@ -182,7 +182,7 @@ describe('calibrated failure, resale and contractor behaviour', () => {
     const worn = applyMachineWear(machine, { hours: 100, wearFactor: 1 });
     expect(worn.condition).toBe(75);
     expect(worn.engineHours).toBe(100);
-    expect(worn.resaleValueCents).toBe(93_750);
+    expect(worn.resaleValueCents).toBe(70_313);
     expect(breakdownHazard(worn, 0)).toBe(0);
     expect(breakdownHazard(worn, 10)).toBeCloseTo(0.0475, 6);
     expect(rollBreakdown('seed', 10, 'morning', 'M-1', 1)).toBe(true);
@@ -687,10 +687,18 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
         daysLate: 2,
       }),
     ).toBe(9_000);
+    const posted = tool(
+      'post_custom_offer',
+      run.state,
+      { offerId: 'EXT-ANC-1', rateCents: 50, units: 100 },
+      run,
+    );
+    expect(posted.code).toBe('OK');
     const result = tool(
       'record_ancillary_income',
-      run.state,
+      posted.state,
       {
+        offerId: 'EXT-ANC-1',
         rateCents: 50,
         units: 100,
         fuelCents: 500,
@@ -706,10 +714,18 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
     );
     assertLedgerBalanced(result.state.ledger);
     expect(result.state.extendedSystems?.ancillary?.incomeCents).toBe(5_000);
+    const postedCap = tool(
+      'post_custom_offer',
+      result.state,
+      { offerId: 'EXT-ANC-2', rateCents: 200, units: 100 },
+      run,
+    );
+    expect(postedCap.code).toBe('OK');
     const cappedOffer = tool(
       'record_ancillary_income',
-      result.state,
+      postedCap.state,
       {
+        offerId: 'EXT-ANC-2',
         rateCents: 200,
         units: 100,
         fuelCents: 500,

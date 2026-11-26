@@ -1,10 +1,16 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
 
 import {
+  buyerStandingBlock,
+  getBuyerStanding,
+  recordBuyerSale,
+} from '../../engine/buyer-standing.ts';
+import { activeCertifications } from '../../engine/certifications.ts';
+import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
-import { clampStanding } from '../../engine/direct-channels.ts';
+import { directCapacityRemaining } from '../../engine/direct-channels.ts';
 import {
   DISASTER_AID_DOCUMENT_IDS,
   REQUIRED_AID_DOCUMENTS,
@@ -33,8 +39,8 @@ import {
   elevatorScaleShrink,
   elevatorSettlementWithReputation,
   freightCostCents,
-  inspectionDefectReveal,
   INSPECTION_DEFECT_DOCKAGE_SHARE,
+  inspectionDefectReveal,
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
   type SettlementTicketInput,
@@ -55,7 +61,6 @@ import {
 import {
   deliveryEnforcementEnabled,
   deliveryMissKey,
-  deliveryMissPenaltyCents,
 } from '../../engine/market-system.ts';
 import {
   createMarketState,
@@ -63,11 +68,6 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
-import {
-  getReputationScore,
-  recordSaleReputation,
-  reputationTermsMultiplier,
-} from '../../engine/reputation.ts';
 import { maltingBarleySettlementCents } from '../../engine/specialty-contracts.ts';
 import {
   asRecord,
@@ -77,7 +77,10 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
-import { createOperationWorkOrder } from '../registry-work-orders.ts';
+import {
+  activateOperationWorkOrder,
+  createOperationWorkOrder,
+} from '../registry-work-orders.ts';
 
 /** Provisional daily receiving capacity (bu/day) per elevator destination. */
 export const ELEVATOR_DAILY_BU_CAP = 5000;
@@ -167,6 +170,86 @@ export function engineBuyerTermsOverrides(
     : {};
 }
 
+/** Published basis adjustment per standing point over the neutral 70 score. */
+export const BUYER_BASIS_CENTS_PER_STANDING_POINT = 2;
+
+/**
+ * Derives basis and premium from engine state and the live catalog. Standing
+ * moves basis; the catalog channel's headline premium moves premium. These are
+ * inputs to haul ranking, never caller-supplied settlement marks.
+ */
+export function deriveBuyerTerms(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  context: ToolInvocationContext | undefined,
+  priceCentsPerBu: number,
+): ReturnType<typeof engineBuyerTermsOverrides> {
+  const standing =
+    state.extendedSystems?.marketSalePaths?.counterpartyStanding ?? {};
+  const derived: Record<
+    string,
+    { basisCentsPerBu?: number; premiumCentsPerBu?: number }
+  > = {};
+  for (const channel of context?.catalog?.markets.channels ?? []) {
+    const score = standing[channel.id];
+    const basis =
+      typeof score === 'number' && Number.isFinite(score)
+        ? Math.round((score - 70) * BUYER_BASIS_CENTS_PER_STANDING_POINT)
+        : 0;
+    const premiumPct =
+      typeof channel.price_premium_pct === 'number'
+        ? channel.price_premium_pct
+        : 0;
+    const premium = Math.round((priceCentsPerBu * premiumPct) / 100);
+    if (basis === 0 && premium === 0) continue;
+    derived[channel.id] = {
+      ...(basis === 0 ? {} : { basisCentsPerBu: basis }),
+      ...(premium === 0 ? {} : { premiumCentsPerBu: premium }),
+    };
+  }
+  return derived;
+}
+
+/** True when a premium/direct channel's certification and daily capacity gates pass. */
+function premiumChannelEligible(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  context: ToolInvocationContext | undefined,
+  channel: NonNullable<
+    ToolInvocationContext['catalog']
+  >['markets']['channels'][number],
+  crop: string,
+  quantityBu: number,
+): boolean {
+  if (channel.channel_type !== 'direct') return true;
+  if (channel.requires_certification !== undefined) {
+    const active = activeCertifications(
+      state.extendedSystems?.certifications,
+      context?.catalog?.certifications.certifications ?? [],
+      state.clock,
+    );
+    if (
+      !active.some(
+        ({ definition }) => definition.id === channel.requires_certification,
+      )
+    ) {
+      return false;
+    }
+  }
+  const capacity = channel.daily_capacity_units;
+  if (capacity !== undefined) {
+    const prior = state.extendedSystems?.marketSalePaths;
+    const sameDay =
+      prior?.directSalesDay === state.clock.day &&
+      prior?.directSalesYearIndex === state.clock.yearIndex;
+    const soldToday = sameDay
+      ? (prior?.directSales?.[`${channel.id}:${crop}`] ?? 0)
+      : 0;
+    if (directCapacityRemaining(capacity, soldToday) < quantityBu - 1e-9) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Builds comparable buyer terms for the crop from the market catalog and
  * current booking queues, then ranks them with the existing elevator helper.
@@ -193,10 +276,14 @@ export function rankHaulDestinations(
     >
   >,
 ): readonly ElevatorBuyerOffer[] {
-  const terms = { ...engineBuyerTermsOverrides(state), ...(overrides ?? {}) };
   const market = state.market ?? createMarketState();
   const price = marketPrice(market, marketCrop(crop));
   if (!(price > 0) || !(quantityBu > 0)) return [];
+  const terms = {
+    ...engineBuyerTermsOverrides(state),
+    ...deriveBuyerTerms(state, context, price),
+    ...(overrides ?? {}),
+  };
   const handling = context?.catalog?.grainHandling.profiles.find(
     (profile) =>
       profile.crop_id === crop || profile.crop_id === marketCrop(crop),
@@ -212,10 +299,10 @@ export function rankHaulDestinations(
   const competitorBu = competitorQueueBuForDay(state, state.clock.day);
   const channels = (context?.catalog?.markets.channels ?? []).filter(
     (channel) =>
-      channel.channel_type !== 'direct' &&
       (channel.crop_ids.includes(crop) ||
         channel.crop_ids.includes('*') ||
-        channel.crop_ids.includes(marketCrop(crop))),
+        channel.crop_ids.includes(marketCrop(crop))) &&
+      premiumChannelEligible(state, context, channel, crop, quantityBu),
   );
   const buyers: ElevatorBuyerTerms[] = channels.map((channel) => {
     const channelTerms = terms[channel.id];
@@ -435,8 +522,16 @@ const getElevatorMatrix: OrderedToolDefinition = {
           data: { bushels: quantityBu },
         };
       }
+      const handlingProfile = context?.catalog?.grainHandling.profiles.find(
+        (profile) =>
+          profile.crop_id === cropId || profile.crop_id === marketCrop(cropId),
+      );
+      const typical = handlingProfile?.typical_harvest_moisture_pct;
       const moisturePct =
-        lot?.moisturePct ?? numberArg(input, 'moisturePct', 15);
+        lot?.moisturePct ??
+        (typical === null || typical === undefined
+          ? 15
+          : (typical.min + typical.max) / 2);
       const ranked = rankHaulDestinations(
         state,
         context,
@@ -445,6 +540,8 @@ const getElevatorMatrix: OrderedToolDefinition = {
         moisturePct,
       );
       const requested = stringArgAny(input, 'dest', 'destination');
+      const rankingBypassed =
+        requested.length > 0 && requested !== ranked[0]?.buyerId;
       const chosen =
         ranked.find((offer) => offer.buyerId === requested) ?? ranked[0];
       const market = state.market ?? createMarketState();
@@ -477,7 +574,13 @@ const getElevatorMatrix: OrderedToolDefinition = {
           cropId,
           quantityBu,
           moisturePct,
+          ...(input['moisturePct'] === undefined ||
+          lot?.moisturePct !== undefined
+            ? {}
+            : { ignoredArgs: ['moisturePct'] }),
           dest: chosen?.buyerId ?? null,
+          rankingBypassed,
+          rankedBuyerId: ranked[0]?.buyerId ?? null,
           marketQuoteCentsPerBu: quoteCents,
           ...realized,
           queueWaitHours: receiving.queueWaitHours,
@@ -565,20 +668,18 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const requestedDest = stringArgAny(input, 'dest', 'destination');
-        const ranked =
-          requestedDest.length === 0 || requestedDest === 'best'
-            ? rankHaulDestinations(
-                state,
-                context,
-                lot.productId,
-                bushels,
-                typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
-              )
-            : [];
-        const dest =
-          requestedDest.length > 0 && requestedDest !== 'best'
-            ? requestedDest
-            : (ranked[0]?.buyerId ?? 'elevator');
+        const rankingBypassed =
+          requestedDest.length > 0 && requestedDest !== 'best';
+        const ranked = rankHaulDestinations(
+          state,
+          context,
+          lot.productId,
+          bushels,
+          typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
+        );
+        const dest = rankingBypassed
+          ? requestedDest
+          : (ranked[0]?.buyerId ?? 'elevator');
         const booked = bookedDeliveryBu(
           state,
           dest,
@@ -656,9 +757,37 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           typeof (result.data as { id?: unknown }).id === 'string'
             ? (result.data as { id: string }).id
             : 'haul';
+        const machineId =
+          stringArgAny(input, 'machineId', 'machine_id') ||
+          result.state.machinery.machines.find(
+            (machine) => machine.condition > 0 && machine.outOfService !== true,
+          )?.machineId ||
+          '';
+        const operatorId =
+          stringArgAny(input, 'operatorId', 'operator', 'operator_id') ||
+          'W-owner';
+        const activationArgs = { id: orderId, machineId, operatorId };
+        let activatedState = result.state;
+        let activationCode = 'PENDING_RESOURCES';
+        if (machineId.length > 0) {
+          const activation = activateOperationWorkOrder(
+            result.state,
+            activationArgs,
+            context?.capacityResources,
+            context?.catalog?.equipment
+              ? { equipment: context.catalog.equipment }
+              : undefined,
+          );
+          if (activation.code === 'OK' || activation.code === 'QUEUED') {
+            activatedState = activation.state;
+            activationCode = activation.code;
+          } else {
+            activationCode = activation.code;
+          }
+        }
         const ledger = postLedgerEntry(
-          result.state.ledger,
-          result.state.clock,
+          activatedState.ledger,
+          activatedState.clock,
           `Haul freight: ${orderId} to ${dest}`,
           [
             {
@@ -676,10 +805,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         return {
           ...result,
           state: {
-            ...result.state,
+            ...activatedState,
             ledger,
             finance: {
-              ...result.state.finance,
+              ...activatedState.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
           },
@@ -689,6 +818,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             dest,
             bookingDest: canonicalDest,
+            rankingBypassed,
+            requestedDest: rankingBypassed ? requestedDest : null,
             rankedBuyerId: ranked[0]?.buyerId ?? dest,
             deliveryEnforcementEnabled: effectiveDeliveryEnforcement(
               state,
@@ -696,6 +827,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ),
             workOrderId: orderId,
             enablingTool: 'activate_work_order',
+            activationArgs,
+            activationCode,
             truckCapacityBu: truckCapacityBu(),
             truckLoads,
             distanceKm,
@@ -866,6 +999,20 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             : typeof rankedBuyerId === 'string' && rankedBuyerId.length > 0
               ? rankedBuyerId
               : (lot.storageStructureId ?? 'elevator');
+        const standing = getBuyerStanding(state, dest);
+        const block = buyerStandingBlock(state, dest);
+        if (block !== null) {
+          return {
+            state,
+            code: block.code,
+            data: {
+              lotId,
+              dest,
+              enablingTool: block.enablingTool,
+              reason: 'buyer is blacklisted',
+            },
+          };
+        }
         const ranked = rankHaulDestinations(
           state,
           context,
@@ -876,7 +1023,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const rawMarketQuoteCents = marketPrice(market, marketCrop) ?? 0;
         const realized = destinationRealizedPriceCents(
           rawMarketQuoteCents,
-          ranked,
+          ranked.some((offer) => offer.buyerId === dest) ? ranked : [],
           dest,
           lot.quantity,
         );
@@ -892,23 +1039,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const callerBasis = numberArg(input, 'basisCentsPerBu', 0);
         const callerPremium = numberArg(input, 'premiumCentsPerBu', 0);
         const marketPriceCents = realized.realizedPriceCentsPerBu;
-        // Delivery-window misses write `counterpartyStanding`; folding that
-        // standing into the price score makes missed windows change the terms
-        // this elevator actually pays instead of a cosmetic ledger note.
-        const buyerStandingValue =
-          state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[dest];
-        const reputationScore = getReputationScore(state, dest);
-        const buyerScore =
-          typeof buyerStandingValue === 'number' &&
-          Number.isFinite(buyerStandingValue)
-            ? Math.round(
-                (reputationScore + clampStanding(buyerStandingValue)) / 2,
-              )
-            : reputationScore;
-        const deliveryMissCents = deliveryMissPenaltyCents(
-          state.programsState?.funds,
-          dest,
-        );
+        // The shared standing accessor blends reputation and delivery-window
+        // misses, so every crop outlet prices a missed window identically.
+        const buyerScore = standing.score;
+        const deliveryMissCents = standing.deliveryMissPenaltyCents;
         if (!(marketPriceCents > 0)) {
           return {
             state,
@@ -1205,11 +1339,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
-        const reputedState = recordSaleReputation(
-          sale.state,
-          dest,
-          finalRevenue,
-        );
+        const reputedState = recordBuyerSale(sale.state, dest, finalRevenue);
         const queueCostCents = receiving.idleCostCents;
         if (queueCostCents > 0) {
           ledger = postLedgerEntry(
@@ -1288,10 +1418,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             buyerId: realized.buyerId ?? dest,
             rankedBuyerId: rankedBuyerId ?? dest,
             buyerReputationScore: buyerScore,
-            buyerStanding:
-              typeof buyerStandingValue === 'number'
-                ? clampStanding(buyerStandingValue)
-                : null,
+            buyerStanding: standing.deliveryStanding,
             deliveryEnforcementEnabled: effectiveDeliveryEnforcement(
               state,
               input['enforceDelivery'],
@@ -1302,7 +1429,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             realizedPriceCentsPerBu: realized.realizedPriceCentsPerBu,
             rankedNetRevenueCents: buyerOffer?.netRevenueCents ?? 0,
             flooredPriceCentsPerUnit,
-            reputationTermsMultiplier: reputationTermsMultiplier(buyerScore),
+            reputationTermsMultiplier: standing.termsMultiplier,
             deliveryMissPenaltyCents: deliveryMissCents,
             paidQuantity: settlement.paidQuantityBu,
             priceCentsPerUnit: price,
@@ -1428,74 +1555,77 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           }),
           code: 'OK',
           data: { eventId, lossDay, acres, documents },
-         };
-       },
-     },
-   },
-   {
-     order: 54.6,
-     tool: {
-       name: 'quote_elevator_inspection',
-       domain: 'logistics',
-       action: 'quote_elevator_inspection',
-       phase: '*',
-       readOnly: true,
-       description:
-         'Read-only receiving-inspection quote for a lot: publishes the seeded defect probability and expected hidden-defect dockage without settling, posting cash or mutating inventory. Incoming inspection always runs at settlement; this tool only prices it in advance.',
-       invoke: (state, args, context) => {
-         const input = asRecord(args);
-         const lotId = stringArgAny(input, 'lotId', 'lot_id');
-         const lot = state.inventory.find((candidate) => candidate.id === lotId);
-         if (lot === undefined) {
-           return { state, code: 'NOT_FOUND', data: { lotId } };
-         }
-         const quantity = Math.min(
-           lot.quantity,
-           numberArg(input, 'quantityBu', lot.quantity),
-         );
-         if (!Number.isFinite(quantity) || quantity <= 0) {
-           return { state, code: 'VALIDATION_ERROR', data: { lotId, quantity } };
-         }
-         const marketCropId = lot.productId === 'corn_early' ? 'corn' : lot.productId;
-         const priceCentsPerBu =
-           marketPrice(state.market ?? createMarketState(), marketCropId) ?? 0;
-         if (!(priceCentsPerBu > 0)) {
-           return { state, code: 'VALIDATION_ERROR', data: { lotId } };
-         }
-         const moisturePct =
-           typeof lot.moisturePct === 'number' ? lot.moisturePct : null;
-         const quote = inspectionDefectReveal({
-           lotId,
-           quantityBu: quantity,
-           priceCentsPerBu,
-           ...(moisturePct === null ? {} : { moisturePct }),
-           wetHoldingHours: lot.wetHoldingHours ?? 0,
-           crackedGrainPct:
-             typeof lot.harvestReport?.crackedGrainPct === 'number'
-               ? lot.harvestReport.crackedGrainPct
-               : 0,
-           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
-           day: state.clock.day,
-         });
-         return {
-           state,
-           code: 'OK',
-           data: {
-             lotId,
-             quantityBu: quantity,
-             priceCentsPerBu,
-             defectRate: quote.defectRate,
-             dockageShare: INSPECTION_DEFECT_DOCKAGE_SHARE,
-             expectedDockageCents: Math.round(
-               quantity * priceCentsPerBu * INSPECTION_DEFECT_DOCKAGE_SHARE *
-                 quote.defectRate,
-             ),
-             moisturePct,
-             inspectionRequired: true,
-             previewOnly: true,
-           },
-         };
-       },
-     },
-   },
- ];
+        };
+      },
+    },
+  },
+  {
+    order: 54.6,
+    tool: {
+      name: 'quote_elevator_inspection',
+      domain: 'logistics',
+      action: 'quote_elevator_inspection',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Read-only receiving-inspection quote for a lot: publishes the seeded defect probability and expected hidden-defect dockage without settling, posting cash or mutating inventory. Incoming inspection always runs at settlement; this tool only prices it in advance.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const lot = state.inventory.find((candidate) => candidate.id === lotId);
+        if (lot === undefined) {
+          return { state, code: 'NOT_FOUND', data: { lotId } };
+        }
+        const quantity = Math.min(
+          lot.quantity,
+          numberArg(input, 'quantityBu', lot.quantity),
+        );
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { lotId, quantity } };
+        }
+        const marketCropId =
+          lot.productId === 'corn_early' ? 'corn' : lot.productId;
+        const priceCentsPerBu =
+          marketPrice(state.market ?? createMarketState(), marketCropId) ?? 0;
+        if (!(priceCentsPerBu > 0)) {
+          return { state, code: 'VALIDATION_ERROR', data: { lotId } };
+        }
+        const moisturePct =
+          typeof lot.moisturePct === 'number' ? lot.moisturePct : null;
+        const quote = inspectionDefectReveal({
+          lotId,
+          quantityBu: quantity,
+          priceCentsPerBu,
+          ...(moisturePct === null ? {} : { moisturePct }),
+          wetHoldingHours: lot.wetHoldingHours ?? 0,
+          crackedGrainPct:
+            typeof lot.harvestReport?.crackedGrainPct === 'number'
+              ? lot.harvestReport.crackedGrainPct
+              : 0,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          day: state.clock.day,
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            lotId,
+            quantityBu: quantity,
+            priceCentsPerBu,
+            defectRate: quote.defectRate,
+            dockageShare: INSPECTION_DEFECT_DOCKAGE_SHARE,
+            expectedDockageCents: Math.round(
+              quantity *
+                priceCentsPerBu *
+                INSPECTION_DEFECT_DOCKAGE_SHARE *
+                quote.defectRate,
+            ),
+            moisturePct,
+            inspectionRequired: true,
+            previewOnly: true,
+          },
+        };
+      },
+    },
+  },
+];

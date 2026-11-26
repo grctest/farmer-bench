@@ -1,15 +1,28 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { Season, Weekday } from '../core/calendar.ts';
 import { activeDomains } from './active-domains.ts';
-import { BENEFICIAL_PROFILES } from './beneficials.ts';
-import type { WinterRiskBand } from './bees.ts';
-import type { Phase } from './clock.ts';
-import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
-import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import { honeyGrade } from './apiary-quality.ts';
 import {
-  type ProfitOpportunity,
-  visibleValidatedProfitOpportunities,
-} from './profit-opportunities.ts';
+  type ApplicationConditions,
+  CROP_PROTECTION_LABELS,
+  CROP_STAGE_LADDER,
+  checkApplicationLabel,
+  type LabelCheck,
+  labeledProtectionProductsForCrop,
+  protectionProductLabel,
+} from './application-constraints.ts';
+import type { WinterRiskBand } from './bees.ts';
+import { BENEFICIAL_PROFILES } from './beneficials.ts';
+import type { Phase } from './clock.ts';
+import { rootHoldingAlerts } from './crop-quality.ts';
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import { FORAGE_CROPS, FORAGE_STORAGE, forageFor } from './forage.ts';
+import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
+import { landEnterpriseStatusView } from './land-enterprises.ts';
+import { weanedHeadPremiumCents } from './livestock-growth.ts';
+import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
+import type { ProfitOpportunity } from './profit-opportunities.ts';
+import { WILDLIFE_CONTROLS } from './wildlife.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
 const MAX_OBSERVED_OPPORTUNITIES = 8;
@@ -68,14 +81,16 @@ function sortedDistinct(values: readonly string[]): string[] {
  */
 function v6ObservationViews(state: FarmState) {
   const clock = state.clock;
-  const forecasts = (state.forecasts ?? []) as unknown as readonly V6ForecastRow[];
+  const forecasts = (state.forecasts ??
+    []) as unknown as readonly V6ForecastRow[];
   const forecastSubjects = sortedDistinct(
     forecasts.map((item) => item.subjectId ?? item.topic ?? ''),
   );
   const errors = forecasts
     .map((item) => Math.abs(item.error ?? 0))
     .filter((value) => Number.isFinite(value));
-  const upkeepRows = (state.upkeep?.items ?? []) as unknown as readonly V6UpkeepRow[];
+  const upkeepRows = (state.upkeep?.items ??
+    []) as unknown as readonly V6UpkeepRow[];
   const upkeep = {
     itemCount: upkeepRows.length,
     dueCount: upkeepRows.filter((item) => item.deferred !== true).length,
@@ -115,7 +130,7 @@ function v6ObservationViews(state: FarmState) {
       readonly reserveL?: number;
     };
     return {
-      machineId: machine.id,
+      machineId: machine.machineId,
       fuelL: view.fuelL ?? 0,
       reserveL: view.reserveL ?? 0,
     };
@@ -133,9 +148,11 @@ function v6ObservationViews(state: FarmState) {
     crops: sortedDistinct(
       state.fields.map(
         (field) =>
-          (field as unknown as {
-            readonly cropStand?: { readonly cropId?: string };
-          }).cropStand?.cropId ?? '',
+          (
+            field as unknown as {
+              readonly cropStand?: { readonly cropId?: string };
+            }
+          ).cropStand?.cropId ?? '',
       ),
     ),
     fieldCount: state.fields.length,
@@ -154,17 +171,16 @@ function v6ObservationViews(state: FarmState) {
   });
   const storageCondition = {
     lots: storageLots,
-    unconditionedCount: storageLots.filter(
-      (lot) => lot.condition === null,
-    ).length,
+    unconditionedCount: storageLots.filter((lot) => lot.condition === null)
+      .length,
     enablingTool: 'manage_storage',
   };
   const logistics = {
     queuedWorkOrders: state.workOrders.filter(
       (order) => order.status === 'queued',
     ).length,
-    pausedWorkOrders: state.workOrders.filter(
-      (order) => order.status === 'paused',
+    pausedWorkOrders: state.workOrders.filter((order) =>
+      order.status.startsWith('paused_'),
     ).length,
     pendingInputs: state.scheduled.filter(
       (item) => item.kind === 'input_order' || item.kind === 'fuel_delivery',
@@ -181,12 +197,12 @@ function v6ObservationViews(state: FarmState) {
       .map((herd) => ({
         herdId: herd.id,
         tankTempC:
-          (herd as unknown as { readonly tankTempC?: number }).tankTempC ?? null,
+          (herd as unknown as { readonly tankTempC?: number }).tankTempC ??
+          null,
       })),
     apiaryGrades: state.apiary.map((colony) => ({
-      id: colony.id,
-      grade:
-        (colony as unknown as { readonly grade?: string }).grade ?? null,
+      id: colony.colony.id,
+      grade: (colony as unknown as { readonly grade?: string }).grade ?? null,
     })),
     enablingTool: 'get_food_safety_status',
   };
@@ -200,6 +216,174 @@ function v6ObservationViews(state: FarmState) {
     })),
     enablingTool: 'release_beneficials',
   };
+
+  const labelField = state.fields[0];
+  const labelSeam = labelField as unknown as {
+    readonly cropStand?: { readonly cropId?: string; readonly stage?: string };
+    readonly distanceToWaterM?: number;
+    readonly effectData?: { readonly modeOfAction?: string };
+  };
+  const cropId = labelSeam.cropStand?.cropId ?? '';
+  const stage = labelSeam.cropStand?.stage;
+  const productId = labeledProtectionProductsForCrop(cropId)[0] ?? '';
+  const label = CROP_PROTECTION_LABELS[productId];
+  const conditions: ApplicationConditions = {
+    windMph: 0,
+    hoursSinceRain: 24,
+    temperatureF: 70,
+    day: clock.day,
+    rateLbPerAcre: 0,
+    ...(stage === undefined ? {} : { cropStage: stage }),
+    stageLadder: [...CROP_STAGE_LADDER],
+    cropId,
+    annualAppliedLbPerAcre: 0,
+    ...(labelSeam.distanceToWaterM === undefined
+      ? {}
+      : { distanceToSensitiveM: labelSeam.distanceToWaterM }),
+    bloomActive: false,
+    coloniesForaging: false,
+  };
+  const labelCheck: LabelCheck =
+    label === undefined
+      ? { allowed: true }
+      : checkApplicationLabel(
+          protectionProductLabel(productId, label),
+          conditions,
+        );
+  const labelGateInputs = {
+    stage: stage ?? null,
+    rateLbPerAcre: conditions.rateLbPerAcre,
+    annualAppliedLbPerAcre: conditions.annualAppliedLbPerAcre,
+    distanceToSensitiveM: conditions.distanceToSensitiveM ?? null,
+    bufferM: label?.bufferM ?? 0,
+    modeOfAction: labelSeam.effectData?.modeOfAction ?? null,
+    strict: state.runConfig?.rulesetId === 'realism_v1',
+    reasons: labelCheck.allowed ? [] : [labelCheck.reason ?? 'LABEL'],
+    enablingTool: 'get_spray_stop_status',
+  };
+  const rootHolding = rootHoldingAlerts(state.inventory, clock).flatMap(
+    (alert) => {
+      const enabling = validateRegisteredToolReference(alert.enablingTool);
+      return enabling.ok ? [{ ...alert, enablingTool: enabling.tool }] : [];
+    },
+  );
+  const quarantinedLotIds = state.inventory
+    .filter(
+      (lot) =>
+        (lot as unknown as { readonly quarantined?: boolean }).quarantined ===
+        true,
+    )
+    .map((lot) => lot.id)
+    .sort();
+  const feedTool = validateRegisteredToolReference(
+    'manage_livestock action=manage_feed_safety',
+  );
+  const feedHazard = {
+    quarantinedLotIds,
+    alerts:
+      quarantinedLotIds.length === 0
+        ? []
+        : [
+            {
+              id: 'feed_hazard:quarantined-lots',
+              kind: 'alert' as const,
+              severity: 'high' as const,
+              message: `Quarantined feed lots: ${quarantinedLotIds.join(', ')}`,
+              ...(feedTool.ok ? { enablingTool: feedTool.tool } : {}),
+            },
+          ],
+    enablingTool: feedTool.ok ? feedTool.tool : undefined,
+  };
+  const procedure = farmWelfare(state).herds.map((report) => {
+    const herd = state.livestock.find((entry) => entry.id === report.herdId);
+    const procedures = (
+      herd as unknown as {
+        readonly procedures?: Parameters<typeof procedureSaleMultiplier>[0];
+      }
+    )?.procedures;
+    return {
+      herdId: report.herdId,
+      procedureScore: report.procedureScore,
+      procedureSaleMultiplier: procedureSaleMultiplier(procedures, clock.day),
+    };
+  });
+  const forage = {
+    eligibleCrops: Object.keys(FORAGE_CROPS),
+    storageBands: Object.entries(FORAGE_STORAGE).map(([id, band]) => ({
+      id,
+      label: band.label,
+      monthlyLossPct: band.monthlyLossPct,
+    })),
+    activeFields: forageFor(state)?.fields.length ?? 0,
+    enablingTool: 'manage_forage',
+  };
+  const landEnterprise = landEnterpriseStatusView(state);
+  const qualityDetail = {
+    dairy: state.livestock
+      .filter(
+        (herd) =>
+          (herd as unknown as { readonly tankTempC?: number }).tankTempC !==
+          undefined,
+      )
+      .map((herd) => ({
+        herdId: herd.id,
+        tankTempC:
+          (herd as unknown as { readonly tankTempC?: number }).tankTempC ??
+          null,
+        sccScore:
+          farmWelfare(state).herds.find((report) => report.herdId === herd.id)
+            ?.sccScore ?? null,
+      })),
+    eggs: state.livestock
+      .filter(
+        (herd) =>
+          (herd as unknown as { readonly availableEggs?: number })
+            .availableEggs !== undefined,
+      )
+      .map((herd) => ({
+        herdId: herd.id,
+        availableEggs:
+          (herd as unknown as { readonly availableEggs?: number })
+            .availableEggs ?? 0,
+      })),
+    honey: state.apiary.map((colony) => {
+      const view = colony as unknown as {
+        readonly moisturePct?: number;
+        readonly floralPurityPct?: number;
+        readonly smokeTaintPct?: number;
+      };
+      return {
+        id: colony.colony.id,
+        grade: honeyGrade({
+          moisturePct: view.moisturePct ?? 18,
+          floralPurityPct: view.floralPurityPct ?? 90,
+          smokeTaintPct: view.smokeTaintPct ?? 0,
+        }),
+      };
+    }),
+    enablingTool: 'get_food_safety_status',
+  };
+  const wildlife = {
+    controls: Object.values(WILDLIFE_CONTROLS).map((control) => ({
+      id: control.id,
+      name: control.name,
+      targetIds: [...control.targetIds],
+      costCentsPerAcre: control.costCentsPerAcre,
+      efficacy: control.efficacy,
+      persistenceDays: control.persistenceDays,
+      habituationPerDay: control.habituationPerDay,
+    })),
+    enablingTool: 'install_wildlife_control',
+  };
+  const weanedHead = state.livestock.reduce(
+    (sum, herd) =>
+      sum +
+      weanedHeadPremiumCents(
+        herd.speciesId,
+        (herd as unknown as { readonly weanedHead?: number }).weanedHead ?? 0,
+      ),
+    0,
+  );
   return {
     forecast: {
       subjects: forecastSubjects,
@@ -216,6 +400,15 @@ function v6ObservationViews(state: FarmState) {
     logistics,
     quality,
     catalogues,
+    labelGateInputs,
+    rootHolding,
+    feedHazard,
+    procedure,
+    forage,
+    landEnterprise,
+    qualityDetail,
+    wildlife,
+    weanedHeadPremiumCents: weanedHead,
     day: clock.day,
   };
 }

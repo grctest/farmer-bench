@@ -140,6 +140,17 @@ describe('crop-share and flex lease settlement', () => {
             : agreement,
         ),
       },
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-CROPSHARE',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 40_000,
+          grade: 'US No. 2',
+        },
+      ],
     };
     const scheduled = invoke(
       leasesToolEntries,
@@ -147,6 +158,8 @@ describe('crop-share and flex lease settlement', () => {
       'settle_crop_share',
       {
         leaseId,
+        lotId: 'L-CROPSHARE',
+        quantity: 100,
         bushels: 100,
         priceCentsPerUnit: 400,
         landlordSharePct: 0.25,
@@ -154,8 +167,11 @@ describe('crop-share and flex lease settlement', () => {
       },
     );
     expect(scheduled.code).toBe('OK');
+    expect(
+      (scheduled.data as Record<string, unknown>)['ignoredArgs'],
+    ).toContain('landlordSharePct');
     expect((scheduled.data as Record<string, unknown>)['landlordCents']).toBe(
-      cropShareSettlement(40_000, 0.25, 0).landlordCents,
+      cropShareSettlement(40_000, 0.5, 0).landlordCents,
     );
     const salesBefore = accountBalanceCents(
       scheduled.state.ledger,

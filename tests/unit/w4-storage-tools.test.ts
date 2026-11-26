@@ -53,6 +53,7 @@ describe('D-03/D-08: storage status read publishes mycotoxin risk', () => {
     const base = buildStartingState(catalog);
     const state = {
       ...base,
+      clock: { ...base.clock, day: 150 },
       inventory: [
         {
           ...grainLot({ moisturePct: 22 }),
@@ -66,6 +67,7 @@ describe('D-03/D-08: storage status read publishes mycotoxin risk', () => {
       grainTemperatureC: 25,
     });
     expect(result.code).toBe('OK');
+    expect(data(result)['ignoredArgs']).toEqual(['grainTemperatureC']);
     const lots = rows(data(result)['lots']);
     expect(lots).toHaveLength(1);
     expect(lots[0]?.['mycotoxinRiskIndex']).toBe(100);

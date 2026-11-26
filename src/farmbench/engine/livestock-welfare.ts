@@ -12,6 +12,8 @@ import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { HOUSING_GUIDE_MATRIX, housingFacilityDefaults } from './housing.ts';
 import { HERD_HOUSING_CAPS } from './livestock.ts';
+import { husbandryProcedureScore } from './routine-husbandry.ts';
+import type { HusbandryProcedureRecord } from './state/herd-state.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
 /** Minimum score a mainstream buyer will accept without a discount. */
@@ -45,6 +47,8 @@ export interface WelfareReport {
   readonly beddingScore: number;
   readonly sccScore: number;
   readonly careScore: number;
+  /** Clean/complication history of performed routine procedures. */
+  readonly procedureScore: number;
   /** Bunk/trough/creep adequacy, scored for every herd even without a ledger. */
   readonly facilityScore: number;
   readonly issues: readonly string[];
@@ -169,14 +173,17 @@ export function herdWelfare(
     Math.min(10, careScore + Math.floor((facilityScore - 10) / 5)),
   );
 
+  const procedureScore = husbandryProcedureScore(herd.procedures, clock.day);
+  const procedurePoints = Math.round((procedureScore - 0.5) * 6);
   const rawScore =
     spaceScore +
     housingScore +
     healthScore +
     beddingScore +
     sccScore +
-    careScore;
-  const score = Math.round(clamp((rawScore / 100) * 100));
+    careScore +
+    procedurePoints;
+  const score = Math.round(clamp(rawScore));
 
   return {
     herdId: herd.id,
@@ -191,9 +198,23 @@ export function herdWelfare(
     beddingScore,
     sccScore,
     careScore,
+    procedureScore,
     facilityScore,
     issues,
   };
+}
+
+/**
+ * Sale multiplier from the same procedure history that feeds the welfare
+ * score, so a clean procedure record earns a bounded premium and a
+ * complication docks it at the buyer.
+ */
+export function procedureSaleMultiplier(
+  records: readonly HusbandryProcedureRecord[] | undefined,
+  day: number,
+): number {
+  const score = husbandryProcedureScore(records, day);
+  return Math.round((0.97 + score * 0.06) * 1000) / 1000;
 }
 
 /** Derives welfare for every herd plus a farm-level weighted average. */

@@ -1,2 +1,2 @@
-v6:ccb162c5eaea88c7da0d614cbc54b6989638a7ad
-{"path":"src/farmbench/tools/registry/farm-security.ts","symbols":[{"name":"farmSecurityToolEntries","kind":"const","startLine":19,"endLine":126,"signature":"const farmSecurityToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3331749999997555,"hashMs":0.027192000001377892,"cacheReadMs":1.4463570000007167,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7380490000032296}}
+v6:4af74d0fe624c6da920bf134b7bb908d1c5d7a8f
+{"path":"src/farmbench/tools/registry/farm-security.ts","symbols":[{"name":"farmSecurityToolEntries","kind":"const","startLine":18,"endLine":120,"signature":"const farmSecurityToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.9727710000006482,"hashMs":0.030539999999746215,"cacheReadMs":2.149319000000105,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7084799999993265}}

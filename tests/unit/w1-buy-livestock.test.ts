@@ -45,10 +45,11 @@ function runTwoDays(state: FarmState): FarmState {
 }
 
 describe('w1 buy_livestock purchase defaults and starter reserves', () => {
-  test('an age-less adult cow is bought mature, not as a newborn', () => {
+  test('an age-less adult cow carries no inferred age', () => {
     const result = buy(starter(), { species: 'dairy_cow', head: 2 });
     const herd = herdOf(result.state, herdIdOf(result));
-    expect(herd.daysSinceBirth).toBeGreaterThanOrEqual(450);
+    expect((result.data as { ageDays: number | null }).ageDays).toBeNull();
+    expect(herd.daysSinceBirth).toBeUndefined();
     expect(herd.feedReserveKg).toBeGreaterThan(0);
     expect(herd.feedReserveValueCents).toBeGreaterThan(0);
     expect(herd.waterReserveL).toBeGreaterThan(0);
@@ -77,9 +78,10 @@ describe('w1 buy_livestock purchase defaults and starter reserves', () => {
       adult: true,
       bred: true,
     });
+    expect((result.data as { ageDays: number | null }).ageDays).toBeNull();
     expect(
       herdOf(result.state, herdIdOf(result)).daysSinceBirth,
-    ).toBeGreaterThanOrEqual(450);
+    ).toBeUndefined();
     expect(() => assertStateInvariants(result.state)).not.toThrow();
   });
 });

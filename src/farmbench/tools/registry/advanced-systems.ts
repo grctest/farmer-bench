@@ -1,6 +1,11 @@
 /** Advanced-systems tool entries: negotiation, options, ecosystem markets and supply shocks. */
 import { errorMessage } from '../../core/errors.ts';
 import {
+  buyerStandingBlock,
+  getBuyerStanding,
+  recordBuyerSale,
+} from '../../engine/buyer-standing.ts';
+import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
@@ -58,22 +63,49 @@ import {
   settleOptionPosition,
   structuredMarketingPayoffCents,
 } from '../../engine/options.ts';
-import {
-  getReputationScore,
-  recordSaleReputation,
-} from '../../engine/reputation.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
   OptionsPositionState,
 } from '../../engine/state/types.ts';
 import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
-import type { OrderedToolDefinition } from '../registry-types.ts';
+import type {
+  OrderedToolDefinition,
+  ToolInvocationContext,
+} from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 import { publicNegotiationSessions } from './advanced-systems-negotiation.ts';
 
-/** Upper bound used when a subject has no engine mark and the caller supplies a fallback price. */
-const MAX_NEGOTIATION_FAIR_PRICE_CENTS = 1_000_000;
+/** Deterministic catalog/lot mark used when no market quote exists for a subject. */
+function catalogSubjectMarkCents(
+  state: FarmState,
+  context: ToolInvocationContext | undefined,
+  subjectId: string,
+  subjectKind: string,
+): number {
+  const lot = state.inventory.find((candidate) => candidate.id === subjectId);
+  if (lot !== undefined && lot.quantity > 0 && lot.valueCents > 0) {
+    const perUnit = Math.round(lot.valueCents / lot.quantity);
+    if (perUnit > 0) return perUnit;
+  }
+  const catalog = context?.catalog;
+  if (catalog === undefined) return 0;
+  const crop = catalog.crops.crops.find(
+    (candidate) => candidate.id === subjectId,
+  );
+  if (crop?.base_price?.amount_cents) return crop.base_price.amount_cents;
+  const product = catalog.products.products.find(
+    (candidate) => candidate.id === subjectId,
+  );
+  if (product?.base_price?.amount_cents) return product.base_price.amount_cents;
+  if (subjectKind === 'wage') {
+    const band = catalog.labour.wage_bands.find(
+      (candidate) => candidate.skill === subjectId,
+    );
+    return band?.min_cents_per_hour ?? 0;
+  }
+  return 0;
+}
 
 /** Services used to describe the seeded regional contractor market. */
 const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
@@ -257,7 +289,7 @@ const openNegotiationTool: OrderedToolDefinition = {
     action: 'open',
     phase: '*',
     description:
-      'Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker. The fair-price base is derived from the engine market mark for the subject; a caller fairPriceCents is only a bounded fallback when no mark exists and is reported in ignoredArgs. The reservation price stays hidden.',
+      'Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker. The fair-price base is derived only from engine state and the catalog (market mark, persisted lot value or catalog base price); a caller fairPriceCents is ignored and reported in ignoredArgs. The reservation price stays hidden.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const profiles = context?.catalog?.negotiation?.profiles ?? [];
@@ -289,10 +321,12 @@ const openNegotiationTool: OrderedToolDefinition = {
         markedCrop === undefined
           ? 0
           : marketPrice(market, marketCrop(markedCrop));
-      if (!(fairPriceCents > 0) && callerFairPriceCents > 0) {
-        fairPriceCents = Math.min(
-          Math.round(callerFairPriceCents),
-          MAX_NEGOTIATION_FAIR_PRICE_CENTS,
+      if (!(fairPriceCents > 0)) {
+        fairPriceCents = catalogSubjectMarkCents(
+          state,
+          context,
+          subjectId,
+          subjectKind,
         );
       }
       if (!(fairPriceCents > 0)) {
@@ -311,11 +345,9 @@ const openNegotiationTool: OrderedToolDefinition = {
         `NEG-${state.clock.yearIndex}-${state.clock.day}-${sessions.length + 1}`;
       const counterpartyId =
         stringArg(input, 'counterpartyId') || profile.counterparty_kind;
-      const relationshipScore = getReputationScore(state, counterpartyId);
+      const relationshipScore = getBuyerStanding(state, counterpartyId).score;
       const ignoredArgs = [
-        ...(callerFairPriceCents > 0 && callerFairPriceCents !== fairPriceCents
-          ? ['fairPriceCents']
-          : []),
+        ...(callerFairPriceCents !== 0 ? ['fairPriceCents'] : []),
         ...(input['relationshipScore'] !== undefined
           ? ['relationshipScore']
           : []),
@@ -530,6 +562,19 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
         };
       }
       const callerPriceCents = numberArg(input, 'priceCents', Number.NaN);
+      const standingBlock = buyerStandingBlock(state, session.counterpartyId);
+      if (standingBlock !== null) {
+        return {
+          state,
+          code: standingBlock.code,
+          data: {
+            sessionId,
+            lotId,
+            buyer: session.counterpartyId,
+            enablingTool: standingBlock.enablingTool,
+          },
+        };
+      }
       const sale = sellSpotLot(
         state,
         lot.id,
@@ -542,7 +587,7 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
         `Negotiated sale: ${session.id}`,
         'cash',
       );
-      const settled = recordSaleReputation(
+      const settled = recordBuyerSale(
         sale.state,
         session.counterpartyId,
         sale.revenueCents,

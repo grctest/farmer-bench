@@ -13,6 +13,12 @@
  * swath/drift masks feed cell hail and spray exposure through the same path.
  */
 import { uniform } from '../../core/rng.ts';
+import { convectiveRainCorrelation } from '../calibrated-weather.ts';
+import {
+  convectiveCellForDay,
+  type DailyWeather,
+  fieldLocationFromId,
+} from '../weather.ts';
 import type { GridRef } from './grid.ts';
 import { cellRngIndex, chunkPhase } from './grid.ts';
 
@@ -161,5 +167,85 @@ export function cellWeatherInputs(
     precipMm: Math.max(0, dayPrecipMm * delta.precipFactor),
     tMinC: Math.round((dayTMinC + delta.tempDeltaC) * 10) / 10,
     tMaxC: Math.round((dayTMaxC + delta.tempDeltaC) * 10) / 10,
+  };
+}
+
+export interface StandardCellWeatherInput {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly weather: DailyWeather;
+  readonly day: number;
+  readonly widthM: number;
+  readonly lengthM: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly col: number;
+  readonly row: number;
+}
+
+export interface StandardCellWeather {
+  readonly precipMm: number;
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly correlation: number;
+}
+
+export function standardCellWeatherFor(
+  input: StandardCellWeatherInput,
+): StandardCellWeather {
+  if (!Number.isInteger(input.day) || input.day < 1 || input.day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  if (input.weather.day !== input.day) {
+    throw new RangeError('weather day must match the requested cell day');
+  }
+  if (input.fieldId.length === 0)
+    throw new RangeError('fieldId must not be empty');
+  for (const [label, value] of [
+    ['width', input.widthM],
+    ['length', input.lengthM],
+    ['columns', input.cols],
+    ['rows', input.rows],
+  ] as const) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new RangeError(`${label} must be finite and positive`);
+    }
+  }
+  if (
+    !Number.isInteger(input.row) ||
+    !Number.isInteger(input.col) ||
+    input.row < 0 ||
+    input.row >= input.rows ||
+    input.col < 0 ||
+    input.col >= input.cols
+  ) {
+    throw new RangeError('cell row and column must be inside the grid');
+  }
+  const location = fieldLocationFromId(input.fieldId);
+  const cell = convectiveCellForDay(input.seed, input.day);
+  const cellX =
+    location.xM + ((input.col + 0.5) / input.cols - 0.5) * input.widthM;
+  const cellY =
+    location.yM + ((input.row + 0.5) / input.rows - 0.5) * input.lengthM;
+  const distanceKm = Math.hypot(cellX - cell.xM, cellY - cell.yM) / 1000;
+  const correlation = convectiveRainCorrelation(distanceKm);
+  const salt = input.row * input.cols + input.col;
+  const phase = `standard/${input.fieldId}/cell`;
+  const residual =
+    0.9 + 0.2 * uniform(input.seed, 'weather', input.day, `${phase}/p`, salt);
+  const factor = Math.max(
+    0.25,
+    Math.min(1.75, (0.3 + 1.4 * correlation) * residual),
+  );
+  const tempDeltaC =
+    (uniform(input.seed, 'weather', input.day, `${phase}/t`, salt) - 0.5) * 1.0;
+  return {
+    precipMm: Math.max(
+      0,
+      Math.round(input.weather.precipMm * factor * 10) / 10,
+    ),
+    tMinC: Math.round((input.weather.tMinC + tempDeltaC) * 10) / 10,
+    tMaxC: Math.round((input.weather.tMaxC + tempDeltaC) * 10) / 10,
+    correlation: Math.round(correlation * 1000) / 1000,
   };
 }

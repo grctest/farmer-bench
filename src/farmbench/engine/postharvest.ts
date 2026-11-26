@@ -6,8 +6,8 @@
  * and value — the premium a real packhouse earns for handling and cooling.
  */
 import {
-  bushelsToKilograms,
   type BushelCrop,
+  bushelsToKilograms,
   hundredweightsToKilograms,
   kilogramsToBushels,
   kilogramsToHundredweights,
@@ -138,7 +138,9 @@ export function lotQuantityKg(
       return tonnesToKilograms(quantity);
     case 'bu': {
       const crop = BUSHEL_CROP_ALIASES[productId];
-      return crop === undefined ? undefined : bushelsToKilograms(crop, quantity);
+      return crop === undefined
+        ? undefined
+        : bushelsToKilograms(crop, quantity);
     }
     default:
       return undefined;
@@ -190,7 +192,9 @@ export function pruneProcessedDays(
       const match = /^(\d+):(\d+)$/.exec(dayKey);
       if (match === null) return false;
       const ordinal = Number(match[1]) * 365 + Number(match[2]);
-      return ordinal >= now - POSTHARVEST_PROCESSING_WINDOW_DAYS && ordinal <= now;
+      return (
+        ordinal >= now - POSTHARVEST_PROCESSING_WINDOW_DAYS && ordinal <= now
+      );
     }),
   );
   return Object.keys(kept).length === 0 ? undefined : kept;

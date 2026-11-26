@@ -43,7 +43,10 @@ function nextMovementId(herd: HerdState): string {
 }
 
 /** Case-sensitive order used to retain the earliest purchase row. */
-function rowOrdinal(row: { readonly yearIndex: number; readonly day: number }): number {
+function rowOrdinal(row: {
+  readonly yearIndex: number;
+  readonly day: number;
+}): number {
   return row.yearIndex * 365 + row.day;
 }
 
@@ -59,7 +62,11 @@ export const IGNORED_MOVEMENT_CLEAR_FLAGS: readonly string[] = [
 ];
 
 /** Reports caller clear-flags that were not honoured. */
-export function ignoredMovementArgs(input: MovementInput): readonly string[] {
+function ignoredMovementArgs(input: MovementInput): readonly string[];
+function ignoredMovementArgs(input: MovementPermitInput): readonly string[];
+function ignoredMovementArgs(
+  input: MovementInput | MovementPermitInput,
+): readonly string[] {
   const record = input as unknown as Record<string, unknown>;
   return IGNORED_MOVEMENT_CLEAR_FLAGS.filter(
     (key) => record[key] !== undefined && record[key] !== false,
@@ -149,7 +156,11 @@ export function appendHerdMovement(
             : { certificateId: earliestPurchase.certificateId }),
         }
       : herd.purchaseOnFile;
-  return { ...herd, movements, purchaseOnFile };
+  return {
+    ...herd,
+    movements,
+    ...(purchaseOnFile === undefined ? {} : { purchaseOnFile }),
+  };
 }
 
 /** Default premises id. */

@@ -15,10 +15,7 @@ import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { marketCrop } from './markets.ts';
-import {
-  filedAcreageFor,
-  PROGRAM_DOC_FILED_PREFIX,
-} from './programs.ts';
+import { filedAcreageFor, PROGRAM_DOC_FILED_PREFIX } from './programs.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 
 /** RMA calendar deadlines used by catalog-bound crop policies. */

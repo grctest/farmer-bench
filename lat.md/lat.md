@@ -64,4 +64,5 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[provenance-integrity]] — hashing, snapshot, seal, and archive chains.
 - [[navigation]] — task-to-module guide for future sessions.
 - [[remediation-state]] — current implemented state of the extra-readiness fixes.
+- [[v6-remediation]] — implemented v6 evidence lanes, catalog price authority, and comparability state.
 - [[code-quality-improvements]] — code-quality and dead-seam cleanup state.

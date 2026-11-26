@@ -440,9 +440,18 @@ describe('lender and co-op tool wiring', () => {
     const tool = findTool('get_coop_equity');
     if (tool === undefined)
       throw new TypeError('get_coop_equity not registered');
-    const result = tool.invoke({} as FarmState, { equityCents: 100_000 });
+    const state = {
+      extendedSystems: { coop: { equityCents: 100_000, membershipShares: 1 } },
+    } as FarmState;
+    const result = tool.invoke(state, { equityCents: 100_000 });
     expect(result?.code).toBe('OK');
-    expect(result?.data).toEqual({ valueCents: 85_000, haircutPct: 0.15 });
+    expect(result?.data).toEqual({
+      equityCents: 100_000,
+      valueCents: 85_000,
+      haircutPct: 0.15,
+      shares: 1,
+      ignoredArgs: ['equityCents'],
+    });
   });
 });
 

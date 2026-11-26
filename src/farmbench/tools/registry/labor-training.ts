@@ -5,12 +5,12 @@ import {
   TRAINING_COST_CENTS,
   trainWorker,
 } from '../../engine/labour-management.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   attemptCertification,
   CERT_EXAM_COST_CENTS,
   CERT_EXAM_IDS,
 } from '../../engine/workforce.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   asRecord,
   type OrderedToolDefinition,

@@ -5,15 +5,27 @@
  * arrival standstill, herd quarantine, withdrawal and movement certification
  * cannot be bypassed by choosing a different handler.
  */
+import {
+  matchingWithdrawalActive,
+  type ResidueTestResult,
+  residueTestOutcome,
+  traceabilityComplete,
+} from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { saleGateForHerd } from './livestock-cohorts.ts';
+import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
 import { herdQuarantined } from './livestock-disease.ts';
+import {
+  weanedCalfProductId,
+  weanedHeadPremiumCents,
+} from './livestock-growth.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   certificateForHerd,
   movementEvasionFromHerd,
 } from './livestock-movements.ts';
-import type { FarmState, HerdState } from './state/types.ts';
+import { weanedHerdNavCents } from './livestock-value.ts';
+import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -66,6 +78,56 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
   }
 }
 
+/** Food-safety hold published by the one lot gate shared by every outlet. */
+export interface LotFoodSafetyBlock {
+  readonly code: 'LOT_QUARANTINED' | 'FEED_SAFETY_HOLD';
+  readonly lotId: string;
+  readonly assay: 'safe' | 'suspect' | 'contaminated';
+}
+
+/** Rejects quarantined or unsafe lots before any sale can move inventory. */
+export function lotFoodSafetyBlock(
+  lots: readonly InventoryLotState[],
+): LotFoodSafetyBlock | null {
+  for (const lot of lots) {
+    if (isLotQuarantined(lot)) {
+      return { code: 'LOT_QUARANTINED', lotId: lot.id, assay: 'contaminated' };
+    }
+    const assay = feedSafetyAssay(lot);
+    if (assay !== 'safe') {
+      return { code: 'FEED_SAFETY_HOLD', lotId: lot.id, assay };
+    }
+  }
+  return null;
+}
+
+/**
+ * One residue/foreign-matter draw for every sale outlet. The coordinate lives
+ * in `residueTestOutcome` (seed + product + lot only), so a retry on another
+ * day or phase cannot re-roll a lot.
+ */
+export function livestockResidueTest(input: {
+  readonly state: FarmState;
+  readonly productId: string;
+  readonly lots: readonly InventoryLotState[];
+  readonly seed?: string;
+}): ResidueTestResult {
+  const lot =
+    input.lots.find((candidate) => candidate.quantity > 0) ?? input.lots[0];
+  return residueTestOutcome({
+    seed: input.seed ?? 'farmbench',
+    productId: input.productId,
+    lotId: lot?.id ?? input.productId,
+    clock: input.state.clock,
+    withdrawalActive: matchingWithdrawalActive(
+      input.state.livestock,
+      input.productId,
+      input.state.clock.ticks,
+    ),
+    traceable: lot !== undefined && traceabilityComplete(lot),
+  });
+}
+
 /** Inputs consumed by the authoritative gate; callers never pass a code. */
 export interface LivestockSaleGateInput {
   /** Herd being sold, culled, processed or drawn for a product sale. */
@@ -96,6 +158,12 @@ export interface LivestockSaleGateResult {
   readonly blockedIds: readonly string[];
   /** Certificate that satisfied the prerequisite, or null when absent. */
   readonly certificateId: string | null;
+  /** Weaned young stock whose value is already recognised on the herd. */
+  readonly weanedHead: number;
+  readonly weanedHeadPremiumCents: number;
+  readonly weanedCalfProductId: string;
+  /** NAV basis that readouts and sales both consume. */
+  readonly navCents: number;
   readonly pathogen: string | undefined;
   readonly evasionFineCents: number;
   readonly evasionFinePosted: boolean;
@@ -178,6 +246,19 @@ export function livestockSaleGate(
     blockingTreatmentId: null,
     blockedIds: [] as readonly string[],
     certificateId: null as string | null,
+    weanedHead:
+      Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead as number) > 0
+        ? Math.min(herd.head, herd.weanedHead as number)
+        : 0,
+    weanedHeadPremiumCents:
+      Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead as number) > 0
+        ? weanedHeadPremiumCents(
+            herd.speciesId,
+            Math.min(herd.head, herd.weanedHead as number),
+          )
+        : 0,
+    weanedCalfProductId: weanedCalfProductId(herd.speciesId),
+    navCents: weanedHerdNavCents(herd),
     pathogen: herd.disease?.pathogen,
     enablingTool: '' as string,
   };
@@ -240,8 +321,7 @@ export function livestockSaleGate(
     };
   }
 
-  const evasion =
-    input.evasion ?? movementEvasionFromHerd(herd) ?? undefined;
+  const evasion = input.evasion ?? movementEvasionFromHerd(herd) ?? undefined;
   const fine = postEvasionFine(state, evasion);
   return {
     ...base,

@@ -565,10 +565,13 @@ export function placeInputOrder(
   // An explicit supplier stock position caps the order first (order-level
   // stock-outs beyond the category caps).
   const cap = INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
+  const persistedStock = state.extendedSystems?.inputMarket?.stock;
   const orderStock =
-    options?.supplierStockUnits === undefined
-      ? cap
-      : Math.min(cap, Math.max(0, Math.floor(options.supplierStockUnits)));
+    typeof persistedStock === 'number' && Number.isFinite(persistedStock)
+      ? Math.min(cap, Math.max(0, Math.floor(persistedStock)))
+      : cap;
+  const ignoredArgs =
+    options?.supplierStockUnits === undefined ? [] : ['supplierStockUnits'];
   const stocked = Math.min(
     quantity,
     inputAvailability(orderStock, quantity, 1),
@@ -876,6 +879,8 @@ export function placeInputOrder(
       substituteUsed: rationed.substituteUsed,
       requestedQuantity: quantity,
       fulfilledQuantity: fulfillable,
+      supplierStockUnits: orderStock,
+      ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
     },
   };
 }
@@ -1120,14 +1125,20 @@ export function refugeOrderGate(
   if (requirement === undefined) {
     return { code: 'OK', data: { productId, required: false } };
   }
+  void attested;
   const persisted = persistedRefugeAcres(state, productId);
-  const acres = attested?.refugeAcres ?? persisted.acres;
-  const total = attested?.refugeTotalAcres ?? persisted.totalAcres;
+  const acres = persisted.acres;
+  const total = persisted.totalAcres;
+  const ignoredArgs = [
+    ...(attested?.refugeAcres === undefined ? [] : ['refugeAcres']),
+    ...(attested?.refugeTotalAcres === undefined ? [] : ['refugeTotalAcres']),
+  ];
   const common = {
     ...requirement,
     productId,
     refugeAcres: acres,
     refugeTotalAcres: total,
+    ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
   };
   if (
     acres === undefined ||

@@ -10,10 +10,7 @@
 
 import type { CalibrationKind } from './calibration.ts';
 import { chainAuditReport } from './chain-audit.ts';
-import {
-  loggedActionsFor,
-  operationsLogCoverage,
-} from './operations-log.ts';
+import { loggedActionsFor, operationsLogCoverage } from './operations-log.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderOperation,
@@ -176,10 +173,7 @@ export function evaluateVerificationCheck(input: {
     if (finding !== null) reasons.push(finding);
   }
   const requiredRecord = recordActionForCheck(input.checkKind);
-  if (
-    requiredRecord !== null &&
-    !loggedActions.includes(requiredRecord)
-  ) {
+  if (requiredRecord !== null && !loggedActions.includes(requiredRecord)) {
     reasons.push(`missing_record:${requiredRecord}`);
   }
   const effect = effectData;

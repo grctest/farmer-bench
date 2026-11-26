@@ -7,6 +7,7 @@
  * retroactively punished.
  */
 import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { allDuties } from './lifecycle-chains.ts';
 import {
   DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
@@ -295,7 +296,9 @@ export function recordCareTask(
   clock: SimClock = state.clock,
 ): FarmState {
   const spec = CARE_TASK_SPECS[task];
-  const index = state.livestock.findIndex((herd) => herd.id === herdId);
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
   if (index < 0) {
     return state;
   }
@@ -364,6 +367,8 @@ export const CARE_FEED_VALUE_CENTS_PER_KG = 30;
 export interface CareReserveNeeds {
   readonly dailyFeedKgPerHead?: number;
   readonly dailyWaterLPerHead?: number;
+  /** Inventory lot that backs a feed credit; absent means no value is minted. */
+  readonly inventoryLotId?: string;
 }
 
 /**
@@ -385,35 +390,70 @@ export function creditCareReserves(
   if (index < 0 || target === undefined) return state;
   const head = Math.max(0, target.head);
   if (head === 0) return state;
-  const feedPerHead = Math.max(
-    0,
-    needs.dailyFeedKgPerHead ?? DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
-  );
   const waterPerHead = Math.max(
     0,
     needs.dailyWaterLPerHead ?? DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   );
   const livestock = [...state.livestock];
-  livestock[index] =
-    task === 'feed'
-      ? {
-          ...target,
-          feedReserveKg:
-            Math.round(
-              ((target.feedReserveKg ?? 0) + head * feedPerHead) * 100,
-            ) / 100,
-          feedReserveValueCents:
-            (target.feedReserveValueCents ?? 0) +
-            Math.round(head * feedPerHead * CARE_FEED_VALUE_CENTS_PER_KG),
-        }
-      : {
-          ...target,
-          waterReserveL:
-            Math.round(
-              ((target.waterReserveL ?? 0) + head * waterPerHead) * 100,
-            ) / 100,
-        };
-  return { ...state, livestock };
+  if (task === 'water') {
+    livestock[index] = {
+      ...target,
+      waterReserveL:
+        Math.round(((target.waterReserveL ?? 0) + head * waterPerHead) * 100) /
+        100,
+    };
+    return { ...state, livestock };
+  }
+  // Feed value is inventory-backed: an unbacked care task cannot mint NAV.
+  const feedPerHead = Math.max(
+    0,
+    needs.dailyFeedKgPerHead ?? DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+  );
+  const wantKg = Math.round(head * feedPerHead * 100) / 100;
+  const lotIndex = state.inventory.findIndex(
+    (candidateLot) =>
+      candidateLot.id === needs.inventoryLotId && candidateLot.unit === 'kg',
+  );
+  const lot = state.inventory[lotIndex];
+  if (lot === undefined || !(wantKg > 0) || lot.quantity + 1e-9 < wantKg) {
+    return state;
+  }
+  const takenKg = Math.min(lot.quantity, wantKg);
+  const takenCents =
+    lot.quantity <= takenKg + 1e-9
+      ? lot.valueCents
+      : Math.round((lot.valueCents * takenKg) / lot.quantity);
+  const inventory = [...state.inventory];
+  inventory[lotIndex] = {
+    ...lot,
+    quantity: Math.round((lot.quantity - takenKg) * 100) / 100,
+    valueCents: Math.max(0, lot.valueCents - takenCents),
+  };
+  livestock[index] = {
+    ...target,
+    feedReserveKg:
+      Math.round(((target.feedReserveKg ?? 0) + takenKg) * 100) / 100,
+    feedReserveValueCents: (target.feedReserveValueCents ?? 0) + takenCents,
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Care feed: ${herdId}`,
+    [
+      { accountId: 'feed', direction: 'debit', amountCents: takenCents },
+      { accountId: 'inventory', direction: 'credit', amountCents: takenCents },
+    ],
+  );
+  return {
+    ...state,
+    inventory,
+    livestock,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
 }
 
 /** Bounded recent-task log for a herd (empty when no ledger exists). */
@@ -429,6 +469,40 @@ function daysSince(
 ): number | null {
   if (yearIndex === undefined || day === undefined) return null;
   return clockOrdinal(clock) - (yearIndex * 365 + day);
+}
+
+/**
+ * Pairs death ordinals with later disposal ordinals. One disposal clears only
+ * one carcass, so several deaths cannot be erased by a single later task.
+ */
+export function pairedDisposalClear(
+  deathOrdinals: readonly number[],
+  disposeOrdinals: readonly number[],
+): {
+  readonly clearedDeaths: readonly number[];
+  readonly remainingDeaths: readonly number[];
+} {
+  const remaining = [...disposeOrdinals].sort((left, right) => left - right);
+  const clearedDeaths: number[] = [];
+  const remainingDeaths: number[] = [];
+  for (const death of [...deathOrdinals].sort((left, right) => left - right)) {
+    const index = remaining.findIndex((ordinal) => ordinal > death);
+    if (index < 0) remainingDeaths.push(death);
+    else {
+      clearedDeaths.push(death);
+      remaining.splice(index, 1);
+    }
+  }
+  return { clearedDeaths, remainingDeaths };
+}
+
+/** Records a `dispose` care duty so the disposal clock stops compounding. */
+export function recordDisposalCareTask(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock,
+): FarmState {
+  return recordCareTask(state, herdId, 'dispose', clock);
 }
 
 /** Aliases for callers that use the longer duty names. */

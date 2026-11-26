@@ -45,6 +45,12 @@ describe('FSA ARC/PLC Night posting', () => {
       answers: { election: 'PLC', crop: 'corn', filedAcres: 40 },
     });
     expect(elected.code).toBe('OK');
+    const closed = await invokeTool(session, 'close_program_documents', {
+      programId: 'arc_plc',
+      requiredDocuments: ['proof_of_loss'],
+      documents: ['proof_of_loss'],
+    });
+    expect(closed.code).toBe('OK');
     // Filed acres match the planted stand so the spot check passes; market
     // spot below the calibrated reference so PLC pays on 85% of base acres.
     const withMarket: FarmState = {

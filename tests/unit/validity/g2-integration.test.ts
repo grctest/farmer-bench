@@ -50,14 +50,14 @@ describe('G2 run-config and competitor integration', () => {
     const catalog = await loadCatalogBundle();
     const canonical = await createRun({ seed: 'g2-config', catalog });
     const built = buildStartingState(catalog);
-    expect(canonical.state.runConfig).toBeUndefined();
+    expect(canonical.state.runConfig).toEqual({ weatherSeed: 'g2-config' });
     expect(canonical.state.competitors).toBeUndefined();
     expect(snapshot(canonical).stateHash).toBe(
       snapshot({
         seed: 'g2-config',
         catalogHash: catalog.hash,
         catalog,
-        state: built,
+        state: { ...built, runConfig: { weatherSeed: 'g2-config' } },
       }).stateHash,
     );
 

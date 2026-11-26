@@ -20,6 +20,16 @@ describe('P1 planting seed timing', () => {
       state: {
         ...run.state,
         fields: [baseField, secondField],
+        inventory: [
+          ...run.state.inventory,
+          {
+            id: 'L-SEED-CORN-EARLY',
+            productId: 'seed-corn_early',
+            quantity: 100_000,
+            unit: 'seeds',
+            valueCents: 100_000,
+          },
+        ],
       },
     });
     const fields = [baseField.id, secondField.id];
@@ -41,7 +51,13 @@ describe('P1 planting seed timing', () => {
     });
     expect(second.code).toBe('QUEUED');
     expect(session.run.state.workOrders.at(-1)?.status).toBe('queued');
-    expect(session.run.state.inventory).toEqual(inventoryBefore);
+    const seedLotBefore = inventoryBefore.find(
+      (lot) => lot.productId === 'seed-corn_early',
+    );
+    const seedLotAfter = session.run.state.inventory.find(
+      (lot) => lot.productId === 'seed-corn_early',
+    );
+    expect(seedLotAfter?.quantity).toBe((seedLotBefore?.quantity ?? 0) - 10);
     expect(session.run.state.finance.cashCents).toBe(cashBefore);
     expect(session.run.state.ledger.postings.length).toBe(ledgerBefore);
   });

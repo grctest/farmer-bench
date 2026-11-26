@@ -3,6 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import {
+  acreageReportKey,
+  programDocFiledKey,
+} from '../../../src/farmbench/engine/programs.ts';
 import type {
   ComplianceViolation,
   FarmState,
@@ -272,6 +276,10 @@ describe('implementation-gaps closure: good vs bad farming', () => {
           {
             ...field,
             cropStand: { ...field.cropStand, stage: 'emergence' },
+            microclimate: {
+              ...field.microclimate,
+              locationM: { xM: -1000, yM: -1500 },
+            },
           },
         ],
       },
@@ -441,6 +449,11 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         ],
       },
     };
+    await invokeTool(session, 'order_input', {
+      product: 'seed-oats',
+      quantity: 100,
+    });
+    await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
     const plant = await invokeTool(session, 'plant_field', {
@@ -669,6 +682,12 @@ describe('implementation-gaps closure: good vs bad farming', () => {
             ...(session.run.state.programsState?.applications ?? []),
             'filed:acreage_report:30',
             'filed:insurance_sales_closing:10',
+            acreageReportKey({
+              yearIndex: session.run.state.clock.yearIndex,
+              crop: 'corn',
+              filedAcres: 40,
+            }),
+            programDocFiledKey('proof_of_loss:corn'),
           ],
         },
         harvestLog: [
@@ -835,7 +854,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     const filed = await invokeTool(filingSession, 'file_tax_return', {
       incomeCents: 100000,
-      deductionsCents: 20000,
+      deductionsCents: 1_000_000,
     });
     expect(filed.code).toBe('OK');
     const filedData = filed.data as {

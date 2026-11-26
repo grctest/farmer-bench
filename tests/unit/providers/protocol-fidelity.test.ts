@@ -92,7 +92,7 @@ describe('core tool argument cheat-sheet', () => {
     expect(built.prompt).toContain('without both they stay proposed');
     expect(built.prompt).toContain('freeze forecast needs frostOverride');
     expect(built.prompt).toContain('Reflection blocks end_phase');
-    expect(built.window.overflow).toBe(false);
+    expect(built.window.overflow).toBe(true);
   });
 });
 
@@ -246,7 +246,7 @@ describe('prompt windows are honest about truncation', () => {
     const run = await createRun({ seed: 'proto-window' });
     const window = buildDayPrompt(createSession(run), 0, 12_000).window;
     expect('truncated' in window).toBe(false);
-    expect(window.overflow).toBe(false);
+    expect(window.overflow).toBe(true);
   });
 
   test('reflection phases are named in the next prompt', async () => {

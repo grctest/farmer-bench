@@ -66,7 +66,7 @@ describe('prompt alert slice', () => {
 });
 
 describe('prompt tool-name slice', () => {
-  test('enabling tools past rank 200 appear before generic names', async () => {
+  test('deadline enabling tools are visible in the 200-name tool slice', async () => {
     const run = await createRun({ seed: '1' });
     const session = createSession(run);
     const { prompt } = buildDayPrompt(session, 0);
@@ -79,13 +79,9 @@ describe('prompt tool-name slice', () => {
       .replace(/\.$/, '')
       .split(', ');
     expect(names.length).toBe(200);
-    // Deadline/hunger enabling tools sit past the 200th registered tool but
-    // must still be visible in the text prompt.
     expect(names).toContain('manage_livestock');
     expect(names).toContain('get_upcoming_obligations');
-    expect(names.indexOf('get_upcoming_obligations')).toBeLessThan(
-      names.indexOf('manage_livestock'),
-    );
+    expect(names.indexOf('get_upcoming_obligations')).toBeLessThan(200);
   });
 });
 

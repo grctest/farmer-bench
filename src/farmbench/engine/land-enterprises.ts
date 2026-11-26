@@ -6,10 +6,27 @@
  * Both are optional and bounded. Exchange brokerage, water-quality trading
  * and multi-decade forestry remain out of scope.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
+
+// @lat: [[land-water#Reconsidered land enterprises]]
+declare module './state/field-state.ts' {
+  interface FieldState {
+    /** Acres committed to a land enterprise and excluded from cropping. */
+    readonly enrolledAcres?: number;
+  }
+}
+
+/** Croppable acres after the field's committed land-enterprise acres. */
+export function croppingAcresForLandEnterprise(field: {
+  readonly acres: number;
+  readonly enrolledAcres?: number;
+}): number {
+  return Math.max(0, field.acres - (field.enrolledAcres ?? 0));
+}
 
 // @lat: [[land-water#Reconsidered land enterprises]]
 /** Published land enterprises with annual payment bands. */
@@ -189,7 +206,13 @@ export function enrollLandEnterprise(
   const fields = profile.restrictsCropping
     ? swept.fields.map((candidate) =>
         candidate.id === fieldId
-          ? { ...candidate, enterpriseUse: 'conservation_easement' as const }
+          ? {
+              ...candidate,
+              enrolledAcres: Math.round(acres * 100) / 100,
+              ...(acres >= candidate.acres
+                ? { enterpriseUse: 'conservation_easement' as const }
+                : {}),
+            }
           : candidate,
       )
     : swept.fields;
@@ -206,7 +229,7 @@ export function enrollLandEnterprise(
       notices: [
         ...swept.notices,
         {
-          id: `NOTICE-LAND-${enrollment.id}`,
+          id: uniqueNoticeId(`NOTICE-LAND-${enrollment.id}`, swept.notices),
           yearIndex: clock.yearIndex,
           day: clock.day,
           phase: clock.phase,
@@ -247,8 +270,12 @@ export function sweepExpiredLandEnterprises(
     ...state,
     fields: state.fields.map((field) => {
       if (!freed.has(field.id) || stillActive.has(field.id)) return field;
-      const next = { ...field } as { enterpriseUse?: 'conservation_easement' };
+      const next = { ...field } as {
+        enterpriseUse?: 'conservation_easement';
+        enrolledAcres?: number;
+      };
       delete next.enterpriseUse;
+      delete next.enrolledAcres;
       return next as typeof field;
     }),
     extendedSystems: {
@@ -300,8 +327,10 @@ export function terminateLandEnterprise(
         if (candidate.id !== enrollment.fieldId) return candidate;
         const next = { ...candidate } as {
           enterpriseUse?: 'conservation_easement';
+          enrolledAcres?: number;
         };
         delete next.enterpriseUse;
+        delete next.enrolledAcres;
         return next as typeof candidate;
       })
     : state.fields;
@@ -373,7 +402,10 @@ export function honourLandEnterpriseDuty(
       notices: [
         ...state.notices,
         {
-          id: `NOTICE-LAND-DUTY-${enrollmentId}-${dutyCode}-${clock.yearIndex}`,
+          id: uniqueNoticeId(
+            `NOTICE-LAND-DUTY-${enrollmentId}-${dutyCode}-${clock.yearIndex}`,
+            state.notices,
+          ),
           yearIndex: clock.yearIndex,
           day: clock.day,
           phase: clock.phase,
@@ -454,7 +486,10 @@ export function advanceLandEnterpriseNight(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-LAND-BREACH-${enrollment.id}-${clock.yearIndex}`,
+          id: uniqueNoticeId(
+            `NOTICE-LAND-BREACH-${enrollment.id}-${clock.yearIndex}`,
+            next.notices,
+          ),
           yearIndex: clock.yearIndex,
           day: clock.day,
           phase: clock.phase,
@@ -527,6 +562,11 @@ export interface LandEnterpriseStatusView {
   readonly bands: ReturnType<typeof publishedLandEnterpriseBands>;
   readonly validKinds: readonly LandEnterpriseId[];
   readonly clawbackPreviews: readonly LandEnterpriseClawbackPreview[];
+  readonly enrolledAcresByField: readonly {
+    readonly fieldId: string;
+    readonly enrolledAcres: number;
+    readonly croppableAcres: number;
+  }[];
 }
 
 /** Published kinds in catalog order, safe to return on an unknown-kind rejection. */
@@ -570,6 +610,19 @@ export function landEnterpriseStatusView(
       enrollmentId: entry.id,
       clawbackCents: landEnterpriseClawbackPreviewCents(state, entry.id),
     })),
+    enrolledAcresByField: enrollments.map((entry) => {
+      const field = state.fields.find(
+        (candidate) => candidate.id === entry.fieldId,
+      );
+      return {
+        fieldId: entry.fieldId,
+        enrolledAcres: entry.acres,
+        croppableAcres: croppingAcresForLandEnterprise({
+          acres: field?.acres ?? entry.acres,
+          enrolledAcres: entry.acres,
+        }),
+      };
+    }),
   };
 }
 

@@ -19,7 +19,11 @@ import {
   upsertWorkerSeam,
 } from './task-assignments.ts';
 import { taskReviewScore } from './worker-performance.ts';
-import { advanceStandingDuties, withinSpendAuthority } from './workforce.ts';
+import {
+  advanceStandingDuties,
+  delegatedJobCostCents,
+  withinSpendAuthority,
+} from './workforce.ts';
 
 /** Synthetic owner operator id used by the scheduler and labour night. */
 export const ORG_OWNER_ID = 'W-owner';
@@ -450,7 +454,9 @@ export function delegateWorkOrder(
   if (!canSupervise(state, managerId)) {
     return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
   }
-  const index = state.workOrders.findIndex((order) => order.id === workOrderId);
+  const index = state.workOrders.findIndex(
+    (candidate) => candidate.id === workOrderId,
+  );
   const order = state.workOrders[index];
   if (order === undefined) return { ok: false, code: 'UNKNOWN_WORK_ORDER' };
   if (order.status !== 'queued' && order.status !== 'proposed') {
@@ -469,7 +475,8 @@ export function delegateWorkOrder(
   if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {
     return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
   }
-  if (!withinSpendAuthority(state, managerId, order.acres)) {
+  const cashCostCents = delegatedJobCostCents(order.acres);
+  if (!withinSpendAuthority(state, managerId, order.acres, cashCostCents)) {
     return { ok: false, code: 'APPROVAL_REQUIRED' };
   }
   if (
@@ -492,10 +499,7 @@ export function delegateWorkOrder(
       notices: [
         ...state.notices,
         {
-          id: uniqueNoticeId(
-            `NOTICE-DELEGATED-WO-${order.id}`,
-            state.notices,
-          ),
+          id: uniqueNoticeId(`NOTICE-DELEGATED-WO-${order.id}`, state.notices),
           day: state.clock.day,
           yearIndex: state.clock.yearIndex,
           phase: state.clock.phase,

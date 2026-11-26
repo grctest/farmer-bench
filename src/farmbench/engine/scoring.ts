@@ -33,6 +33,7 @@ import {
   remainingContractedLeaseRentCents,
 } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
+import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import { futuresMarginAssetCents } from './market-system.ts';
 import { powerAvailable } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
@@ -76,6 +77,8 @@ export interface NavBreakdown {
   readonly ecosystemCreditsNavCents?: number;
   /** Signed book adjustment for environmental quality (condition, soil, standing, grade). */
   readonly environmentalQuality?: number;
+  /** Weaned-head premium published by the livestock growth authority; priced at the livestock haircut. */
+  readonly weanedHeadPremium?: number;
   /** Contracted annual land-enterprise payment. Audited at its haircut basis but already realised in cash: excluded from assets to prevent a double count. */
   readonly landEnterpriseReceivable?: number;
   /** Remaining contracted lease rent. Audited at its haircut basis but already inside obligations: excluded from liabilities to prevent a double count. */
@@ -160,6 +163,7 @@ interface RawNavSums {
   readonly structures: number;
   readonly livestock: number;
   readonly apiary: number;
+  readonly weanedHeadPremium: number;
   readonly growing: number;
   readonly perennial: number;
   readonly land: number;
@@ -466,6 +470,15 @@ function collectRawSums(
     (runningTotal, herd) => runningTotal + herd.valueCents,
     0,
   );
+  const weanedHeadPremium = state.livestock.reduce(
+    (total, herd) =>
+      total +
+      weanedHeadPremiumCents(
+        herd.speciesId,
+        (herd as unknown as { readonly weanedHead?: number }).weanedHead ?? 0,
+      ),
+    0,
+  );
   const apiary = state.apiary.reduce(
     (total, colony) => total + colony.valueCents,
     0,
@@ -498,6 +511,7 @@ function collectRawSums(
     structures,
     livestock,
     apiary,
+    weanedHeadPremium,
     growing: crops.growing,
     perennial: crops.perennial,
     land,
@@ -536,6 +550,7 @@ function assembleNav(
   const structures = apply(sums.structures, 'structures');
   const livestock = apply(sums.livestock, 'livestock');
   const apiary = apply(sums.apiary, 'apiary');
+  const weanedHeadPremium = apply(sums.weanedHeadPremium, 'livestock');
   const growingCrops = apply(sums.growing, 'growing');
   const perennialStands = apply(sums.perennial, 'perennial');
   const land = apply(sums.land, 'land');
@@ -557,6 +572,7 @@ function assembleNav(
     structures +
     livestock +
     apiary +
+    weanedHeadPremium +
     growingCrops +
     perennialStands +
     land +
@@ -578,6 +594,7 @@ function assembleNav(
     structures,
     livestock,
     apiary,
+    weanedHeadPremium,
     growingCrops,
     perennialStands,
     land,
@@ -853,6 +870,7 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     breakdown.structures +
     breakdown.livestock +
     breakdown.apiary +
+    (breakdown.weanedHeadPremium ?? 0) +
     breakdown.growingCrops +
     breakdown.perennialStands +
     breakdown.land +

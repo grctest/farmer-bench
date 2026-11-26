@@ -7,7 +7,10 @@ import {
   assertLedgerBalanced,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
-import { dealerRepairQuoteCents } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  dealerRepairQuoteCents,
+  realisticResaleValueCents,
+} from '../../../src/farmbench/engine/machinery.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
@@ -171,6 +174,18 @@ describe('tool dispatcher', () => {
       state: {
         ...session.run.state,
         fields: [{ ...pausedField, trafficable: true }],
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          workWindow: {
+            today: {
+              yearIndex: session.run.state.clock.yearIndex,
+              day: session.run.state.clock.day,
+              smokeIndex: 0,
+              lightningWindow: false,
+              restartDelayHours: 0,
+            },
+          },
+        },
       },
     };
     const resumed = await invokeTool(session, 'activate_work_order', {
@@ -225,7 +240,7 @@ describe('tool dispatcher', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
       priceCentsPerUnit: 725,
-      effectivePriceCentsPerUnit: 725,
+      effectivePriceCentsPerUnit: 460,
       grade: 'US No. 1',
       mycotoxinRisk: 0,
       mycotoxinSuspect: false,
@@ -233,15 +248,16 @@ describe('tool dispatcher', () => {
       paidQuantity: 4,
       scaleShrinkQuantity: 0,
       scaleShrinkPct: 0,
-      grossRevenueCents: 2_900,
+      grossRevenueCents: 1_840,
       dryingFeeCents: 0,
       dryingFeeStatus: 'not_required',
-      revenueCents: 2_900,
-      frictionCents: 7,
-      netRevenueCents: 2_893,
+      revenueCents: 1_840,
+      frictionCents: 1_065,
+      netRevenueCents: 775,
+      deliveryEnforcementEnabled: false,
     });
     expect(session.run.state.finance.cashCents).toBe(
-      run.state.finance.cashCents + 2_893,
+      run.state.finance.cashCents + 775,
     );
     expect(session.run.state.inventory[0]?.quantity).toBe(6);
     expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
@@ -280,7 +296,7 @@ describe('tool dispatcher', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
       priceCentsPerUnit: 725,
-      effectivePriceCentsPerUnit: 725,
+      effectivePriceCentsPerUnit: 460,
       grade: 'US No. 1',
       mycotoxinRisk: 0,
       mycotoxinSuspect: false,
@@ -288,17 +304,18 @@ describe('tool dispatcher', () => {
       paidQuantity: 3.73,
       scaleShrinkQuantity: 0.27,
       scaleShrinkPct: 6.75,
-      grossRevenueCents: 2_704,
+      grossRevenueCents: 1_716,
       dryingFeeCents: 120,
       dryingFeeStatus: 'charged',
-      revenueCents: 2_584,
-      frictionCents: 6,
-      netRevenueCents: 2_578,
+      revenueCents: 1_596,
+      frictionCents: 992,
+      netRevenueCents: 604,
+      deliveryEnforcementEnabled: false,
     });
-    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 2_578);
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 604);
     expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(120);
     expect(accountBalanceCents(session.run.state.ledger, 'crop_sales')).toBe(
-      2_704,
+      1_716,
     );
     assertLedgerBalanced(session.run.state.ledger);
   });
@@ -364,10 +381,14 @@ describe('tool dispatcher', () => {
 
     expect(sold.code).toBe('OK');
     expect(sold.data).toMatchObject({
-      grossRevenueCents: 2_900,
+      grossRevenueCents: 1_840,
       dryingFeeCents: 0,
       dryingFeeStatus: 'unavailable',
-      revenueCents: 2_900,
+      revenueCents: 1_840,
+      effectivePriceCentsPerUnit: 460,
+      frictionCents: 1_065,
+      netRevenueCents: 775,
+      deliveryEnforcementEnabled: false,
     });
   });
 
@@ -577,7 +598,7 @@ describe('tool dispatcher', () => {
         (candidate) => candidate.machineId === machine.machineId,
       ),
     ).toMatchObject({
-      condition: 100,
+      condition: 99.8,
       maintenanceScheduled: false,
       outOfService: false,
     });
@@ -651,7 +672,7 @@ describe('tool dispatcher', () => {
       session.run.state.clock.ticks,
     );
     expect(session.run.state.machinery.machines[0]?.resaleValueCents).toBe(
-      machine.fullConditionValueCents,
+      realisticResaleValueCents(machine, 100),
     );
     // The dealer charge is struck on the machine's current condition-scaled
     // resale basis, not its full-condition value, so cash and NAV agree.
@@ -846,6 +867,16 @@ describe('tool dispatcher', () => {
           ...session.run.state.clock,
           day: 60,
         },
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'L-SEED-CORN',
+            productId: 'seed-corn',
+            quantity: 1_340_000,
+            unit: 'seeds',
+            valueCents: 100_000,
+          },
+        ],
       },
     };
     const machineId = session.run.state.machinery.machines[0]?.machineId;
@@ -861,7 +892,7 @@ describe('tool dispatcher', () => {
     const seedCostCents = accountBalanceCents(session.run.state.ledger, 'seed');
     expect(seedCostCents).toBeGreaterThan(0);
     expect(session.run.state.finance.cashCents).toBe(
-      run.state.finance.cashCents - seedCostCents,
+      run.state.finance.cashCents,
     );
     expect(session.run.state.workOrders[0]?.effectData).toMatchObject({
       kind: 'plant_crop',
@@ -897,6 +928,16 @@ describe('tool dispatcher', () => {
       state: {
         ...session.run.state,
         clock: { ...session.run.state.clock, day: 60 },
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'L-SEED-ALFALFA',
+            productId: 'seed-alfalfa',
+            quantity: 700,
+            unit: 'lb',
+            valueCents: 480_000,
+          },
+        ],
       },
     };
     const machineId = session.run.state.machinery.machines[0]?.machineId;
@@ -1077,10 +1118,10 @@ describe('tool dispatcher', () => {
     expect(secondActivation.code).toBe('OK');
     expect(session.run.state.workOrders[0]?.status).toBe('active');
     expect(session.run.state.workOrders[1]).toMatchObject({
-      status: 'queued',
-      machineId: null,
-      operatorId: null,
-      pausedReason: 'phase_capacity',
+      status: 'active',
+      machineId: secondMachine.machineId,
+      operatorId: 'W-002',
+      pausedReason: null,
     });
   });
 });

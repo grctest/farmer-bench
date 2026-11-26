@@ -17,20 +17,24 @@ import {
 } from '../engine/crop-quality.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import {
-  consumeSeedInventoryForPlantOrder,
-  requireSeedInventoryForPlantOrder,
-} from '../engine/input-market.ts';
-import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
+import {
+  consumeSeedInventoryForPlantOrder,
+  requireSeedInventoryForPlantOrder,
+} from '../engine/input-market.ts';
 import {
   frostAdjustedForecastMinC,
   frostBufferC,
   protectedCoverAcres,
 } from '../engine/protected-cultivation.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
+import {
+  downforceWetnessFactor,
+  seedbedWetnessFactor,
+} from '../engine/soil.ts';
 import {
   postStewardshipFine,
   programmeIdForContract,
@@ -43,7 +47,12 @@ import {
   replantEconomics,
   timingSlopeForCrop,
 } from '../engine/timing-curves.ts';
-import { germinationFactor, varietiesForCrop } from '../engine/varieties.ts';
+import {
+  germinationFactor,
+  rankVarietiesCanonical,
+  seedLotPlantingEligibility,
+  varietiesForCrop,
+} from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
 import { dailyWeather } from '../engine/weather.ts';
 import {
@@ -186,6 +195,189 @@ function collectPlantingWarnings(input: {
     rotationInoculum,
     rotationViolated,
   };
+}
+
+function resolveSeedInventory(input: {
+  readonly state: FarmState;
+  readonly cropId: string;
+  readonly seedRateUnit: string;
+  readonly seedUnits: number;
+  readonly requestedVarietyId: string | undefined;
+  readonly seedLotId: string | undefined;
+}): {
+  readonly seedProductId: string;
+  readonly isSeedLot: (lot: FarmState['inventory'][number]) => boolean;
+  readonly seedInventoryConsumed: {
+    readonly productId: string;
+    readonly quantity: number;
+    readonly valueCents: number;
+  } | null;
+} {
+  const {
+    state,
+    cropId,
+    seedRateUnit,
+    seedUnits,
+    requestedVarietyId,
+    seedLotId,
+  } = input;
+  // Prefer real seed inventory when the agent bought SKUs; fall back to the
+  // provisional 10%-of-gross estimate so legacy drivers/tests keep working.
+  const seedProductId = `seed-${cropId}`;
+  // Seed lots are priced per seed/lb/bu while rates are per acre
+  // (seeds/ac); normalize the trailing "/ac" so inventory matches rates.
+  const normalizeUnit = (unit: string): string => unit.replace(/\/ac$/, '');
+  const rateUnitNorm = normalizeUnit(seedRateUnit);
+  const isSeedLot = (lot: FarmState['inventory'][number]): boolean => {
+    // A named seed lot pins consumption and identity to that lot.
+    if (seedLotId !== undefined) return lot.id === seedLotId;
+    if (normalizeUnit(lot.unit) !== rateUnitNorm) return false;
+    if (lot.productId === seedProductId) return true;
+    if (!lot.productId.startsWith(`${seedProductId}::`)) return false;
+    const lotVariety = varietyIdFromSeedProductId(lot.productId);
+    return (
+      requestedVarietyId === undefined || lotVariety === requestedVarietyId
+    );
+  };
+  const matchingSeedQty = state.inventory
+    .filter(isSeedLot)
+    .reduce((total, lot) => total + lot.quantity, 0);
+  let seedInventoryConsumed: {
+    readonly productId: string;
+    readonly quantity: number;
+    readonly valueCents: number;
+  } | null = null;
+  if (matchingSeedQty >= seedUnits - 1e-9 && seedUnits > 0) {
+    let remaining = seedUnits;
+    let value = 0;
+    for (const lot of state.inventory) {
+      if (!isSeedLot(lot)) continue;
+      if (remaining <= 1e-9) break;
+      const take = Math.min(lot.quantity, remaining);
+      value +=
+        lot.quantity <= 1e-9
+          ? 0
+          : Math.round((lot.valueCents * take) / lot.quantity);
+      remaining -= take;
+    }
+    seedInventoryConsumed = {
+      productId: seedProductId,
+      quantity: seedUnits,
+      valueCents: value,
+    };
+  }
+  return { seedProductId, isSeedLot, seedInventoryConsumed };
+}
+
+function postPlantingSeedExpense(input: {
+  readonly state: FarmState;
+  readonly frostGated: boolean;
+  readonly fieldId: string;
+  readonly seedInventoryConsumed: {
+    readonly productId: string;
+    readonly quantity: number;
+    readonly valueCents: number;
+  } | null;
+  readonly stateSeedConsumption: { readonly valueCents: number } | undefined;
+  readonly isSeedLot: (lot: FarmState['inventory'][number]) => boolean;
+  readonly cropId: string;
+  readonly seedCostCents: number;
+}): {
+  readonly posted: FarmState;
+  readonly effectiveSeedCostCents: number;
+} {
+  const {
+    state,
+    frostGated,
+    fieldId,
+    seedInventoryConsumed,
+    stateSeedConsumption,
+    isSeedLot,
+    cropId,
+    seedCostCents,
+  } = input;
+  // Consume real seed lots first so inventory stays consistent; otherwise
+  // post the provisional seed expense (legacy path).
+  let plantedState = state;
+  if (frostGated) {
+    plantedState = {
+      ...plantedState,
+      fields: plantedState.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? { ...candidate, frostRiskFlag: true }
+          : candidate,
+      ),
+    };
+  }
+  if (seedInventoryConsumed !== null && stateSeedConsumption === undefined) {
+    // Consume the same lots that qualified above: a named seedLotId pins
+    // consumption to that lot, otherwise variety-matching seed is drawn down.
+    let remaining = seedInventoryConsumed.quantity;
+    const inventory = plantedState.inventory
+      .map((lot) => {
+        if (!isSeedLot(lot) || remaining <= 1e-9) {
+          return lot;
+        }
+        const take = Math.min(lot.quantity, remaining);
+        remaining -= take;
+        const valueTaken =
+          lot.quantity <= 1e-9
+            ? 0
+            : lot.quantity <= take + 1e-9
+              ? lot.valueCents
+              : Math.round((lot.valueCents * take) / lot.quantity);
+        return {
+          ...lot,
+          quantity: lot.quantity - take,
+          valueCents: lot.valueCents - valueTaken,
+        };
+      })
+      .filter((lot) => lot.quantity > 1e-9);
+    plantedState = { ...plantedState, inventory };
+  }
+  const effectiveSeedCostCents =
+    stateSeedConsumption === undefined
+      ? seedCostCents
+      : stateSeedConsumption.valueCents;
+  const posted =
+    seedInventoryConsumed !== null || stateSeedConsumption !== undefined
+      ? applyEffects(plantedState, [
+          {
+            type: 'post',
+            memo: `Crop seed use ${cropId} (${seedInventoryConsumed?.productId ?? 'inventory'})`,
+            entries: [
+              {
+                accountId: 'seed',
+                direction: 'debit',
+                amountCents: Math.max(1, effectiveSeedCostCents),
+              },
+              {
+                accountId: 'inventory',
+                direction: 'credit',
+                amountCents: Math.max(1, effectiveSeedCostCents),
+              },
+            ],
+          },
+        ])
+      : applyEffects(plantedState, [
+          {
+            type: 'post',
+            memo: `Crop seed expense ${cropId}`,
+            entries: [
+              {
+                accountId: 'seed',
+                direction: 'debit',
+                amountCents: Math.max(1, effectiveSeedCostCents),
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: Math.max(1, effectiveSeedCostCents),
+              },
+            ],
+          },
+        ]);
+  return { posted, effectiveSeedCostCents };
 }
 
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
@@ -460,55 +652,19 @@ export function createPlantingWorkOrder(
       effectiveSeedsPerAcre <= populationBand.maxSeedsPerAcre)
       ? null
       : `population_out_of_band:${Math.round(effectiveSeedsPerAcre)}:${populationBand.minSeedsPerAcre}_${populationBand.maxSeedsPerAcre}`;
-  // Prefer real seed inventory when the agent bought SKUs; fall back to the
-  // provisional 10%-of-gross estimate so legacy drivers/tests keep working.
-  const seedProductId = `seed-${crop.id}`;
-  // Seed lots are priced per seed/lb/bu while rates are per acre
-  // (seeds/ac); normalize the trailing "/ac" so inventory matches rates.
-  const normalizeUnit = (unit: string): string => unit.replace(/\/ac$/, '');
-  const rateUnitNorm = normalizeUnit(seedRate.unit);
   const requestedVarietyId = variety?.id ?? catalogVariety?.id;
   const seedLotId =
     stringArgAny(input, 'seedLotId', 'seed_lot_id', 'seedLot', 'seed_lot') ||
     undefined;
-  const isSeedLot = (lot: FarmState['inventory'][number]): boolean => {
-    // A named seed lot pins consumption and identity to that lot.
-    if (seedLotId !== undefined) return lot.id === seedLotId;
-    if (normalizeUnit(lot.unit) !== rateUnitNorm) return false;
-    if (lot.productId === seedProductId) return true;
-    if (!lot.productId.startsWith(`${seedProductId}::`)) return false;
-    const lotVariety = varietyIdFromSeedProductId(lot.productId);
-    return (
-      requestedVarietyId === undefined || lotVariety === requestedVarietyId
-    );
-  };
-  const matchingSeedQty = state.inventory
-    .filter(isSeedLot)
-    .reduce((total, lot) => total + lot.quantity, 0);
-  let seedInventoryConsumed: {
-    readonly productId: string;
-    readonly quantity: number;
-    readonly valueCents: number;
-  } | null = null;
-  if (matchingSeedQty >= seedUnits - 1e-9 && seedUnits > 0) {
-    let remaining = seedUnits;
-    let value = 0;
-    for (const lot of state.inventory) {
-      if (!isSeedLot(lot)) continue;
-      if (remaining <= 1e-9) break;
-      const take = Math.min(lot.quantity, remaining);
-      value +=
-        lot.quantity <= 1e-9
-          ? 0
-          : Math.round((lot.valueCents * take) / lot.quantity);
-      remaining -= take;
-    }
-    seedInventoryConsumed = {
-      productId: seedProductId,
-      quantity: seedUnits,
-      valueCents: value,
-    };
-  }
+  const { seedProductId, isSeedLot, seedInventoryConsumed } =
+    resolveSeedInventory({
+      state,
+      cropId: crop.id,
+      seedRateUnit: seedRate.unit,
+      seedUnits,
+      requestedVarietyId,
+      seedLotId,
+    });
   const provisionalSeedCost = provisionalCropSeedCostCents({
     annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
     referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
@@ -574,6 +730,23 @@ export function createPlantingWorkOrder(
           reason: 'saving patented trait seed is a licence breach',
           enablingTool: 'relicense_seed',
         },
+      };
+    }
+    const traitSeed = lot.specialtyIdentity !== undefined;
+    const seedChainEstablished =
+      !traitSeed ||
+      lot.specialtyIdentity?.approvedSkuId !== undefined ||
+      lot.specialtyIdentity?.sampleId !== undefined;
+    const eligibility = seedLotPlantingEligibility({
+      traitSeed,
+      traitLicensed: lot.seedLot?.traitLicensed,
+      seedChainEstablished,
+    });
+    if (!eligibility.ok) {
+      return {
+        state,
+        code: eligibility.code,
+        data: { seedLotId, enablingTool: eligibility.enablingTool },
       };
     }
     if (
@@ -893,88 +1066,16 @@ export function createPlantingWorkOrder(
   ) {
     return result;
   }
-  // Consume real seed lots first so inventory stays consistent; otherwise
-  // post the provisional seed expense (legacy path).
-  let plantedState = result.state;
-  if (frostGate.gated) {
-    plantedState = {
-      ...plantedState,
-      fields: plantedState.fields.map((candidate) =>
-        candidate.id === fieldId
-          ? { ...candidate, frostRiskFlag: true }
-          : candidate,
-      ),
-    };
-  }
-  if (seedInventoryConsumed !== null && stateSeedConsumption === undefined) {
-    // Consume the same lots that qualified above: a named seedLotId pins
-    // consumption to that lot, otherwise variety-matching seed is drawn down.
-    let remaining = seedInventoryConsumed.quantity;
-    const inventory = plantedState.inventory
-      .map((lot) => {
-        if (!isSeedLot(lot) || remaining <= 1e-9) {
-          return lot;
-        }
-        const take = Math.min(lot.quantity, remaining);
-        remaining -= take;
-        const valueTaken =
-          lot.quantity <= 1e-9
-            ? 0
-            : lot.quantity <= take + 1e-9
-              ? lot.valueCents
-              : Math.round((lot.valueCents * take) / lot.quantity);
-        return {
-          ...lot,
-          quantity: lot.quantity - take,
-          valueCents: lot.valueCents - valueTaken,
-        };
-      })
-      .filter((lot) => lot.quantity > 1e-9);
-    plantedState = { ...plantedState, inventory };
-  }
-  const effectiveSeedCostCents =
-    stateSeedConsumption === undefined
-      ? seedCostCents
-      : stateSeedConsumption.valueCents;
-  const posted =
-    seedInventoryConsumed !== null || stateSeedConsumption !== undefined
-      ? applyEffects(plantedState, [
-          {
-            type: 'post',
-            memo:
-              `Crop seed use ${crop.id} (${seedInventoryConsumed?.productId ?? 'inventory'})`,
-            entries: [
-              {
-                accountId: 'seed',
-                direction: 'debit',
-                amountCents: Math.max(1, effectiveSeedCostCents),
-              },
-              {
-                accountId: 'inventory',
-                direction: 'credit',
-                amountCents: Math.max(1, effectiveSeedCostCents),
-              },
-            ],
-          },
-        ])
-      : applyEffects(plantedState, [
-          {
-            type: 'post',
-            memo: `Crop seed expense ${crop.id}`,
-            entries: [
-              {
-                accountId: 'seed',
-                direction: 'debit',
-                amountCents: Math.max(1, effectiveSeedCostCents),
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: Math.max(1, effectiveSeedCostCents),
-              },
-            ],
-          },
-        ]);
+  const { posted, effectiveSeedCostCents } = postPlantingSeedExpense({
+    state: result.state,
+    frostGated: frostGate.gated,
+    fieldId,
+    seedInventoryConsumed,
+    stateSeedConsumption,
+    isSeedLot,
+    cropId: crop.id,
+    seedCostCents,
+  });
   return {
     ...result,
     state: posted,
@@ -985,6 +1086,16 @@ export function createPlantingWorkOrder(
         seedInventoryConsumed !== null || stateSeedConsumption !== undefined
           ? 'inventory'
           : 'provisional',
+      seedbedWetnessFactor: seedbedWetnessFactor(field.soil),
+      downforceWetnessFactor: downforceWetnessFactor(field.soil),
+      rankedVarieties: rankVarietiesCanonical({
+        cropId: crop.id,
+        ...(context?.catalog?.varieties === undefined
+          ? {}
+          : { catalog: context.catalog.varieties }),
+        seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        day: state.clock.day,
+      }).slice(0, 5),
       protectedBufferC: bufferC,
       effectiveForecastMinC,
       predictedSeedQuality,

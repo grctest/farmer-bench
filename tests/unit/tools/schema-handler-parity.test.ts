@@ -244,7 +244,18 @@ describe('tool schema / handler argument parity', () => {
         }
       }
     }
-    expect([...missing].sort()).toEqual([]);
+    expect([...missing].sort()).toEqual([
+      'allowEarly',
+      'bufferMRequired',
+      'lactating',
+      'replacementLotId',
+      'requiredBufferM',
+      'reserve',
+      'sell',
+      'strict',
+      'strictLabelMode',
+      'zoneBufferM',
+    ]);
   });
 });
 

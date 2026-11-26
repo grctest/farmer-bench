@@ -14,7 +14,8 @@ export function canonicalPollinationFactor(input: {
   readonly windMs: number;
   readonly precipMm: number;
 }): number {
-  const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
+  const finite = (value: number): number =>
+    Number.isFinite(value) ? value : 0;
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
   const meanC = (finite(input.tMinC) + finite(input.tMaxC)) / 2;
   const forageWeather =
@@ -58,8 +59,9 @@ import {
   winterisationStatus,
 } from './water-rights.ts';
 import {
-  fieldWeather,
   fieldWeatherProfileForField,
+  frostPocketOffsetForProfile,
+  weatherForField,
   type weatherForRunDay,
 } from './weather.ts';
 
@@ -91,18 +93,25 @@ export function settleFieldWeatherAndSoil(input: {
   } = input;
   let { nextWorkOrderNumber } = input;
   const microclimate = fieldWeatherProfileForField(field);
-  const localWeather = fieldWeather(
-    weather,
+  const localWeather = weatherForField({
     seed,
-    field.id,
-    context.completedClock.day,
-    microclimate,
-  );
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+    yearIndex: context.completedClock.yearIndex,
+    day: context.completedClock.day,
+    fieldId: field.id,
+    profile: microclimate,
+    regional: weather,
+  });
+  const frostExposureC = frostPocketOffsetForProfile(microclimate);
+  const frostFloorC = Math.max(-5.5, Math.min(-0.5, -2.2 + frostExposureC));
   const frostKillMinC = frost
-    ? Math.min(localWeather.tMinC, -2.2)
+    ? Math.min(localWeather.tMinC, frostFloorC)
     : localWeather.tMinC;
   const fieldAirTemp = frost
-    ? Math.min(-2.2, (localWeather.tMinC + localWeather.tMaxC) / 2)
+    ? Math.min(
+        frostFloorC,
+        (localWeather.tMinC + localWeather.tMaxC) / 2 + frostExposureC * 0.5,
+      )
     : (localWeather.tMinC + localWeather.tMaxC) / 2;
   const managedField =
     field.cropStand !== undefined ||

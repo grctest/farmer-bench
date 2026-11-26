@@ -235,7 +235,7 @@ describe('orchard and perennial husbandry', () => {
     );
     expect(profiles.code).toBe('OK');
     const payload = profiles.data as { profiles: unknown[] };
-    expect(payload.profiles).toHaveLength(4);
+    expect(payload.profiles).toHaveLength(5);
 
     const orchard = appleBlock();
     const blockedSession = createSession({

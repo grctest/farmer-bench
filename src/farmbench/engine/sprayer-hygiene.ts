@@ -253,19 +253,13 @@ export function recordContamination(
   const current = hygieneFor(state);
   if (current === undefined) return state;
   const coordinate = `contamination:${machineId ?? 'unassigned'}:${fieldId}`;
-  const hit = bernoulli(
-    0.45,
-    seed,
-    'spray.hygiene',
-    clock.day,
-    coordinate,
-    0,
-  );
+  const hit = bernoulli(0.45, seed, 'spray.hygiene', clock.day, coordinate, 0);
   if (!hit) return state;
   const factor =
     0.06 + uniform(seed, 'spray.hygiene', clock.day, coordinate, 1) * 0.08;
   const byMachine = current.contaminationByMachine ?? {};
-  const machineFields = machineId === undefined ? {} : (byMachine[machineId] ?? {});
+  const machineFields =
+    machineId === undefined ? {} : (byMachine[machineId] ?? {});
   const machineDebit = Math.min(
     CONTAMINATION_EFFICACY_CAP,
     (machineFields[fieldId] ?? 0) + factor,
@@ -273,7 +267,10 @@ export function recordContamination(
   const nextMachineMap =
     machineId === undefined
       ? byMachine
-      : { ...byMachine, [machineId]: { ...machineFields, [fieldId]: machineDebit } };
+      : {
+          ...byMachine,
+          [machineId]: { ...machineFields, [fieldId]: machineDebit },
+        };
   const fieldDebit = Math.min(
     CONTAMINATION_EFFICACY_CAP,
     (current.contaminationByField[fieldId] ?? 0) + factor,
@@ -320,7 +317,11 @@ export function residueTestFromLot(
   day: number,
   detectionProbability = 0.25,
 ): { readonly detected: boolean; readonly probability: number } {
-  if (!Number.isFinite(detectionProbability) || detectionProbability < 0 || detectionProbability > 1) {
+  if (
+    !Number.isFinite(detectionProbability) ||
+    detectionProbability < 0 ||
+    detectionProbability > 1
+  ) {
     throw new RangeError('detection probability must be between 0 and 1');
   }
   return {
@@ -367,8 +368,12 @@ export function cleanSprayer(
     lastCleanoutDay: clock.day,
   };
   const previousByMachine = current.contaminationByMachine ?? {};
-  const cleanedFields = previousByMachine[machineId] ?? {};
-  const nextByMachine = { ...previousByMachine, [machineId]: {} };
+  const cleanedFields: Readonly<Record<string, number>> =
+    previousByMachine[machineId] ?? {};
+  const nextByMachine: Record<string, Readonly<Record<string, number>>> = {
+    ...previousByMachine,
+    [machineId]: {},
+  };
   const remainingByField: Record<string, number> = {
     ...current.contaminationByField,
   };

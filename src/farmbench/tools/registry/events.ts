@@ -232,7 +232,11 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
                 : result.code === 'CAMPAIGN_ALREADY_ARMED'
                   ? 'ALREADY_ACTIVE'
                   : 'INSUFFICIENT_FUNDS';
-          return { state, code, data: { campaignId, startDay, reason: result.code } };
+          return {
+            state,
+            code,
+            data: { campaignId, startDay, reason: result.code },
+          };
         }
         return {
           state: result.state,

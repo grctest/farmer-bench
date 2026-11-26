@@ -131,7 +131,9 @@ export function processorCapacityGate(input: {
  * Daily processor slots derived from current herd scale and persisted usage.
  * Caller-supplied capacity is never consulted by a live outlet.
  */
-export function processorCapacityForState(state: FarmState): ProcessorCapacity & {
+export function processorCapacityForState(
+  state: FarmState,
+): ProcessorCapacity & {
   readonly usedToday: number;
   readonly remainingToday: number;
 } {
@@ -167,7 +169,7 @@ export function processorWeightBounds(
   const fallback =
     Number.isFinite(fallbackWeightKg) && fallbackWeightKg > 0
       ? fallbackWeightKg
-      : catalogWeight ?? 0;
+      : (catalogWeight ?? 0);
   const minWeightKg =
     animalSpec?.min_weight_kg ??
     (catalogWeight === undefined ? fallback : catalogWeight * 0.6);
@@ -190,7 +192,8 @@ export function auctionSpreadFractionForState(state: FarmState): number {
     ? Math.max(0, Math.min(100, standing))
     : 70;
   return (
-    Math.round(AUCTION_BID_SPREAD_FRACTION * (0.5 + bounded / 200) * 1000) / 1000
+    Math.round(AUCTION_BID_SPREAD_FRACTION * (0.5 + bounded / 200) * 1000) /
+    1000
   );
 }
 
@@ -712,20 +715,17 @@ export function processorTransportSettlement(input: {
   };
 }
 
-/** Deterministic bid ladder for a catalog-priced live animal. */
-export function auctionBidsFromPrice(input: {
-  readonly head: number;
-  readonly priceCentsPerHead: number;
-  readonly seedDraws: readonly number[];
-  readonly bidders?: readonly string[];
-  /** Bid spread around the reference price (defaults to the ring spread). */
-  readonly spreadFraction?: number;
-}): AuctionBid[] {
+/** Bid ladder at one authoritative spread; callers cannot pass a spread. */
+function auctionBidsAtSpread(
+  input: {
+    readonly head: number;
+    readonly priceCentsPerHead: number;
+    readonly seedDraws: readonly number[];
+    readonly bidders?: readonly string[];
+  },
+  spreadFraction: number,
+): AuctionBid[] {
   const bidders = input.bidders ?? ['buyer-a', 'buyer-b', 'buyer-c'];
-  const spreadFraction = input.spreadFraction ?? AUCTION_BID_SPREAD_FRACTION;
-  if (!Number.isFinite(spreadFraction) || spreadFraction < 0) {
-    throw new RangeError('bid spread must be finite and non-negative');
-  }
   return bidders.map((bidderId, index) => {
     const draw = input.seedDraws[index] ?? 0.5;
     const spread = (draw - 0.5) * spreadFraction;
@@ -737,4 +737,34 @@ export function auctionBidsFromPrice(input: {
       ),
     };
   });
+}
+
+/** Deterministic bid ladder for a catalog-priced live animal. */
+export function auctionBidsFromPrice(input: {
+  readonly head: number;
+  readonly priceCentsPerHead: number;
+  readonly seedDraws: readonly number[];
+  readonly bidders?: readonly string[];
+}): AuctionBid[] {
+  return auctionBidsAtSpread(input, AUCTION_BID_SPREAD_FRACTION);
+}
+
+/**
+ * Auction ladder used by live outlets: the spread is derived from persisted
+ * buyer standing, so no caller price/spread argument can move the bid.
+ */
+export function auctionBidsForState(
+  state: FarmState,
+  input: {
+    readonly head: number;
+    readonly priceCentsPerHead: number;
+    readonly seedDraws: readonly number[];
+    readonly bidders?: readonly string[];
+  },
+): { readonly bids: AuctionBid[]; readonly spreadFraction: number } {
+  const spreadFraction = auctionSpreadFractionForState(state);
+  return {
+    bids: auctionBidsAtSpread(input, spreadFraction),
+    spreadFraction,
+  };
 }

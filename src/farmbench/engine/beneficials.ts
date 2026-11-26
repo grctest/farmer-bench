@@ -7,9 +7,9 @@
  */
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { PEST_PROFILES } from './pests.ts';
 import type { BeneficialRelease, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
-import { PEST_PROFILES } from './pests.ts';
 
 /** Published beneficial-organism profiles (provisional efficacy bands). */
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
@@ -75,7 +75,9 @@ export function releaseBeneficials(
   beneficialId: BeneficialId,
   clock: SimClock,
 ): BeneficialResult {
-  const fieldIndex = state.fields.findIndex((field) => field.id === fieldId);
+  const fieldIndex = state.fields.findIndex(
+    (candidate) => candidate.id === fieldId,
+  );
   const field = state.fields[fieldIndex];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   const profile = BENEFICIAL_PROFILES[beneficialId];

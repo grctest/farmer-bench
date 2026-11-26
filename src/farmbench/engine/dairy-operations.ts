@@ -155,10 +155,68 @@ export interface HerdCoolerState {
 
 /** Default cooler removal capacity for a dairy herd (matches recovery). */
 export const COOLER_DEFAULT_CAPACITY_C_PER_TICK = TANK_TEMP_RECOVERY_PER_TICK_C;
-/** Priced cooler service restoring nominal capacity. */
+/** Maximum removal capacity a serviced cooler can be set to. */
+export const COOLER_MAX_CAPACITY_C_PER_TICK = 5;
+/**
+ * Passive heat gain a cooler must remove each tick to hold the target in a
+ * given ambient temperature. This is the capacity `service_cooler` installs
+ * and `get_dairy_status` publishes.
+ */
+export function requiredCoolerCapacityCPerTick(
+  ambientC: number,
+  tankTempC: number = TANK_TEMP_TARGET_C,
+): number {
+  if (!Number.isFinite(ambientC) || !Number.isFinite(tankTempC)) {
+    throw new RangeError('ambient and tank temperatures must be finite');
+  }
+  const passive = ambientProvidedGain(ambientC - tankTempC);
+  return Math.round(passive * 100) / 100;
+}
+
+function ambientProvidedGain(gapC: number): number {
+  return Math.max(
+    0,
+    Math.min(TANK_MAX_PASSIVE_RISE_C, gapC * TANK_PASSIVE_CONDUCTIVITY),
+  );
+}
+
+/** Capacity a paid service sets, bounded by the published cooler ceiling. */
+export function servicedCoolerCapacityCPerTick(ambientC: number): number {
+  return Math.min(
+    COOLER_MAX_CAPACITY_C_PER_TICK,
+    Math.max(
+      COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+      requiredCoolerCapacityCPerTick(ambientC),
+    ),
+  );
+}
+
+/** Priced cooler service restoring capacity sized to ambient heat. */
 export const COOLER_SERVICE_COST_CENTS = 4_500;
 /** Priced emergency cool-down (moves the tank toward target now). */
 export const COOL_TANK_COST_CENTS = 900;
+
+/**
+ * Lactation day seeded at dairy acquisition. An open replacement starts at
+ * day 0; a lactating purchase is bounded to the 305-day window and never
+ * trusts an unbounded caller number. Caller values are validated, not
+ * invented state, and a dry-off purchase is held at the dry day.
+ */
+export function purchaseLactationDay(input: {
+  readonly speciesId: string;
+  readonly lactating?: boolean;
+  readonly lactationDay?: number;
+  readonly daysBred?: number;
+}): number {
+  if (input.speciesId !== 'dairy_cow') return 0;
+  const requested = input.lactationDay;
+  if (!input.lactating && requested === undefined) return 0;
+  const day =
+    typeof requested === 'number' && Number.isFinite(requested)
+      ? Math.max(0, Math.min(305, Math.floor(requested)))
+      : 0;
+  return day;
+}
 
 /** Reads a herd's cooler seam, defaulting to a nominal working cooler. */
 export function coolerForHerd(herd: {

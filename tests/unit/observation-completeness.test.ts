@@ -59,7 +59,9 @@ describe('field observation completeness', () => {
         potassiumKgHa: 20,
       },
     };
-    const observation = buildObservation(fieldState({ cropStand }), { navCents: 0 });
+    const observation = buildObservation(fieldState({ cropStand }), {
+      navCents: 0,
+    });
     const row = observation.fields[0]!;
     expect(row.targetPlantsPerAcre).toBe(32000);
     expect(row.emergedPlantsPerAcre).toBe(15000);
@@ -80,7 +82,9 @@ describe('field observation completeness', () => {
       targetPlantsPerAcre: 32000,
       replantRecommended: false,
     };
-    const observation = buildObservation(fieldState({ cropStand }), { navCents: 0 });
+    const observation = buildObservation(fieldState({ cropStand }), {
+      navCents: 0,
+    });
     const alert = observation.alerts.find(
       (item) => item.id === `crop:population_gap:${base.state.fields[0]!.id}`,
     );
@@ -102,7 +106,7 @@ describe('field observation completeness', () => {
           beneficialReleases: 0,
         },
       }),
-    { navCents: 0 },
+      { navCents: 0 },
     );
     const row = observation.fields[0]!;
     expect(row.greenhouse?.humidityPct).toBe(88);

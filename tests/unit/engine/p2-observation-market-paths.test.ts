@@ -246,6 +246,10 @@ describe('observation views and deadlines', () => {
     expect(observation.marketReport).toEqual({
       enabled: true,
       appliedReports: 0,
+      enablingTool: 'get_forecast_calibration',
+      forecastCount: 0,
+      forecastSpreadPct: 0,
+      forecastSubjects: [],
     });
     expect(observation.diversified).toEqual({
       events: 0,

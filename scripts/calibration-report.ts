@@ -12,6 +12,7 @@ import {
   SOURCE_REGISTER,
   summarizeProvenance,
 } from '../src/farmbench/catalog/source-register.ts';
+import { FISH_CENTS_PER_LB } from '../src/farmbench/engine/animal-enterprises.ts';
 import {
   CALIBRATED_TAX,
   eqipCoverCropRateCentsPerAcre,
@@ -1030,6 +1031,11 @@ export function buildDefaultCalibrationObservations(
       id: 'parcel-closing-cost',
       value: PARCEL_CLOSING_COST_PCT,
       unit: 'percent',
+    },
+    {
+      id: 'fish-cents-per-lb',
+      value: FISH_CENTS_PER_LB,
+      unit: 'cents/lb',
     },
   ];
   OBSERVATION_CACHE.set(root, observations);

@@ -1,5 +1,10 @@
 import { errorMessage } from '../../core/errors.ts';
 import {
+  buyerStandingBlock,
+  getBuyerStanding,
+  recordBuyerSale,
+} from '../../engine/buyer-standing.ts';
+import {
   type CertificationDefinition,
   resolveCertificationSale,
 } from '../../engine/certifications.ts';
@@ -23,16 +28,13 @@ import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
-import {
-  counterpartySalePriceCents,
-  deliveryEnforcementEnabled,
-} from '../../engine/market-system.ts';
+import { counterpartySalePriceCents } from '../../engine/market-system.ts';
 import {
   IGNORED_SALE_PRICE_ARGS,
   sellSpot,
   sellSpotLot,
 } from '../../engine/markets.ts';
-import { COUNTERPARTY, recordSaleReputation } from '../../engine/reputation.ts';
+import { COUNTERPARTY } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { spotSaleFrictionCents } from '../../engine/transaction-friction.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
@@ -44,53 +46,25 @@ import {
 } from '../registry-types.ts';
 import {
   bookedDeliveryBu,
+  effectiveDeliveryEnforcement,
   rankHaulDestinations,
   scheduleHaulBooking,
 } from './logistics.ts';
 
-/**
- * True when the run carries an explicit physical-delivery opt-in. This mirrors
- * the engine's run-level seam WITHOUT the `configId === 'standard'` hard-code,
- * so a plain standard run (no elevator, no delivery flag, no haul work order)
- * can be recognized as having no haul infrastructure.
- *
- * The engine change needed: `deliveryEnforcementEnabled` in
- * engine/market-system.ts must honour an explicit `false` override before (or
- * instead of) returning `true` for `configId === 'standard'`, and read the run
- * flag from `state.runConfig` / `state.configId` rather than forcing every
- * standard run into enforcement. Until then this tool applies the opt-out
- * locally so a no-haul run is not blocked.
- */
-function hasDeliveryOptIn(state: FarmState): boolean {
+/** True only when the run itself carries physical delivery infrastructure. */
+function hasDeliveryInfrastructure(state: FarmState): boolean {
   if (state.elevator !== undefined) return true;
   if (state.configId.toLowerCase().includes('delivery')) return true;
   const root = state as unknown as Record<string, unknown>;
   if (root['deliveryEnforcement'] === true) return true;
-  const rootLogistics = root['logistics'];
-  if (
-    rootLogistics !== null &&
-    typeof rootLogistics === 'object' &&
-    (rootLogistics as Record<string, unknown>)['enforceDelivery'] === true
-  ) {
+  const logistics = asRecord(root['logistics']);
+  if (logistics?.['enforceDelivery'] === true) return true;
+  const extended = asRecord(state.extendedSystems);
+  if (asRecord(extended?.['logistics'])?.['enforceDelivery'] === true) {
     return true;
   }
-  const extended = state.extendedSystems as unknown as
-    | Record<string, unknown>
-    | undefined;
-  if (extended === undefined) return false;
-  const extendedLogistics = extended['logistics'];
-  if (
-    extendedLogistics !== null &&
-    typeof extendedLogistics === 'object' &&
-    (extendedLogistics as Record<string, unknown>)['enforceDelivery'] === true
-  ) {
-    return true;
-  }
-  const marketSalePaths = extended['marketSalePaths'];
   return (
-    marketSalePaths !== null &&
-    typeof marketSalePaths === 'object' &&
-    (marketSalePaths as Record<string, unknown>)['deliveryEnforcement'] === true
+    asRecord(extended?.['marketSalePaths'])?.['deliveryEnforcement'] === true
   );
 }
 
@@ -115,6 +89,22 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         let state = initialState;
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
+        // Structural gates run before certification penalties or cash movement.
+        const elevatorStanding = buyerStandingBlock(
+          state,
+          COUNTERPARTY.elevator,
+        );
+        if (elevatorStanding !== null) {
+          return {
+            state,
+            code: elevatorStanding.code,
+            data: {
+              crop,
+              buyer: COUNTERPARTY.elevator,
+              enablingTool: elevatorStanding.enablingTool,
+            },
+          };
+        }
         // Lien lock: pledged collateral without a recorded release cannot settle.
         {
           const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
@@ -167,22 +157,12 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const requestedLotId = stringArgAny(input, 'lotId', 'lot_id');
-        const explicitOverride =
-          typeof input['enforceDelivery'] === 'boolean'
-            ? input['enforceDelivery']
-            : undefined;
         const noHaulInfrastructure =
-          explicitOverride !== true && !hasDeliveryOptIn(state);
-        // Explicitly opt a no-haul run out at this seam. The engine must still
-        // learn to honour an explicit false (see hasDeliveryOptIn note), so the
-        // tool also applies the opt-out locally to keep spot sales reachable.
-        const enforcementOverride =
-          explicitOverride ?? (noHaulInfrastructure ? false : undefined);
-        const engineEnforced = deliveryEnforcementEnabled(
-          state,
-          enforcementOverride,
-        );
-        const enforceDelivery = noHaulInfrastructure ? false : engineEnforced;
+          !hasDeliveryInfrastructure(state) &&
+          input['enforceDelivery'] !== true;
+        const enforceDelivery = noHaulInfrastructure
+          ? false
+          : effectiveDeliveryEnforcement(state, input['enforceDelivery']);
         const preflightLot =
           requestedLotId.length > 0
             ? state.inventory.find(
@@ -222,6 +202,19 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           rankedDestinations[0]?.buyerId ||
           preflightLot?.storageStructureId ||
           'elevator';
+        const destStanding = getBuyerStanding(state, deliveryDest);
+        const destBlock = buyerStandingBlock(state, deliveryDest);
+        if (destBlock !== null) {
+          return {
+            state,
+            code: destBlock.code,
+            data: {
+              crop,
+              buyer: deliveryDest,
+              enablingTool: destBlock.enablingTool,
+            },
+          };
+        }
         const delivered =
           preflightLot !== undefined &&
           (preflightLot.storageStructureId === 'elevator' ||
@@ -389,7 +382,9 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             typeof lot?.moisturePct === 'number' ? lot.moisturePct : 14,
             lot === undefined
               ? 20
-              : lotBinTemperatureC(lot as Parameters<typeof lotBinTemperatureC>[0]),
+              : lotBinTemperatureC(
+                  lot as Parameters<typeof lotBinTemperatureC>[0],
+                ),
             lot?.wetHoldingHours ?? 0,
           );
           const mycotoxinSuspect = mycotoxinRisk >= 50;
@@ -432,6 +427,8 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               ? 'sample'
               : ((lot?.grade as string | null | undefined) ?? undefined),
             marketPriceCentsPerUnit: price,
+            counterpartyScore: destStanding.score,
+            deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
           });
           const effectivePrice = Math.max(
             1,
@@ -498,9 +495,9 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   dryingFeeCents,
                   scaleSettlement.paidQuantityBu,
                 );
-          let soldState = recordSaleReputation(
+          let soldState = recordBuyerSale(
             result.state,
-            'elevator',
+            deliveryDest,
             result.revenueCents,
           );
           // Tool-layer friction: spread + fee + slippage reduce proceeds.
@@ -639,6 +636,10 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               frictionCents: friction.totalCents,
               netRevenueCents:
                 result.revenueCents - queueCostCents - friction.totalCents,
+              deliveryEnforcementEnabled: enforceDelivery,
+              ...(input['enforceDelivery'] === false && enforceDelivery
+                ? { ignoredArgs: ['enforceDelivery'] }
+                : {}),
               ...(enforceDelivery
                 ? {
                     buyer: deliveryDest,

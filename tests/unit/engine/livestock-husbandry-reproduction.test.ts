@@ -149,7 +149,7 @@ describe('AI and conception are a real decision', () => {
     const bred = manageLivestock(
       state,
       { action: 'breed', herdId: herd.id, gestationDays: 283 },
-      { catalog, seed: SEED },
+      { catalog, seed: 'natural-ok' },
     );
     expect(bred.code).toBe('OK');
     expect((bred.data as { method: string }).method ?? 'natural').not.toBe(
@@ -248,7 +248,7 @@ describe('dystocia and the calving-jack-vs-vet branch', () => {
         sireId: 'S-HEAVY',
         sireBirthWeightKg: 60,
       },
-      { catalog, seed: SEED },
+      { catalog, seed: 'natural-ok' },
     );
     expect(bred.code).toBe('OK');
     expect((bred.data as { dystociaSeverity: string }).dystociaSeverity).toBe(
@@ -313,7 +313,7 @@ describe('farrowing creep discipline', () => {
       const bred = manageLivestock(
         micro.state,
         { action: 'breed', herdId: herd.id, gestationDays: 114 },
-        { catalog, seed: SEED },
+        { catalog, seed: 'natural-ok' },
       );
       expect(bred.code).toBe('OK');
       return {

@@ -10,6 +10,7 @@ import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
 import { manageApiaryUpkeep, planHiveMove } from './registry-apiary-upkeep.ts';
 
 import {
+  manageBeesCleanStorage,
   manageBeesExtraction,
   manageBeesFeed,
   manageBeesForage,
@@ -23,6 +24,7 @@ import {
   manageBeesTreat,
   manageBeesWater,
 } from './registry-livestock-bees-actions.ts';
+
 declare module '../../engine/state/types.ts' {
   interface ExtendedSystemsState {
     /** Monotonic high-water mark for apiary colony ids after losses. */
@@ -30,7 +32,10 @@ declare module '../../engine/state/types.ts' {
   }
 }
 
-function nextColonyId(state: FarmState): { readonly id: string; readonly highWater: number } {
+function nextColonyId(state: FarmState): {
+  readonly id: string;
+  readonly highWater: number;
+} {
   const fromIds = state.apiary.reduce((highest, entry) => {
     const match = /^B-(\d+)$/.exec(entry.colony.id);
     const sequence = match?.[1] === undefined ? 0 : Number(match[1]);
@@ -97,6 +102,9 @@ export function manageBees(
 
   if (action === 'storage' || action === 'dry_storage')
     return manageBeesStorage(state, input, context);
+
+  if (action === 'clean_storage' || action === 'ventilate_storage')
+    return manageBeesCleanStorage(state, input, context);
 
   if (action === 'forage' || action === 'forage_report')
     return manageBeesForage(state, input, context);

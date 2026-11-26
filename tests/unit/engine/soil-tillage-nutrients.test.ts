@@ -25,6 +25,7 @@ import {
   stoneBruiseDockagePct,
   stoneDamageProbability,
 } from '../../../src/farmbench/engine/soil.ts';
+import { LIME_STALE_DAYS_WITHIN_HORIZON } from '../../../src/farmbench/engine/soil-grading.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   establishmentBonusPct,
@@ -572,7 +573,9 @@ describe('lime legacy path and stale status', () => {
             clockDay: 100,
           });
           expect(outcome.seasonsSinceApplication).toBe(gapYears);
-          if (gapYears >= 3 && !retested) {
+          const pastWindow =
+            gapYears * 365 >= LIME_STALE_DAYS_WITHIN_HORIZON || gapYears >= 3;
+          if (pastWindow && !retested) {
             expect(outcome.stale).toBe(true);
             expect(outcome.ceilingDragRetained).toBe(true);
           } else {

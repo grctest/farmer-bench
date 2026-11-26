@@ -1,2 +1,2 @@
-v6:baa2e41387c7467da1a73c08a04de817b78ce6c3
-{"path":"src/farmbench/tools/registry/field-work.ts","symbols":[{"name":"fieldWorkToolEntries","kind":"const","startLine":85,"endLine":1336,"signature":"const fieldWorkToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.5852539999978035,"hashMs":0.07366900000124588,"cacheReadMs":2.4319800000012037,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":6.7046899999986636}}
+v6:4430dc87a31fe68a36bfe4f8b2e5c8cb27981c5e
+{"path":"src/farmbench/tools/registry/field-work.ts","symbols":[{"name":"fieldWorkToolEntries","kind":"const","startLine":86,"endLine":1338,"signature":"const fieldWorkToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.4407890000002226,"hashMs":0.06693900000027497,"cacheReadMs":1.9537319999999454,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":6.681574000000182}}

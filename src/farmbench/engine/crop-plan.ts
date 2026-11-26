@@ -186,12 +186,15 @@ export function cropPlanLedgerVariance(
   const budget = cropPlanBudget(plan);
   const postings = state.ledger.postings;
   const realizedCostCents = postings
-    .filter(
-      (posting) =>
-        posting.memo.includes(plan.fieldId) &&
-        posting.direction === 'debit',
-    )
-    .reduce((sum, posting) => sum + posting.amountCents, 0);
+    .filter((posting) => posting.memo.includes(plan.fieldId))
+    .reduce(
+      (sum, posting) =>
+        sum +
+        posting.entries
+          .filter((entry) => entry.direction === 'debit')
+          .reduce((total, entry) => total + entry.amountCents, 0),
+      0,
+    );
   const realizedLotValueCents = state.inventory
     .filter((lot) => lot.productId === plan.cropId)
     .reduce((sum, lot) => sum + lot.valueCents, 0);

@@ -66,7 +66,7 @@ function stats(samples: number[]): {
 }
 
 /** Builds deterministic stub rasters procedurally (no in-repo binary). */
-function buildRasters(seed: string): Float32Array[] {
+function buildRasters(seedKey: string): Float32Array[] {
   const rasters: Float32Array[] = [];
   for (let fieldIndex = 0; fieldIndex < FIELDS; fieldIndex += 1) {
     const raster = new Float32Array(CELLS_PER_FIELD * LAYERS);
@@ -74,7 +74,7 @@ function buildRasters(seed: string): Float32Array[] {
       // Addressed draws only (field, chunk, cell) — never iteration-consumed.
       const chunk = Math.floor(cellIndex / (64 * 64)) % 256;
       const draw = uniform(
-        seed,
+        seedKey,
         cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
         `bench|field-${fieldIndex}|chunk-${chunk}`,
@@ -88,11 +88,11 @@ function buildRasters(seed: string): Float32Array[] {
 }
 
 /** Build herd. */
-function buildHerd(seed: string): Float64Array {
+function buildHerd(seedKey: string): Float64Array {
   const weights = new Float64Array(HERD);
   for (let cellIndex = 0; cellIndex < HERD; cellIndex += 1) {
     const draw = uniform(
-      seed,
+      seedKey,
       'herd.individual',
       1,
       `bench|herd-0|head-${cellIndex}`,
@@ -104,9 +104,12 @@ function buildHerd(seed: string): Float64Array {
 }
 
 /** One synthetic Night-close: weighted cell sum + herd mean (SoA, no alloc). */
-function syntheticTick(rasters: Float32Array[], herd: Float64Array): number {
+function syntheticTick(
+  rasterLayers: Float32Array[],
+  herdWeights: Float64Array,
+): number {
   let acc = 0;
-  for (const raster of rasters) {
+  for (const raster of rasterLayers) {
     // Stride by layer to mimic multi-layer close.
     for (let cellIndex = 0; cellIndex < raster.length; cellIndex += 3) {
       acc +=
@@ -116,10 +119,10 @@ function syntheticTick(rasters: Float32Array[], herd: Float64Array): number {
     }
   }
   let herdSum = 0;
-  for (let headIndex = 0; headIndex < herd.length; headIndex += 1) {
-    herdSum += herd[headIndex] ?? 0;
+  for (let headIndex = 0; headIndex < herdWeights.length; headIndex += 1) {
+    herdSum += herdWeights[headIndex] ?? 0;
   }
-  return acc / (CELLS_PER_FIELD * FIELDS) + herdSum / herd.length / 1000;
+  return acc / (CELLS_PER_FIELD * FIELDS) + herdSum / herdWeights.length / 1000;
 }
 
 const ticks = Number(parseArg('--ticks', '40'));

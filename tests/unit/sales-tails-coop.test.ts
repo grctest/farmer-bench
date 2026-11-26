@@ -1,0 +1,124 @@
+/** Seeded co-op delivery and direct-standing counterfactuals. */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import {
+  COOP_EQUITY_HAIRCUT_PCT,
+  coopEquityFromState,
+} from '../../src/farmbench/engine/coop.ts';
+import {
+  directDeliveryOutcome,
+  directStandingDelta,
+} from '../../src/farmbench/engine/direct-channels.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import { communityToolEntries } from '../../src/farmbench/tools/registry/community.ts';
+
+const catalog = await loadCatalogBundle();
+
+function coopState(): FarmState {
+  const base = buildStartingState(catalog);
+  return {
+    ...base,
+    market: {
+      ...(base.market ?? {}),
+      pricesCents: { ...(base.market?.pricesCents ?? {}), corn: 500 },
+    },
+    extendedSystems: {
+      ...base.extendedSystems,
+      coop: { equityCents: 100_000, membershipShares: 1 },
+    },
+    inventory: [
+      ...base.inventory,
+      {
+        id: 'L-TAILS-COOP',
+        productId: 'corn',
+        quantity: 100,
+        unit: 'bu' as const,
+        valueCents: 50_000,
+        grade: 'US No. 1',
+        moisturePct: 14,
+      },
+    ],
+  };
+}
+
+function deliver(state: FarmState, args: unknown) {
+  const entry = communityToolEntries.find(
+    (item) => item.tool.name === 'deliver_to_coop',
+  );
+  if (entry === undefined) throw new Error('deliver_to_coop is missing');
+  return entry.tool.invoke(state, args, { catalog });
+}
+
+describe('sales tails: co-op and direct standing', () => {
+  test('direct standing comes from real delivery outcomes', () => {
+    const state = coopState();
+    const onTime = directDeliveryOutcome(state, 'direct_csa', 100);
+    expect(onTime.deliveredOnTime).toBe(true);
+    expect(directStandingDelta(onTime.fulfilled, onTime.deliveredOnTime)).toBe(
+      2,
+    );
+
+    const missed: FarmState = {
+      ...state,
+      programsState: {
+        applications: state.programsState?.applications ?? [],
+        funds: { 'delivery_miss:direct_csa': 100 },
+      },
+    };
+    const late = directDeliveryOutcome(missed, 'direct_csa', 100);
+    expect(late.deliveredOnTime).toBe(false);
+    expect(directStandingDelta(late.fulfilled, late.deliveredOnTime)).toBe(-2);
+
+    const empty = directDeliveryOutcome(state, 'direct_csa', 0);
+    expect(directStandingDelta(empty.fulfilled, empty.deliveredOnTime)).toBe(
+      -8,
+    );
+  });
+
+  test('co-op delivery credits patronage and raises delivery standing', () => {
+    const state = coopState();
+    const result = deliver(state, { lotId: 'L-TAILS-COOP', bushels: 100 });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      standing: number;
+      standingDelta: number;
+      patronageCents: { cashCents: number; equityCents: number };
+      coopEquity: { equityCents: number; valueCents: number };
+    };
+    expect(data.standing).toBe(72);
+    expect(data.standingDelta).toBe(2);
+    expect(
+      data.patronageCents.cashCents + data.patronageCents.equityCents,
+    ).toBe(500);
+    expect(result.state.extendedSystems?.coop?.equityCents).toBe(
+      100_000 + data.patronageCents.equityCents,
+    );
+    expect(result.state.finance.cashCents).toBe(
+      state.finance.cashCents + 50_000 + data.patronageCents.cashCents,
+    );
+    expect(data.coopEquity.valueCents).toBe(
+      Math.round(data.coopEquity.equityCents * (1 - COOP_EQUITY_HAIRCUT_PCT)),
+    );
+  });
+
+  test('co-op delivery rejects oversized lots and missing membership', () => {
+    const state = coopState();
+    const oversized = deliver(state, {
+      lotId: 'L-TAILS-COOP',
+      bushels: 101,
+    });
+    expect(oversized.code).toBe('INSUFFICIENT_INVENTORY');
+    expect(oversized.state).toBe(state);
+    const { coop: _coop, ...withoutCoop } = state.extendedSystems ?? {};
+    const notMember = deliver(
+      { ...state, extendedSystems: withoutCoop },
+      { lotId: 'L-TAILS-COOP', bushels: 10 },
+    );
+    expect(notMember.code).toBe('PRECONDITION_FAILED');
+    expect((notMember.data as { enablingTool: string }).enablingTool).toBe(
+      'join_coop',
+    );
+    expect(coopEquityFromState(notMember.state).valueCents).toBe(0);
+  });
+});

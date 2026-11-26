@@ -194,10 +194,12 @@ describe('v3 owner-wave regression', () => {
     const first = await invokeTool(session, 'run_herd_diagnostic', {
       herdId,
       kind: 'preg_check',
+      allowEarly: true,
     });
     const second = await invokeTool(session, 'run_herd_diagnostic', {
       herdId,
       kind: 'preg_check',
+      allowEarly: true,
     });
     expect(first.code).toBe('OK');
     expect(second.code).toBe('OK');

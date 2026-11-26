@@ -461,9 +461,16 @@ export function ledgerBreedingCandidates(input: {
 }): {
   readonly sires: BreedingCandidate[];
   readonly dams: BreedingCandidate[];
+  readonly hypotheticalSires: BreedingCandidate[];
+  readonly hypotheticalDams: BreedingCandidate[];
+  readonly source: 'ledger';
 } {
-  const sires = [...(input.overrides?.sires ?? [])];
-  const dams = [...(input.overrides?.dams ?? [])];
+  // Caller-declared candidates are hypothetical only: their self-reported
+  // EPDs can never shift a recommendation away from ledger truth.
+  const hypotheticalSires = [...(input.overrides?.sires ?? [])];
+  const hypotheticalDams = [...(input.overrides?.dams ?? [])];
+  const sires: BreedingCandidate[] = [];
+  const dams: BreedingCandidate[] = [];
   const clockOrdinal = input.clock.yearIndex * 365 + input.clock.day;
   for (const record of input.records) {
     if (
@@ -492,7 +499,13 @@ export function ledgerBreedingCandidates(input: {
       epds: (record.epds as ExpectedProgenyDifferences | undefined) ?? {},
     });
   }
-  return { sires, dams };
+  return {
+    sires,
+    dams,
+    hypotheticalSires,
+    hypotheticalDams,
+    source: 'ledger',
+  };
 }
 
 export function replacementTargetForHerd(input: {

@@ -10,6 +10,7 @@ import {
   fuelDeliveryCostCents,
   fullConditionValueCents,
   lowFuelReserveObservation,
+  realisticResaleValueCents,
   withRecomputedResale,
 } from '../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../src/farmbench/engine/machinery-system.ts';
@@ -241,9 +242,8 @@ describe('tool and system reads', () => {
     if (machine === undefined) throw new Error('no fixture machine');
     const worn = withRecomputedResale({ ...machine, condition: 50 }, 51);
     expect(worn.condition).toBe(51);
-    expect(worn.resaleValueCents).toBe(
-      Math.round((fullConditionValueCents(machine) * 51) / 100),
-    );
+    expect(worn.fullConditionValueCents).toBe(fullConditionValueCents(machine));
+    expect(worn.resaleValueCents).toBe(realisticResaleValueCents(machine, 51));
   });
 
   test('the machinery system floors burn at the reserve and alerts', () => {

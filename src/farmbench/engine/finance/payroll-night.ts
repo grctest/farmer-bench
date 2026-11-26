@@ -52,8 +52,16 @@ export function payrollPenaltyNight(
           type: 'post',
           memo: `Unfiled labour obligation: ${requirement.id}`,
           entries: [
-            { accountId: 'fines', direction: 'debit', amountCents: chargeCents },
-            { accountId: 'cash', direction: 'credit', amountCents: chargeCents },
+            {
+              accountId: 'fines',
+              direction: 'debit',
+              amountCents: chargeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: chargeCents,
+            },
           ],
         },
       ],

@@ -60,7 +60,8 @@ describe('w2 nutrition regressions', () => {
     expect(feedAlert).toBeDefined();
     expect(feedAlert?.severity).toBe('high');
     expect(feedAlert?.kind).toBe('event');
-    expect(feedAlert?.enablingTool).toBe('feed_livestock');
+    expect(feedAlert?.enablingTool).toBe('manage_livestock');
+    expect((feedAlert as { action?: string } | undefined)?.action).toBe('feed');
 
     const covered = stateWith({
       id: 'H-OK',

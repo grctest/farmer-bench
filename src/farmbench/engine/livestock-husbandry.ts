@@ -11,6 +11,7 @@
  */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { pairedDisposalClear } from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
   nearestSensitiveNeighbour,
@@ -284,10 +285,16 @@ export function herdDiscipline(
 
   // Thermal micro-environments.
   if (
-    herd.brooderTempC !== undefined &&
+    (herd.brooderTempC !== undefined ||
+      (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 21)) &&
     (herd.speciesId === 'broiler' || herd.speciesId === 'layer')
   ) {
-    const brooder = assessBrooder(herd.brooderTempC, herd.daysSinceBirth ?? 0);
+    const brooderTempC =
+      herd.brooderTempC ??
+      weather.tMaxC -
+        BROODER_AMBIENT_DRIFT_C_PER_TICK *
+          Math.min(4, herd.daysSinceBirth ?? 4);
+    const brooder = assessBrooder(brooderTempC, herd.daysSinceBirth ?? 0);
     if (brooder.code !== 'BROODER_OK') {
       healthPenalty += brooder.healthPenalty;
       mortalityRate += brooder.mortalityRate;
@@ -322,13 +329,13 @@ export function herdDiscipline(
   // winterisation event state) already cuts intake in the tick; here intake
   // loss is logged as the leading indicator before health moves.
   if (herd.waterQuality !== undefined) {
-    const frozenShare = waterFreezeFraction(
-      weather.tMinC,
-      herd.waterQuality.heated === true,
-    );
-    if (frozenShare > 0.5) {
+    const heated = effectiveWaterHeated({ herd });
+    const frozenShare = waterFreezeFraction(weather.tMinC, heated);
+    if (frozenShare > 0) {
       notices.push(
-        'water frozen solid: intake falls today, health follows tomorrow',
+        frozenShare > 0.5
+          ? 'water frozen solid: intake falls today, health follows tomorrow'
+          : 'freeze watch: unheated troughs are icing over, post a heater before intake drops',
       );
     }
   }
@@ -361,7 +368,7 @@ export function herdDiscipline(
         : null;
     const beddingDry =
       lastBeddingOrdinal !== null &&
-      input.clockOrdinal - lastBeddingOrdinal <= 7;
+      input.clockOrdinal - lastBeddingOrdinal <= BEDDING_DRY_DAYS;
     const coldWet = assessColdWetNewborn({
       shelterKind: herd.shelterKind ?? 'open',
       beddingDry,
@@ -382,6 +389,18 @@ export function herdDiscipline(
       }
       notices.push(coldWet.note);
     }
+  }
+
+  const shortfall = winterBeddingShortfall({
+    speciesId: herd.speciesId,
+    beddingAgeDays: beddingAgeDays(herd, input.clockOrdinal),
+    tMinC: weather.tMinC,
+  });
+  if (shortfall.active) {
+    healthPenalty += WINTER_BEDDING_SHORTFALL_HEALTH;
+    gainMultiplier *= WINTER_BEDDING_SHORTFALL_OUTPUT;
+    yieldMultiplier *= WINTER_BEDDING_SHORTFALL_OUTPUT;
+    notices.push(shortfall.note ?? 'winter bedding shortfall');
   }
 
   // Heat stress: intake slides from 32 C before mortality bands bite.
@@ -495,6 +514,87 @@ export interface ParasiteProgrammeInput {
   readonly currentDay?: number | undefined;
   /** Recent shearing (sheep-gated tick relief; ignored for other species). */
   readonly shornSheep?: boolean;
+}
+
+/** Days a bedding refresh stays dry; shared by cold-wet and care readouts. */
+export const BEDDING_DRY_DAYS = 7;
+/** Daily brooder drift toward ambient when no heat source is posted (C). */
+export const BROODER_AMBIENT_DRIFT_C_PER_TICK = 0.5;
+/** Winter bedding-shortfall health debit for ruminants (points/tick). */
+export const WINTER_BEDDING_SHORTFALL_HEALTH = 0.4;
+/** Winter bedding-shortfall output debit for ruminants. */
+export const WINTER_BEDDING_SHORTFALL_OUTPUT = 0.9;
+
+/** Inputs to the single effective-heating decision for stock water. */
+export interface EffectiveWaterHeatingInput {
+  readonly herd: Pick<HerdState, 'id' | 'waterQuality'>;
+  readonly housing?: {
+    readonly paddocks?: readonly { readonly waterHeated?: boolean }[];
+  } | null;
+  readonly waterOps?: {
+    readonly heatedTroughs?: readonly string[];
+  } | null;
+}
+
+/**
+ * One heating authority shared by grazing and the live tick: a trough is
+ * protected when the herd heater, a housing paddock heater or the water-ops
+ * heated-trough list marks it warm.
+ */
+export function effectiveWaterHeated(
+  input: EffectiveWaterHeatingInput,
+): boolean {
+  return (
+    input.herd.waterQuality?.heated === true ||
+    (input.housing?.paddocks ?? []).some(
+      (paddock) => paddock.waterHeated === true,
+    ) ||
+    (input.waterOps?.heatedTroughs ?? []).includes(input.herd.id)
+  );
+}
+
+/** True when the species carries the winter bedding burden. */
+function beddingSensitiveRuminant(speciesId: string): boolean {
+  return (
+    speciesId === 'sheep' ||
+    speciesId === 'beef_cow_calf' ||
+    speciesId === 'dairy_cow'
+  );
+}
+
+/** Days since the last recorded bedding refresh, or null when never bedded. */
+export function beddingAgeDays(
+  herd: Pick<HerdState, 'care'>,
+  clockOrdinal: number,
+): number | null {
+  const yearIndex = herd.care?.lastBeddingYearIndex;
+  const day = herd.care?.lastBeddingDay;
+  if (yearIndex === undefined || day === undefined) return null;
+  const age = clockOrdinal - (yearIndex * 365 + day);
+  return age >= 0 ? age : null;
+}
+
+/**
+ * Winter bedding shortfall for a ruminant herd: stale bedding in freezing
+ * weather costs health and output even when no newborn cohort is present.
+ */
+export function winterBeddingShortfall(input: {
+  readonly speciesId: string;
+  readonly beddingAgeDays: number | null;
+  readonly tMinC: number;
+}): { readonly active: boolean; readonly note: string | null } {
+  if (
+    !beddingSensitiveRuminant(input.speciesId) ||
+    input.tMinC >= 0 ||
+    input.beddingAgeDays === null ||
+    input.beddingAgeDays <= BEDDING_DRY_DAYS
+  ) {
+    return { active: false, note: null };
+  }
+  return {
+    active: true,
+    note: 'winter bedding shortfall: wet lying area pulls condition off ruminants',
+  };
 }
 
 /** FEC validity window (days): blind drenching past this is resistance farming. */
@@ -1023,23 +1123,28 @@ export function disposalClock(input: {
       note: 'no deaths on record: routine disposal duty',
     };
   }
-  const latestDeath = Math.max(...input.deathOrdinals);
-  const disposedAfter = input.disposeOrdinals.some(
-    (ordinal) => ordinal >= latestDeath,
+  const pairing = pairedDisposalClear(
+    input.deathOrdinals,
+    input.disposeOrdinals,
   );
-  const daysSinceDeath = Math.max(
-    0,
-    Math.round((input.clockOrdinal - latestDeath) * 6) / 6,
-  );
-  if (disposedAfter) {
+  if (pairing.remainingDeaths.length === 0) {
+    const latestDeath = Math.max(...input.deathOrdinals);
     return {
       code: 'DISPOSAL_OK',
       fineCents: 0,
-      daysSinceDeath,
+      daysSinceDeath: Math.max(
+        0,
+        Math.round((input.clockOrdinal - latestDeath) * 6) / 6,
+      ),
       note: 'dead stock removed inside the window',
     };
   }
-  const hoursElapsed = (input.clockOrdinal - latestDeath) * 24;
+  const outstandingDeath = Math.max(...pairing.remainingDeaths);
+  const daysSinceDeath = Math.max(
+    0,
+    Math.round((input.clockOrdinal - outstandingDeath) * 6) / 6,
+  );
+  const hoursElapsed = (input.clockOrdinal - outstandingDeath) * 24;
   const severity =
     input.conditionSeverity ??
     (input.healthPct === undefined && input.diseaseSeverity === undefined
@@ -1101,16 +1206,17 @@ export function staleDisposalClock(
     .filter((movement) => movement.kind === 'death')
     .map((movement) => movement.yearIndex * 365 + movement.day);
   if (deathOrdinals.length === 0) return null;
-  const latestDeath = Math.max(...deathOrdinals);
   const disposeOrdinals = (herd.care?.recentTasks ?? [])
     .filter((task) => task.task === 'dispose')
     .map((task) => task.yearIndex * 365 + task.day);
-  if (disposeOrdinals.some((ordinal) => ordinal >= latestDeath)) return null;
+  const pairing = pairedDisposalClear(deathOrdinals, disposeOrdinals);
+  if (pairing.remainingDeaths.length === 0) return null;
+  const outstandingDeath = Math.max(...pairing.remainingDeaths);
   const daysSinceDeath = Math.max(
     0,
-    Math.round((clockOrdinal - latestDeath) * 6) / 6,
+    Math.round((clockOrdinal - outstandingDeath) * 6) / 6,
   );
-  const hoursElapsed = (clockOrdinal - latestDeath) * 24;
+  const hoursElapsed = (clockOrdinal - outstandingDeath) * 24;
   const severity = deadStockConditionSeverity({
     healthPct: herd.healthPct,
     diseaseSeverity: herd.disease?.severity,

@@ -29,19 +29,20 @@ describe('apiary pollination contracts', () => {
     expect(listed.data).toMatchObject({
       offers: [
         {
-          offerId: 'POLL-0-60-240',
-          yearIndex: 0,
+          offerId: 'POLL-1-60-240',
+          yearIndex: 1,
           startDay: 60,
           endDay: 240,
           feeCentsPerHive: 7_750,
           maxHives: 1,
+          settlementRisk: 'nectar season fallback',
         },
       ],
     });
 
     const tooMany = manageApiaryContracts(
       established.state,
-      { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 2 },
+      { action: 'accept_contract', offerId: 'POLL-1-60-240', hiveCount: 2 },
       context,
     );
     expect(tooMany.code).toBe('VALIDATION_ERROR');
@@ -49,12 +50,12 @@ describe('apiary pollination contracts', () => {
 
     const accepted = manageApiaryContracts(
       established.state,
-      { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
+      { action: 'accept_contract', offerId: 'POLL-1-60-240', hiveCount: 1 },
       context,
     );
     expect(accepted.code).toBe('OK');
     expect(accepted.state.apiaryContracts?.[0]).toMatchObject({
-      id: 'POLL-0-60-240',
+      id: 'POLL-1-60-240',
       feeCentsPerHive: 7_750,
       colonyIds: ['B-001'],
       status: 'accepted',
@@ -90,9 +91,7 @@ describe('apiary pollination contracts', () => {
       { action: 'offers' },
       context,
     );
-    expect(nextSeason.data).toMatchObject({
-      offers: [{ offerId: 'POLL-1-60-240', yearIndex: 1 }],
-    });
+    expect(nextSeason.data).toMatchObject({ offers: [] });
   });
 
   test('offers the next crop-year window after the current window has started', () => {
@@ -112,7 +111,17 @@ describe('apiary pollination contracts', () => {
       { catalog },
     );
     expect(listed.data).toMatchObject({
-      offers: [{ offerId: 'POLL-1-60-240', yearIndex: 1 }],
+      offers: [
+        {
+          offerId: 'POLL-0-60-240',
+          yearIndex: 0,
+          startDay: 60,
+          endDay: 240,
+          feeCentsPerHive: 7_750,
+          maxHives: 1,
+          settlementRisk: 'nectar season fallback',
+        },
+      ],
     });
   });
 

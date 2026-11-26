@@ -269,9 +269,24 @@ export function finishedGoodSaleGate(
   if (batch?.sourceLotId === undefined || !traceabilityComplete(lot)) {
     return 'TRACEABILITY_INCOMPLETE';
   }
+  const sourceLot = state.inventory.find(
+    (candidate) => candidate.id === batch.sourceLotId,
+  );
+  const sourceHerdId = (
+    sourceLot as { readonly sourceHerdId?: unknown } | undefined
+  )?.sourceHerdId;
+  const sourceHerdIds =
+    typeof sourceHerdId === 'string' && sourceHerdId.length > 0
+      ? [sourceHerdId]
+      : [];
   if (
     (batch.sourceWithdrawalUntilTick ?? 0) > clock.ticks ||
-    matchingWithdrawalActive(state.livestock, lot.productId, clock.ticks)
+    matchingWithdrawalActive(
+      state.livestock,
+      lot.productId,
+      clock.ticks,
+      sourceHerdIds,
+    )
   ) {
     return 'WITHDRAWAL_ACTIVE';
   }
@@ -540,7 +555,7 @@ export function processValueAddedBatch(
             valueCents: outputValueCents,
             grade: profile.grade,
             processedFromLotId: source.id,
-          },
+          } as InventoryLotState,
         ],
         ledger,
         finance: {

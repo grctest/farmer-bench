@@ -1311,6 +1311,21 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     testId: 'enterprise-scope-all',
     owner: 'tools',
   },
+  {
+    constantId: 'fish-cents-per-lb',
+    source: 'internal_aquaculture_price_model',
+    citation:
+      'published provisional aquaculture price; catalog price authority',
+    tolerancePct: 15,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'cents/lb',
+    edition: 'catalog review (2026-11-25); no sourced market series supplied',
+    applicableRange: 'central Iowa farm-raised fish lots, USD cents per pound',
+    testId: 'fish-price-band',
+    owner: 'animal-enterprises',
+  },
 ];
 
 /**
@@ -1375,6 +1390,7 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
   'tile-drainage-coefficient-mm-day',
   'fall-anhydrous-max-soil-temp-c',
   'pasture-growth-kg-ha-day',
+  'fish-cents-per-lb',
   'driver-nav-band-ratio',
   'mature-soybean-moisture-model',
   'options-average-premium-pct',

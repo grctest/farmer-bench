@@ -445,7 +445,7 @@ export function pendingPledgeFor(
 }
 
 /** Funds key recording a posted payoff for a collateral id. */
-export function lienPayoffKey(collateralId: string): string {
+function lienPayoffKey(collateralId: string): string {
   if (collateralId.trim().length === 0) {
     throw new RangeError('collateral id must not be blank');
   }
@@ -483,11 +483,11 @@ export function resolveCollateralValueCents(
   const structure = (state.structures ?? []).find(
     (candidate) => candidate.id === collateralId,
   );
-  const lot = state.inventory.find((candidate) => candidate.id === collateralId);
+  const lot = state.inventory.find(
+    (candidate) => candidate.id === collateralId,
+  );
   const derived =
-    machine?.resaleValueCents ??
-    structure?.resaleValueCents ??
-    lot?.valueCents;
+    machine?.resaleValueCents ?? structure?.resaleValueCents ?? lot?.valueCents;
   return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
     ? Math.round(derived)
     : null;

@@ -209,9 +209,14 @@ describe('v3: collateral, lag and step-up wiring', () => {
 
   test('pledged collateral extends the operating-line draw cap', () => {
     const base = baseState();
-    const withPledge = withPrograms(base, ['collateral_pledge:asset'], {
-      'collateral_value:asset': 1_000_000,
-    });
+    const machine = base.machinery.machines.find(
+      (candidate) => candidate.resaleValueCents >= 1_000_000,
+    );
+    if (machine === undefined)
+      throw new TypeError('missing collateral machine');
+    const withPledge = withPrograms(base, [
+      `collateral_pledge:${machine.machineId}`,
+    ]);
     const before = borrowOperatingLine(base, 1);
     expect(before.finance.debtCents).toBe(1);
     const expanded = borrowOperatingLine(

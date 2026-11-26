@@ -144,7 +144,14 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
                 forageKgHa: field.forageKgHa ?? 0,
                 nitrogenCreditKgHa: profile?.nitrogenCreditKgHa ?? 0,
                 restDays,
-                parasiteLoad: field.coverGrazingPaddock?.parasiteLoad ?? 0,
+                parasiteLoad:
+                  (
+                    field as typeof field & {
+                      readonly coverGrazingPaddock?: {
+                        readonly parasiteLoad?: number;
+                      };
+                    }
+                  ).coverGrazingPaddock?.parasiteLoad ?? 0,
                 minimumTerminationAgeDays: INTERCROP_MIN_TERMINATION_AGE_DAYS,
                 terminationEligible: coverTerminationReady(field, state.clock),
                 qualityFactor: intercropFactor(field, state.clock),

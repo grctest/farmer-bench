@@ -27,8 +27,8 @@ import {
 import {
   computeDetailedNav,
   forcedLiquidationBreakdown,
-  reconcileNavBreakdown,
   type NavBreakdown,
+  reconcileNavBreakdown,
 } from '../../engine/scoring.ts';
 import {
   dailyDenitrificationLossKgHa,
@@ -153,13 +153,6 @@ const getStorageStatus: OrderedToolDefinition = {
         airTemperatureC = 20;
         relativeHumidityPct = 65;
       }
-      const requestedTemperature = input['grainTemperatureC'];
-      if (
-        typeof requestedTemperature === 'number' &&
-        Number.isFinite(requestedTemperature)
-      ) {
-        airTemperatureC = Math.min(60, Math.max(-40, requestedTemperature));
-      }
       const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
         airTemperatureC,
         relativeHumidityPct,
@@ -172,6 +165,9 @@ const getStorageStatus: OrderedToolDefinition = {
           relativeHumidityPct,
           equilibriumMoisturePct,
           mycotoxinSampleGradeThreshold: SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+          ...(input['grainTemperatureC'] === undefined
+            ? {}
+            : { ignoredArgs: ['grainTemperatureC'] }),
           lots: preSaleStorageRiskView(lots, airTemperatureC).map((lot) => ({
             ...lot,
             equilibriumMoisturePct:
@@ -525,6 +521,7 @@ function navComponents(nav: NavBreakdown): Record<string, number> {
     structures: nav.structures,
     livestock: nav.livestock,
     apiary: nav.apiary,
+    weanedHeadPremium: nav.weanedHeadPremium ?? 0,
     growingCrops: nav.growingCrops,
     perennialStands: nav.perennialStands,
     land: nav.land,

@@ -2,6 +2,7 @@
 // @lat: [[crops#Orchard and perennial husbandry]]
 import {
   establishBlock,
+  FAST_BEARING_PERENNIAL_PROVISIONAL,
   harvestBlock,
   isPerennialCropId,
   isTrainingSystem,
@@ -61,7 +62,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'establish_perennial_block',
       phase: 'M/A/E',
       description:
-        'Establish a priced apple, grape, peach or cherry block with a training system. Orchard ids are block-level and never enter the annual crop catalog.',
+        'Establish a priced apple, grape, peach, cherry or first-year-bearing strawberry block with a training system. Orchard ids are block-level and never enter the annual crop catalog.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -72,7 +73,15 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           'training_system',
         );
         if (!isPerennialCropId(cropId) || !isTrainingSystem(trainingSystem)) {
-          return { state, code: 'UNKNOWN_PRODUCT', data: { cropId } };
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: {
+              cropId,
+              validKinds: Object.keys(PERENNIAL_PROFILES),
+              trainingSystems: Object.keys(TRAINING_SYSTEM_FACTORS),
+            },
+          };
         }
         const result = establishBlock(
           state,
@@ -201,7 +210,13 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const yieldScore = numberArg(input, 'yieldScore', Number.NaN);
-        const next = recordBlockYield(state, fieldId, yieldScore, state.clock);
+        const next = recordBlockYield(
+          state,
+          fieldId,
+          yieldScore,
+          state.clock,
+          true,
+        );
         return {
           state: next,
           code: next === state ? 'PRECONDITION_FAILED' : 'OK',
@@ -267,6 +282,9 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               ),
               noMonetizationPath: profile.bearingAgeYears > 1,
               yearsToBearing: profile.bearingAgeYears,
+              ...(cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+                ? { provisional: FAST_BEARING_PERENNIAL_PROVISIONAL }
+                : {}),
               trainingSystems: Object.entries(TRAINING_SYSTEM_FACTORS).map(
                 ([system, factors]) => ({
                   system,

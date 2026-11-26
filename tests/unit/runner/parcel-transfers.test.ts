@@ -148,7 +148,12 @@ describe('parcel buy/sell and grazing leases (Plan 29 batch 6)', () => {
       rate_cents_per_acre: 5_000,
     });
     expect(grazed.code).toBe('OK');
-    expect(grazed.data).toMatchObject({ annualRentCents: 200_000 });
+    expect(grazed.data).toMatchObject({
+      annualRentCents: 980_000,
+      basis: 'per_acre',
+      acres: 40,
+      ignoredArgs: ['rateCentsPerAcre'],
+    });
   });
 });
 

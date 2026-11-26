@@ -184,6 +184,7 @@ export const ENV_READINESS_HANDLER_ARG_KEYS: readonly string[] = [
   'magnitude',
   'pasture_acres',
   'pastureAcres',
+  'verb',
 ];
 
 /** Handler keys closed by the v4 schema/cheat-sheet audit (`input-schema-fallbacks.json`). */
@@ -392,6 +393,13 @@ export const V6_HANDLER_ARG_KEYS: readonly string[] = [
   'strainFactor',
 ];
 
+/** Public `manage_livestock` action values added by the v6 wiring pass. */
+export const V6_MANAGE_LIVESTOCK_ACTION_KEYS: readonly string[] = [
+  'wean',
+  'manage_feed_safety',
+  'assess_copper_risk',
+];
+
 /** Broad closed key set used for generated-schema validation. */
 export const ALL_TOOL_ARG_KEYS: readonly string[] = [
   ...new Set([
@@ -565,14 +573,18 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
 /** Fallback argument keys for one tool, including the shared handler keys. */
 export function fallbackArgKeysFor(name: string): readonly string[] {
   const allowedPrices = PRICE_ARGS_USED_BY_TOOL[name] ?? [];
+  const isLivestock = name === 'manage_livestock';
   return [
     ...new Set([
       ...(TOOL_ARG_KEYS_BY_NAME[name] ?? ['action']),
       ...COMMON_TOOL_ARG_KEYS,
+      ...(isLivestock ? V6_MANAGE_LIVESTOCK_ACTION_KEYS : []),
     ]),
   ]
     .filter(
-      (key) => !REJECTED_PRICE_ARG_KEYS.has(key) || allowedPrices.includes(key),
+      (key) =>
+        (!REJECTED_PRICE_ARG_KEYS.has(key) || allowedPrices.includes(key)) &&
+        !(isLivestock && key === 'skill'),
     )
     .sort();
 }
@@ -651,6 +663,7 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
   'application_method',
   'beneficial',
   'task',
+  'verb',
 ]);
 
 /** Documented numeric arguments whose names lack a recognised numeric suffix. */

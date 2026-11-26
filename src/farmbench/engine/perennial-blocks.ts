@@ -14,6 +14,14 @@ import type { FieldState, PerennialBlockState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[crops#Orchard and perennial husbandry]]
+declare module './state/field-state.ts' {
+  interface PerennialYieldRecord {
+    /** Advisory caller observations never enter the biennial yield factor. */
+    readonly advisory?: boolean;
+  }
+}
+
+// @lat: [[crops#Orchard and perennial husbandry]]
 /** Published perennial profiles with provisional management bands. */
 export const PERENNIAL_PROFILES = {
   apple: {
@@ -80,6 +88,41 @@ export const PERENNIAL_PROFILES = {
     yieldLbPerAcreAtBearing: 10_000,
     priceCentsPerLb: 90,
   },
+  /**
+   * Deliberately one-year-bearing: the audit horizon cannot repay apple,
+   * grape, peach or cherry establishment, so a real in-window option is
+   * published instead of an arbitrary yield override on a juvenile block.
+   */
+  strawberry: {
+    label: 'Strawberry planting',
+    chillHours: 400,
+    dormantStartDay: 340,
+    dormantEndDay: 60,
+    thinStartDay: 90,
+    thinEndDay: 150,
+    bearingAgeYears: 1,
+    biennialStrength: 0.05,
+    targetCropLoadPct: 75,
+    establishmentCostCentsPerAcre: 600_000,
+    pruneCostCentsPerAcre: 12_000,
+    thinCostCentsPerAcre: 18_000,
+    yieldLbPerAcreAtBearing: 14_000,
+    priceCentsPerLb: 110,
+  },
+} as const;
+
+/**
+ * Provisional-binding disclosure for the one-year-bearing profile. The yield
+ * and price are tagged plan estimates, not a hidden source of free yield: the
+ * same quality, care-window and training factors govern every harvest.
+ */
+export const FAST_BEARING_PERENNIAL_PROVISIONAL = {
+  cropId: 'strawberry',
+  constantId: 'perennial-fast-bearing-yield-price',
+  owner: 'perennial-blocks',
+  issue: 'perennial-bearing-unverified',
+  limitation:
+    'First-year bearing and yield/price bands are plan-supplied provisional estimates pending a sourced variety trial; no multi-year profile is accelerated.',
 } as const;
 
 /** Published training systems for perennial blocks. */
@@ -359,6 +402,7 @@ export function recordBlockYield(
   fieldId: string,
   yieldScore: number,
   clock: SimClock,
+  advisory = false,
 ): FarmState {
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
@@ -378,7 +422,11 @@ export function recordBlockYield(
       ...block,
       yieldHistory: [
         ...block.yieldHistory,
-        { year: clock.yearIndex, score: Math.round(yieldScore * 100) / 100 },
+        {
+          year: clock.yearIndex,
+          score: Math.round(yieldScore * 100) / 100,
+          ...(advisory ? { advisory: true as const } : {}),
+        },
       ].slice(-MAX_BLOCK_YIELD_HISTORY),
     },
   };
@@ -602,7 +650,7 @@ export function perennialBlockFactor(
   if (load > profile.targetCropLoadPct) {
     factor *= 1 - Math.min(0.25, (load - profile.targetCropLoadPct) * 0.005);
   }
-  const history = block.yieldHistory;
+  const history = block.yieldHistory.filter((entry) => entry.advisory !== true);
   if (profile.biennialStrength > 0 && history.length >= 2) {
     const last = history.at(-1)?.score ?? 0;
     const mean =

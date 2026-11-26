@@ -8,6 +8,7 @@
  */
 
 import { compareCodeUnits } from '../core/canonical.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
@@ -27,6 +28,16 @@ export const NOTICE_TO_COMPLY_DAYS = 14;
 /** Hours within which a reportable spill must be contained and reported. */
 export const SPILL_RESPONSE_HOURS = 24;
 
+/** Provisional quantity at or above which a spill must be reported. */
+export const SPILL_REPORT_THRESHOLD_QUANTITY = 1;
+
+/** Whole hours between two clock stamps, used by the spill response gate. */
+export function spillHoursElapsed(from: SimClock, to: SimClock): number {
+  const ordinal = (clock: SimClock): number =>
+    clock.yearIndex * 365 + clock.day;
+  return Math.max(0, (ordinal(to) - ordinal(from)) * 24);
+}
+
 /** Published window for dead-stock disposal: 24 to 72 hours after death. */
 export const DEAD_STOCK_DEADLINE_MIN_HOURS = 24;
 /** Shared dead stock deadline max hours constant used across waste system calculations. */
@@ -45,6 +56,24 @@ export type WasteDutyKind =
   | 'dust_control'
   | 'well_decommission'
   | 'noxious_weeds';
+
+/** All published waste duties in a stable order for seeded inspection samples. */
+export const WASTE_DUTY_KINDS: readonly WasteDutyKind[] = [
+  'container_return',
+  'chemical_disposal',
+  'spill_cleanup',
+  'used_oil',
+  'tyres_batteries',
+  'plastic_twine',
+  'dead_stock',
+  'manure_storage',
+  'dust_control',
+  'well_decommission',
+  'noxious_weeds',
+];
+
+/** Published sample size for one Night waste inspection. */
+export const WASTE_INSPECTION_SAMPLE_SIZE = 3;
 
 /** Provisional cost bands in cents per occurrence, before any fine. */
 const DUTY_COST_CENTS: Record<WasteDutyKind, number> = {
@@ -300,7 +329,10 @@ export function advanceWasteNightTick(
         notices: [
           ...next.notices,
           {
-            id: `NOTICE-WASTE-MISSED-${clock.yearIndex}`,
+            id: uniqueNoticeId(
+              `NOTICE-WASTE-MISSED-${clock.yearIndex}`,
+              next.notices,
+            ),
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
@@ -356,7 +388,7 @@ export function advanceWasteNightTick(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-SPILL-${spill.id}`,
+          id: uniqueNoticeId(`NOTICE-SPILL-${spill.id}`, next.notices),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
@@ -364,7 +396,10 @@ export function advanceWasteNightTick(
           message: `Uncontained spill ${spill.id} penalized (${penalty}c)`,
         },
         {
-          id: `NOTICE-COMPLAINT-SPILL-${spill.id}`,
+          id: uniqueNoticeId(
+            `NOTICE-COMPLAINT-SPILL-${spill.id}`,
+            next.notices,
+          ),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,

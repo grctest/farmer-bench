@@ -89,8 +89,8 @@ describe('option settlement uses the engine mark', () => {
       string,
       unknown
     >;
-    expect(absurd['ignoredArgs']).toEqual(['underlyingPriceCents']);
-    expect(plain['ignoredArgs']).toEqual([]);
+    expect(absurd['ignoredArgs']).toEqual(['underlyingPriceCents', 'exercise']);
+    expect(plain['ignoredArgs']).toEqual(['exercise']);
     const { ignoredArgs: _a, ...absurdRest } = absurd;
     const { ignoredArgs: _p, ...plainRest } = plain;
     expect(absurdRest).toEqual(plainRest);

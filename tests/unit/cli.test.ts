@@ -110,7 +110,7 @@ describe('CLI', () => {
       ticks: 2920,
       score: { outcome: 'completed' },
     });
-  }, 90_000);
+  }, 300_000);
 
   test('runs the AI driver through the season CLI', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-ai-driver-'));

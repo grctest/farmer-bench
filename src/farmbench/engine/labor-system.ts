@@ -1,13 +1,14 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
+import type { CropCatalog } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
+import {
+  type ContractorBookingEffectInput,
+  settleDueContractorBookings,
+} from './coop-system.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { resignationRisk } from './crew-morale.ts';
-import {
-  settleDueContractorBookings,
-  type ContractorBookingEffectInput,
-} from './coop-system.ts';
 import { advanceDelegationNight } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
 import { advanceForageNight } from './forage.ts';
@@ -29,6 +30,7 @@ import {
 import {
   advanceLabourComplianceNight,
   ppeHazardFactor,
+  ppeStatus,
 } from './labour-compliance.ts';
 import {
   jobSatisfaction,
@@ -50,12 +52,13 @@ import {
 import { advanceOwnerIllnessNight } from './owner-lifecycle.ts';
 import { advanceHatcheryNight, advanceLayerProgramNight } from './poultry.ts';
 import { advancePredationNight } from './predation.ts';
-import { advanceSpeciesChoresNight } from './species-husbandry.ts';
+import { isSafetyCertified } from './safety.ts';
 import {
   ergonomicInjuryRate,
   heatInjuryFactor,
   safetyIncidentRate,
 } from './safety-system.ts';
+import { advanceSpeciesChoresNight } from './species-husbandry.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import { rollWorkerReliabilityNight } from './task-assignments.ts';
@@ -105,20 +108,24 @@ function daysBetweenStamps(
 
 /** Rolls one injury hazard for a heavily scheduled worker. */
 function rollInjury(
+  state: FarmState,
   worker: WorkerState,
   hoursWorked: number,
   seed: string,
   day: number,
   yearIndex: number,
-  ppeFactor = 1,
   heatFactor = 1,
 ): WorkerInjuryState | undefined {
   if (worker.injury !== undefined || hoursWorked < 6) return undefined;
-  const certified = (worker.certifications ?? []).some((cert) =>
-    ['equipment_training', 'wps_handler'].includes(cert),
-  );
+  const certified = isSafetyCertified(worker.certifications ?? []);
+  const ppeFactor = ppeStatus(state).factor;
   const serious = !certified && worker.fatigue > 60;
-  const ergonomicRate = ergonomicInjuryRate(hoursWorked, worker.fatigue);
+  const ergonomicRate = ergonomicInjuryRate(
+    hoursWorked,
+    worker.fatigue,
+    ppeFactor,
+    certified,
+  );
   const ergonomicDraw = uniform(
     seed,
     'labor',
@@ -546,6 +553,7 @@ function applyHouseholdNight(
 /** State-derived effect inputs available to a due contractor booking. */
 function contractorBookingEffectInput(
   state: FarmState,
+  crops?: CropCatalog,
 ): ContractorBookingEffectInput {
   const spray = state.workOrders.find(
     (order) => order.effectData?.kind === 'spray_field',
@@ -567,6 +575,7 @@ function contractorBookingEffectInput(
           seedUnit: plant.effectData.seedUnit,
         }
       : {}),
+    ...(crops === undefined ? {} : { crops }),
   };
 }
 
@@ -576,6 +585,7 @@ function runNightDomainPasses(
   clock: FarmState['clock'],
   seed: string,
   delegationAdvanced = false,
+  crops?: CropCatalog,
 ): FarmState {
   let next = advanceOwnerIllnessNight(state, clock, seed);
   if (!delegationAdvanced) next = advanceDelegationNight(next, seed);
@@ -597,15 +607,22 @@ function runNightDomainPasses(
     next,
     clock,
     seed,
-    contractorBookingEffectInput(next),
+    contractorBookingEffectInput(next, crops),
   );
   next = advanceLabourComplianceNight(next);
   return next;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
+/** Catalog context needed by Night contractor field effects. */
+export interface LaborSystemOptions {
+  readonly crops?: CropCatalog;
+}
+
 /** Creates the daily workforce system that updates hours and settles night wages. */
-export function createLaborSystem(): TickSystem {
+export function createLaborSystem(
+  options: LaborSystemOptions = {},
+): TickSystem {
   return {
     name: 'labor',
     run: (state, context) => {
@@ -639,7 +656,13 @@ export function createLaborSystem(): TickSystem {
           seed,
         );
         if (isNight) {
-          alone = runNightDomainPasses(alone, clock, seed);
+          alone = runNightDomainPasses(
+            alone,
+            clock,
+            seed,
+            isNight,
+            options.crops,
+          );
         } else {
           alone = advanceDelegationNight(alone, seed);
         }
@@ -754,12 +777,12 @@ export function createLaborSystem(): TickSystem {
         const rolledInjury =
           isNight && injury === undefined
             ? rollInjury(
+                state,
                 updated,
                 approxDayHours,
                 seed,
                 clock.day,
                 clock.yearIndex,
-                ppeHazardFactor(state),
                 heatFactor,
               )
             : undefined;
@@ -968,8 +991,7 @@ export function createLaborSystem(): TickSystem {
       // Notice-only payroll wall: finance owns the late-fee ledger posting,
       // so Night surfaces the unpaid bill without charging it twice.
       if (isNight && wagesPayable > 0) {
-        const payrollNoticeId =
-          `NOTICE-PAYROLL-NOW-${clock.yearIndex}-${clock.day}`;
+        const payrollNoticeId = `NOTICE-PAYROLL-NOW-${clock.yearIndex}-${clock.day}`;
         if (!notices.some((notice) => notice.id === payrollNoticeId)) {
           notices.push({
             id: uniqueNoticeId(payrollNoticeId, notices),
@@ -977,8 +999,7 @@ export function createLaborSystem(): TickSystem {
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'PAYROLL_NOW',
-            message:
-              `Unpaid payroll ${wagesPayable}c is due; pay_payroll settles it`,
+            message: `Unpaid payroll ${wagesPayable}c is due; pay_payroll settles it`,
           });
         }
       }
@@ -1046,7 +1067,7 @@ export function createLaborSystem(): TickSystem {
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
       if (isNight) {
-        next = runNightDomainPasses(next, clock, seed, isNight);
+        next = runNightDomainPasses(next, clock, seed, isNight, options.crops);
       }
       if (isNight && next.extendedSystems?.household !== undefined) {
         next = applyHouseholdNight(next, clock);

@@ -54,7 +54,33 @@ describe('species-specific husbandry', () => {
   });
 
   test('poultry chores improve litter, health and egg units', () => {
-    const state = poultry();
+    const registered = poultry();
+    const state: FarmState = {
+      ...registered,
+      livestock: registered.livestock.map((herd) =>
+        herd.id === HERD
+          ? {
+              ...herd,
+              productUnits: 24,
+              poultryCycle: {
+                batches: [
+                  {
+                    id: 'B-LAY',
+                    kind: 'layers' as const,
+                    phase: 'laying' as const,
+                    eggsSet: 100,
+                    hatched: 60,
+                    birdCount: 60,
+                    photoperiodHours: 14,
+                  },
+                ],
+                incubatorCapacityEggs: 100,
+                moltCount: 0,
+              },
+            }
+          : herd,
+      ),
+    };
     const litter = performSpeciesChore(
       state,
       HERD,

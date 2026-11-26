@@ -5,6 +5,7 @@ import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
+import { headerMismatchAtOrder } from '../engine/harvest.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather, frostHarvestGate } from '../engine/weather.ts';
@@ -136,6 +137,25 @@ export function createHarvestWorkOrder(
         },
       };
     }
+  }
+  const compatibleHeaderIds = context?.catalog?.equipment.machines.map(
+    (entry) => entry.id,
+  );
+  const headerMismatch = headerMismatchAtOrder({
+    requestedHeaderId: headerId,
+    machineHeaderId: undefined,
+    ...(compatibleHeaderIds !== undefined ? { compatibleHeaderIds } : {}),
+  });
+  if (headerMismatch !== undefined) {
+    return {
+      state,
+      code: headerMismatch.code,
+      data: {
+        fieldId,
+        headerId,
+        enablingTool: headerMismatch.enablingTool,
+      },
+    };
   }
   const cylinderConcaveMm =
     input['cylinderConcaveMm'] ??

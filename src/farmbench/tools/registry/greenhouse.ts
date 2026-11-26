@@ -8,7 +8,7 @@ import {
 import {
   enableGreenhouseClimate,
   greenhouseAlerts,
-  greenhouseDiseaseFactor,
+  greenhouseDiseaseFactorForDay,
   greenhouseFor,
   releaseGreenhouseBeneficials,
   scoutGreenhouse,
@@ -137,7 +137,11 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                       diseaseFactor:
                         climate === undefined
                           ? 1
-                          : greenhouseDiseaseFactor(climate),
+                          : greenhouseDiseaseFactorForDay(
+                              seed,
+                              state.clock.day,
+                              climate,
+                            ),
                     };
                   }),
                 alerts: greenhouseAlerts(state).map((alert) => alert.id),

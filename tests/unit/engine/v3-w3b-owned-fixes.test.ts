@@ -190,6 +190,7 @@ describe('v3 wave-3b sprayer hygiene', () => {
         sprayerHygiene: {
           ...hygiene,
           contaminationByField: { 'F-001': 0.2 },
+          contaminationByMachine: { 'sprayer-1': { 'F-001': 0.2 } },
         },
       },
     };
@@ -381,8 +382,18 @@ describe('v3 wave-3b planting work orders', () => {
       { catalog, seed: 'v3-w3b' },
     );
     expect(cornFrozen.code).toBe('COLD_SEEDBED_ZERO_YIELD');
-    const chilly = {
+    const chilly: FarmState = {
       ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-SEED-CORN',
+          productId: 'seed-corn',
+          quantity: 1_000_000,
+          unit: 'seeds',
+          valueCents: 100_000,
+        },
+      ],
       fields: [{ ...field, soil: { ...field.soil, temperatureC: 10.5 } }],
     };
     const corn = createPlantingWorkOrder(
@@ -401,8 +412,18 @@ describe('v3 wave-3b planting work orders', () => {
     const state = base();
     const field = state.fields[0];
     if (field === undefined) throw new TypeError('no field');
-    const covered = {
+    const covered: FarmState = {
       ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-SEED-POTATO',
+          productId: 'seed-potato',
+          quantity: 1_000_000,
+          unit: 'lb',
+          valueCents: 100_000,
+        },
+      ],
       fields: [
         {
           ...field,

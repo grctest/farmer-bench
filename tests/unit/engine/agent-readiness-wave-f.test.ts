@@ -102,10 +102,10 @@ describe('tenant lease structures and validation', () => {
       rateCentsPerAum: 5_000,
     });
     expect(grazed.code).toBe('OK');
-    expect(grazed.data).toMatchObject({ annualRentCents: 500_000 });
+    expect(grazed.data).toMatchObject({ annualRentCents: 2_450_000 });
     const lease = grazed.state.leases?.agreements.at(-1);
     expect(lease?.structure).toBe('grazing');
-    expect(lease?.installments).toEqual([250_000, 250_000]);
+    expect(lease?.installments).toEqual([1_225_000, 1_225_000]);
   });
 
   test('notice and termination tools drive the renewal reader', async () => {
@@ -122,8 +122,11 @@ describe('tenant lease structures and validation', () => {
     });
     expect(notice.code).toBe('OK');
     expect(
+      (notice.data as { ignoredArgs?: readonly string[] }).ignoredArgs,
+    ).toContain('filedDay');
+    expect(
       notice.state.programsState?.applications?.some((entry) =>
-        entry.startsWith(`lease_notice:${leaseId}:100`),
+        entry.startsWith(`lease_notice:${leaseId}:${run.state.clock.day}`),
       ),
     ).toBe(true);
 

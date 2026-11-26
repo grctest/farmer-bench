@@ -49,8 +49,11 @@ describe('reconsidered land enterprises', () => {
     expect(enrolled.data.amountCents).toBe(65_000);
     expect(enrolled.state.finance.cashCents).toBeGreaterThan(cashBefore);
     expect(
+      enrolled.state.fields.find((f) => f.id === FIELD)?.enrolledAcres,
+    ).toBe(10);
+    expect(
       enrolled.state.fields.find((f) => f.id === FIELD)?.enterpriseUse,
-    ).toBe('conservation_easement');
+    ).toBeUndefined();
     expect(
       enrolled.state.notices.some((n) => n.code === 'Easement Stewardship'),
     ).toBe(true);
@@ -225,10 +228,12 @@ describe('reconsidered land enterprises', () => {
   test('planting an enterprise-use field points at termination', async () => {
     const run = await createRun({ seed: 'land-plant-block' });
     const session = createSession(run);
+    const fieldAcres =
+      session.run.state.fields.find((field) => field.id === FIELD)?.acres ?? 10;
     const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
       fieldId: FIELD,
       kind: 'conservation_easement',
-      acres: 10,
+      acres: fieldAcres,
     });
     expect(enrolled.code).toBe('OK');
     const blocked = await invokeTool(session, 'plant_field', {

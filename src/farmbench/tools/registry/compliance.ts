@@ -1,13 +1,5 @@
 /** Defines agent tools for compliance filings, records, and regulatory checks. */
 import { errorMessage } from '../../core/errors.ts';
-
-import {
-  applicationRecordMatchesHistory,
-  filingPenaltyCents,
-  latestAnnualNitrogenApplicationFiling,
-  nitrogenApplicationsForYear,
-  SYNTHETIC_NMP_FILING_FEE_CENTS,
-} from '../../engine/compliance.ts';
 import {
   certificationDaysUntilReinstatement,
   certificationReinstatementFeeCents,
@@ -15,6 +7,13 @@ import {
   certificationsWithTransitional,
   reinstateCertification,
 } from '../../engine/certifications.ts';
+import {
+  applicationRecordMatchesHistory,
+  filingPenaltyCents,
+  latestAnnualNitrogenApplicationFiling,
+  nitrogenApplicationsForYear,
+  SYNTHETIC_NMP_FILING_FEE_CENTS,
+} from '../../engine/compliance.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
   evaluateComplianceFiling,
@@ -25,7 +24,10 @@ import {
   fileLabourFiling,
   isLabourFilingId,
   LABOUR_FILING_REQUIREMENTS,
+  labourFilingAnnualLiabilityCents,
+  labourFollowUpPenaltyCents,
   ppeHazardFactor,
+  ppeStatus,
 } from '../../engine/labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -823,7 +825,12 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { filingId, penaltyCents: result.penaltyCents },
+              data: {
+                filingId,
+                penaltyCents: result.penaltyCents,
+                followUpCents: result.followUpCents,
+                annualLiabilityCents: result.annualLiabilityCents,
+              },
             }
           : { state, code: result.code, data: { filingId } };
       },
@@ -864,7 +871,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_labour_compliance_status',
       phase: '*',
       description:
-        'Report filed employment records, upcoming filing deadlines, PPE stock and the current hazard multiplier.',
+        'Report filed employment records, filing deadlines and annual liability previews, PPE allocation and the current hazard multiplier.',
       invoke: (state) => ({
         state,
         code: 'OK',
@@ -872,147 +879,159 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           requirements: LABOUR_FILING_REQUIREMENTS,
           filings: state.extendedSystems?.labourCompliance?.filings ?? [],
           ppe: state.extendedSystems?.labourCompliance?.ppe ?? [],
+          ppeAllocation: ppeStatus(state),
           ppeHazardFactor: ppeHazardFactor(state),
-         },
-       }),
-     },
-   },
-   {
-     order: 77.5,
-     tool: {
-       name: 'reinstate_certification',
-       domain: 'compliance',
-       action: 'reinstate_certification',
-       phase: 'M/A/E',
-       description:
-         'Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status and premium are restored immediately, and records still have to be filed before later audits.',
-       invoke: (state, args, context) => {
-         const input = asRecord(args);
-         const applicationId = stringArgAny(
-           input,
-           'applicationId',
-           'application_id',
-           'id',
-         );
-         const applications =
-           state.extendedSystems?.certifications?.applications ?? [];
-         const application = applications.find(
-           (candidate) => candidate.id === applicationId,
-         );
-         if (application === undefined) {
-           return {
-             state,
-             code: 'NOT_FOUND',
-             data: { applicationId },
-           };
-         }
-         const definitions = certificationsWithTransitional(
-           context?.catalog?.certifications.certifications ?? [],
-         );
-         const definition = definitions.find(
-           (candidate) => candidate.id === application.certificationId,
-         );
-         if (definition === undefined) {
-           return {
-             state,
-             code: 'UNKNOWN_CERTIFICATION',
-             data: { applicationId, certificationId: application.certificationId },
-           };
-         }
-         const suspendedUntilDay = application.suspendedUntilDay;
-         const daysUntilReinstatement = certificationDaysUntilReinstatement(
-           application,
-           state.clock,
-         );
-         if (
-           certificationStatus(application, definition, state.clock) !==
-           'suspended'
-         ) {
-           return {
-             state,
-             code: 'VALIDATION_ERROR',
-             data: {
-               applicationId,
-               status: certificationStatus(
-                 application,
-                 definition,
-                 state.clock,
-               ),
-               reason: 'application is not suspended',
-               suspendedUntilDay,
-               daysUntilReinstatement,
-             },
-           };
-         }
-         let feeCents: number;
-         try {
-           feeCents = certificationReinstatementFeeCents(
-             definition,
-             application.acres,
-           );
-         } catch (error) {
-           return {
-             state,
-             code: 'VALIDATION_ERROR',
-             data: { message: errorMessage(error) },
-           };
-         }
-         if (state.finance.cashCents < feeCents) {
-           return {
-             state,
-             code: 'INSUFFICIENT_FUNDS',
-             data: {
-               requiredCents: feeCents,
-               cashCents: state.finance.cashCents,
-             },
-           };
-         }
-         const ledger = postLedgerEntry(
-           state.ledger,
-           state.clock,
-           `Certification reinstatement: ${definition.name}`,
-           [
-             {
-               accountId: 'marketing',
-               direction: 'debit',
-               amountCents: feeCents,
-             },
-             {
-               accountId: 'cash',
-               direction: 'credit',
-               amountCents: feeCents,
-             },
-           ],
-         );
-         const certifications = reinstateCertification(
-           state.extendedSystems?.certifications,
-           applicationId,
-           state.clock,
-           definition,
-         );
-         return {
-           state: {
-             ...state,
-             ledger,
-             finance: {
-               ...state.finance,
-               cashCents: accountBalanceCents(ledger, 'cash'),
-             },
-             extendedSystems: { ...state.extendedSystems, certifications },
-           },
-           code: 'OK',
-           data: {
-             applicationId,
-             certificationId: definition.id,
-             status: 'certified',
-             feeCents,
-             suspendedUntilDay: suspendedUntilDay ?? null,
-             daysUntilReinstatement: 0,
-             premiumPct: definition.premium_pct,
-             recordCount: application.recordCount,
-           },
-         };
-       },
-     },
-   },
- ];
+          liabilityPreviews: LABOUR_FILING_REQUIREMENTS.map((requirement) => {
+            const lateDays = Math.max(0, state.clock.day - requirement.dueDay);
+            return {
+              filingId: requirement.id,
+              lateDays,
+              followUpCents: labourFollowUpPenaltyCents(requirement),
+              annualLiabilityCents: labourFilingAnnualLiabilityCents(
+                requirement,
+                lateDays,
+              ),
+            };
+          }),
+        },
+      }),
+    },
+  },
+  {
+    order: 77.5,
+    tool: {
+      name: 'reinstate_certification',
+      domain: 'compliance',
+      action: 'reinstate_certification',
+      phase: 'M/A/E',
+      description:
+        'Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status and premium are restored immediately, and records still have to be filed before later audits.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const applicationId = stringArgAny(
+          input,
+          'applicationId',
+          'application_id',
+          'id',
+        );
+        const applications =
+          state.extendedSystems?.certifications?.applications ?? [];
+        const application = applications.find(
+          (candidate) => candidate.id === applicationId,
+        );
+        if (application === undefined) {
+          return {
+            state,
+            code: 'NOT_FOUND',
+            data: { applicationId },
+          };
+        }
+        const definitions = certificationsWithTransitional(
+          context?.catalog?.certifications.certifications ?? [],
+        );
+        const definition = definitions.find(
+          (candidate) => candidate.id === application.certificationId,
+        );
+        if (definition === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_CERTIFICATION',
+            data: {
+              applicationId,
+              certificationId: application.certificationId,
+            },
+          };
+        }
+        const suspendedUntilDay = application.suspendedUntilDay;
+        const daysUntilReinstatement = certificationDaysUntilReinstatement(
+          application,
+          state.clock,
+        );
+        if (
+          certificationStatus(application, definition, state.clock) !==
+          'suspended'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              applicationId,
+              status: certificationStatus(application, definition, state.clock),
+              reason: 'application is not suspended',
+              suspendedUntilDay,
+              daysUntilReinstatement,
+            },
+          };
+        }
+        let feeCents: number;
+        try {
+          feeCents = certificationReinstatementFeeCents(
+            definition,
+            application.acres,
+          );
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: errorMessage(error) },
+          };
+        }
+        if (state.finance.cashCents < feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: feeCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Certification reinstatement: ${definition.name}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: feeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: feeCents,
+            },
+          ],
+        );
+        const certifications = reinstateCertification(
+          state.extendedSystems?.certifications,
+          applicationId,
+          state.clock,
+          definition,
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            extendedSystems: { ...state.extendedSystems, certifications },
+          },
+          code: 'OK',
+          data: {
+            applicationId,
+            certificationId: definition.id,
+            status: 'certified',
+            feeCents,
+            suspendedUntilDay: suspendedUntilDay ?? null,
+            daysUntilReinstatement: 0,
+            premiumPct: definition.premium_pct,
+            recordCount: application.recordCount,
+          },
+        };
+      },
+    },
+  },
+];

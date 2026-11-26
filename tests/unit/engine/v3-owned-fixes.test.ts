@@ -64,7 +64,11 @@ describe('v3 lease settlement fixes', () => {
     expect(scheduled.ok).toBe(true);
     if (!scheduled.ok) throw new TypeError('trigger-flex call rejected');
     const data = scheduled.data as { landlordCents: number };
-    expect(data.landlordCents).toBe(160000 + 50000);
+    const agreement = session.run.state.leases?.agreements.find(
+      (candidate) => candidate.leaseId === 'FLX',
+    );
+    expect(agreement?.annualRentCents ?? 0).toBe(3_920_000);
+    expect(data.landlordCents).toBe(agreement?.annualRentCents ?? 0);
     const state = session.run.state;
     const before = rentDebits(state);
     const settled = settleDueCropShare(state, state.clock);

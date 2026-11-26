@@ -48,6 +48,7 @@ import {
   heatStressThresholdForHumidity,
   stressIsDangerous,
 } from '../../engine/livestock-depth.ts';
+import { replacementTargetForHerd } from '../../engine/livestock-genetics.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   defaultPremisesId,
@@ -271,6 +272,10 @@ function herdStatus(
           .filter((id): id is string => id !== undefined),
         colostrum,
         minerals: mineralStatus(herd, state.clock),
+        replacement: replacementTargetForHerd({
+          speciesId: herd.speciesId,
+          head: herd.head,
+        }),
         standstill: standstillStatus(herd),
         withdrawal: {
           active: !saleEligibility.allowed,

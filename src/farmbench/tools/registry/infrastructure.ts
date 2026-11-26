@@ -346,7 +346,12 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 daysUntil: Math.max(0, status.dueDay - state.clock.day),
                 winterisedDay: field.winterisedDay ?? null,
                 burstActive: burstActive(field, state.clock),
-                burstUntilDay: field.burstUntilDay ?? null,
+                burstUntilDay:
+                  (
+                    field as typeof field & {
+                      readonly burstUntilDay?: number;
+                    }
+                  ).burstUntilDay ?? null,
                 enablingTool: burstActive(field, state.clock)
                   ? 'repair_burst_pipe'
                   : status.winterised
@@ -376,7 +381,12 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
         const active = burstActive(field, state.clock);
-        const stamped = field.burstUntilDay !== undefined;
+        const stamped =
+          (
+            field as typeof field & {
+              readonly burstUntilDay?: number;
+            }
+          ).burstUntilDay !== undefined;
         if (!active && !stamped) {
           return { state, code: 'NO_IRRIGATION_NEEDED', data: { fieldId } };
         }

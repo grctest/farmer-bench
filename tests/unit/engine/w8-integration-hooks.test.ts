@@ -136,8 +136,19 @@ describe('W8 tolerated forced field work', () => {
     const base = baseState();
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing field');
+    const seedUnits = Math.ceil(33_500 * field.acres);
     const state: FarmState = {
       ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-SEED-CORN',
+          productId: 'seed-corn',
+          quantity: seedUnits * 2,
+          unit: 'seeds',
+          valueCents: 100_000,
+        },
+      ],
       fields: base.fields.map((candidate) =>
         candidate.id === field.id
           ? { ...candidate, trafficable: false }
@@ -147,7 +158,7 @@ describe('W8 tolerated forced field work', () => {
     const args = {
       fieldId: field.id,
       cropId: 'corn',
-      seedUnits: Math.ceil(33_500 * field.acres),
+      seedUnits,
     };
     const context = { catalog, seed: 'w8-traffic-override' };
     const denied = createPlantingWorkOrder(state, args, context);

@@ -20,15 +20,11 @@ import {
   milkGrade,
   milkSettlementValueCents,
   milkSpoilageShare,
+  purchaseLactationDay,
   TANK_TEMP_SAFE_MAX_C,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
-import {
-  matchingWithdrawalActive,
-  residueTestOutcome,
-  traceabilityComplete,
-  traceabilityLotId,
-} from '../../engine/food-safety.ts';
+import { traceabilityLotId } from '../../engine/food-safety.ts';
 import {
   checkHousingCapacity,
   housingOccupancy,
@@ -46,6 +42,10 @@ import {
   appendGeneticsRecord,
   purchaseBirthDate,
 } from '../../engine/livestock-cohorts.ts';
+import {
+  weanedCalfProductId,
+  weanedHeadPremiumCents,
+} from '../../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   appendHerdMovement,
@@ -53,10 +53,15 @@ import {
 } from '../../engine/livestock-movements.ts';
 import { processorPickupFromSale } from '../../engine/livestock-processing.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from '../../engine/livestock-reserves.ts';
-import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
+import {
+  livestockResidueTest,
+  livestockSaleGate,
+  lotFoodSafetyBlock,
+} from '../../engine/livestock-sale-gate.ts';
 import {
   headAlreadyRemovedFromLot,
   removeHeadAndValue,
+  weanedHerdNavCents,
 } from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
@@ -64,7 +69,7 @@ import {
 } from '../../engine/livestock-welfare.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
-import type { FarmState } from '../../engine/state/types.ts';
+import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -95,6 +100,12 @@ export function speciesForLivestockProduct(productId: string): string | null {
       return 'feedlot';
     case 'meat-chicken':
       return 'broiler';
+    case 'weaned_calf':
+      return 'beef_cow_calf';
+    case 'weaned_lamb':
+      return 'sheep';
+    case 'weaned_piglet':
+      return 'swine';
     default:
       return null;
   }
@@ -108,6 +119,8 @@ export function speciesIdsForLivestockProduct(
       return ['dairy_cow', 'beef_cow_calf'];
     case 'graded-carcass':
       return ['feedlot', 'beef_cow_calf'];
+    case 'weaned_calf':
+      return ['beef_cow_calf', 'dairy_cow'];
     default: {
       const primary = speciesForLivestockProduct(productId);
       return primary === null ? [] : [primary];
@@ -123,6 +136,13 @@ export function speciesIdsForLivestockProduct(
  */
 export const NON_ANIMAL_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
   'honey_extracted',
+]);
+
+/** Live head is already written off at weaning; these lots never remove head again. */
+export const WEANED_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
+  'weaned_calf',
+  'weaned_lamb',
+  'weaned_piglet',
 ]);
 
 /** Every catalogue livestock product has either a source species or an explicit non-animal exemption. */
@@ -188,6 +208,50 @@ export function eggShellQualityMultiplier(state: FarmState): number {
         birds
       : 96;
   return Math.max(0.5, Math.min(1, average / 100));
+}
+
+/** Structural gate readout for every product outlet, before any penalty posts. */
+function livestockProductGateBlock(
+  state: FarmState,
+  productId: string,
+  species: readonly string[],
+  herds: readonly HerdState[],
+): ToolInvocationResult | null {
+  for (const herd of herds) {
+    const gate = livestockSaleGate(state, {
+      herd,
+      ordinal: state.clock.yearIndex * 365 + state.clock.day,
+      currentTick: state.clock.ticks,
+    });
+    if (gate.allowed) continue;
+    return {
+      state: gate.state,
+      code: gate.code,
+      data: {
+        productId,
+        species,
+        herdId: herd.id,
+        reason: gate.reason,
+        enablingTool: gate.enablingTool,
+        ...(gate.code === 'STANDSTILL_BLOCK'
+          ? { daysRemaining: gate.daysRemaining }
+          : {}),
+        ...(gate.code === 'QUARANTINE_BLOCK'
+          ? { pathogen: gate.pathogen }
+          : {}),
+        withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+        blockedIds: gate.blockedIds,
+        weanedHead: gate.weanedHead,
+        weanedHeadPremiumCents: gate.weanedHeadPremiumCents,
+        weanedCalfProductId: gate.weanedCalfProductId,
+        navCents: gate.navCents,
+        ...(gate.evasionFinePosted
+          ? { evasionFineCents: gate.evasionFineCents }
+          : {}),
+      },
+    };
+  }
+  return null;
 }
 
 /** Sells a livestock product and records the resulting inventory and revenue changes. */
@@ -317,6 +381,18 @@ export function sellLivestockProduct(
   const lots = state.inventory.filter(
     (lot) => lot.productId === productId && lot.unit === inventoryUnit,
   );
+  const lotHold = lotFoodSafetyBlock(lots);
+  if (lotHold !== null) {
+    return {
+      state,
+      code: lotHold.code,
+      data: {
+        productId,
+        ...lotHold,
+        enablingTool: 'manage_livestock action:inspect',
+      },
+    };
+  }
   const availableQuantity = lots.reduce(
     (total, lot) => total + lot.quantity,
     0,
@@ -367,54 +443,22 @@ export function sellLivestockProduct(
   const welfareHerds = state.livestock.filter((herd) =>
     productSpeciesIds.includes(herd.speciesId),
   );
-  // Structural gates run before any residue fine, violation, standing hit or
-  // inventory movement: a quarantined/withdrawn herd is rejected untouched.
-  for (const herd of welfareHerds) {
-    const gate = livestockSaleGate(state, {
-      herd,
-      ordinal: state.clock.yearIndex * 365 + state.clock.day,
-      currentTick: state.clock.ticks,
-    });
-    if (gate.allowed) continue;
-    state = gate.state;
-    return {
-      state,
-      code: gate.code,
-      data: {
-        productId,
-        species: productSpeciesIds,
-        herdId: herd.id,
-        reason: gate.reason,
-        enablingTool: gate.enablingTool,
-        ...(gate.code === 'STANDSTILL_BLOCK'
-          ? { daysRemaining: gate.daysRemaining }
-          : {}),
-        ...(gate.code === 'QUARANTINE_BLOCK'
-          ? { pathogen: gate.pathogen }
-          : {}),
-        withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
-        blockedIds: gate.blockedIds,
-        ...(gate.evasionFinePosted
-          ? { evasionFineCents: gate.evasionFineCents }
-          : {}),
-      },
-    };
-  }
+  const gateBlock = livestockProductGateBlock(
+    state,
+    productId,
+    productSpeciesIds,
+    welfareHerds,
+  );
+  if (gateBlock !== null) return gateBlock;
   // Sale-side residue and foreign-matter testing. Treated animals/eggs remain
   // sellable; a seeded buyer test may reject the lot, fine the farm and
   // record a violation. Egg/milk withdrawal already blocks production.
   const testedLot = lots[0];
-  const residueTest = residueTestOutcome({
-    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+  const residueTest = livestockResidueTest({
+    state,
     productId,
-    lotId: testedLot?.id ?? productId,
-    clock: state.clock,
-    withdrawalActive: matchingWithdrawalActive(
-      state.livestock,
-      productId,
-      state.clock.ticks,
-    ),
-    traceable: testedLot !== undefined && traceabilityComplete(testedLot),
+    lots,
+    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
   });
   if (residueTest.tested && !residueTest.passed) {
     const prior = state.extendedSystems?.marketSalePaths;
@@ -758,7 +802,20 @@ export function sellLivestockProduct(
   }
 
   let remaining = quantity;
-  let bookValueCents = 0;
+  // Weaned-head premium is recognised once, from the herd that produced the
+  // weaned product; the same authority feeds the sale value and the NAV helper.
+  const weanedPremiumCents = welfareHerds.reduce(
+    (total, herd) =>
+      total +
+      (weanedCalfProductId(herd.speciesId) === productId
+        ? weanedHeadPremiumCents(
+            herd.speciesId,
+            Math.min(herd.weanedHead ?? 0, herd.head),
+          )
+        : 0),
+    0,
+  );
+  let bookValueCents = weanedPremiumCents;
   const inventory = state.inventory.map((lot) => {
     if (
       lot.productId !== productId ||
@@ -797,9 +854,12 @@ export function sellLivestockProduct(
     (total, lot) => total + headAlreadyRemovedFromLot(lot),
     0,
   );
-  const ignoredHeadArgs = alreadyRemovedHead > 0 ? ['head', 'headCount'] : [];
+  const weanedProduct =
+    WEANED_LIVESTOCK_PRODUCTS.has(productId) || weanedPremiumCents > 0;
+  const ignoredHeadArgs =
+    alreadyRemovedHead > 0 || weanedProduct ? ['head', 'headCount'] : [];
   let headRemoved =
-    alreadyRemovedHead > 0
+    alreadyRemovedHead > 0 || weanedProduct
       ? 0
       : Number.isSafeInteger(requestedHead) && requestedHead > 0
         ? Math.min(requestedHead, quantity)
@@ -911,6 +971,15 @@ export function sellLivestockProduct(
       priceUnit: product.base_price.unit,
       revenueCents,
       bookValueCents,
+      ...(weanedPremiumCents > 0
+        ? {
+            weanedHeadPremiumCents: weanedPremiumCents,
+            navCents: welfareHerds.reduce(
+              (total, herd) => total + weanedHerdNavCents(herd),
+              0,
+            ),
+          }
+        : {}),
       productQualityMultiplier,
       ...(ignoredCallerArgs.length === 0
         ? {}
@@ -1122,16 +1191,21 @@ export function buyLivestock(
   }
   const breedingSpecies = breedingSpeciesForHerd(speciesId);
   const matureCattleAgeDays = BREEDING_WINDOWS['cow']?.minAgeDays ?? 450;
+  const rawDaysBred = numberArg(input, 'daysBred', Number.NaN);
+  const daysBred =
+    Number.isFinite(rawDaysBred) && rawDaysBred >= 0
+      ? Math.floor(rawDaysBred)
+      : undefined;
   const ignoredPurchaseArgs = [
     'ageDays',
     'daysSinceBirth',
     'adult',
-    'daysBred',
     'bred',
+    ...(daysBred === undefined ? ['daysBred'] : []),
   ].filter((key) => input[key] !== undefined);
   // Age comes from the purchase contract (or a bounded catalog flag), never
-  // from the caller. There is no documented bred-purchase SKU, so a purchased
-  // animal starts open regardless of a caller `daysBred`/`bred` assertion.
+  // from the caller. A purchased animal starts open; a caller `daysBred` only
+  // schedules an observable parturition, it never sets a bred status.
   const catalogPurchaseAge = (animal as { purchase_age_days?: unknown })
     .purchase_age_days;
   const catalogAdult = (animal as { adult?: unknown }).adult === true;
@@ -1145,6 +1219,12 @@ export function buyLivestock(
         : undefined;
   const bred = false;
   const breedingDays = 0;
+  const lactationDay = purchaseLactationDay({
+    speciesId,
+    lactating: input['lactating'] === true,
+    lactationDay: numberArg(input, 'lactationDay', Number.NaN),
+    ...(daysBred === undefined ? {} : { daysBred }),
+  });
   const pricePerHead =
     (animal as { purchase_price_cents_per_head?: number })
       .purchase_price_cents_per_head ?? 10000;
@@ -1232,6 +1312,9 @@ export function buyLivestock(
       housing,
       ...(housingStruct === undefined ? {} : { housingId: housingStruct.id }),
       ...(ageDays === undefined ? {} : { daysSinceBirth: ageDays }),
+      ...(speciesId === 'dairy_cow' && lactationDay > 0
+        ? { lactationDay }
+        : {}),
       ...(bred && breedingSpecies !== null
         ? {
             breeding: {
@@ -1272,12 +1355,36 @@ export function buyLivestock(
       status: 'active',
     });
   }
+  const parturitionItem =
+    daysBred !== undefined && breedingSpecies !== null
+      ? (() => {
+          const gestationDays =
+            BREEDING_WINDOWS[breedingSpecies]?.gestationDays ?? 283;
+          const dueOrdinal =
+            state.clock.yearIndex * 365 +
+            state.clock.day +
+            Math.max(1, gestationDays - daysBred);
+          return {
+            id: `PART-${state.clock.yearIndex}-${state.clock.day}-${herdId}-${state.scheduled.length + 1}`,
+            dueDay: ((dueOrdinal - 1) % 365) + 1,
+            dueYearIndex: Math.floor((dueOrdinal - 1) / 365),
+            kind: 'parturition',
+            amountCents: 0,
+            productId: speciesId,
+            quantity: head,
+            unit: 'head',
+          };
+        })()
+      : null;
   return {
     state: {
       ...state,
       livestock,
       ledger,
       ...(genetics === undefined ? {} : { genetics }),
+      ...(parturitionItem === null
+        ? {}
+        : { scheduled: [...state.scheduled, parturitionItem] }),
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
@@ -1293,7 +1400,14 @@ export function buyLivestock(
       pricePerHead,
       housing,
       ageDays: ageDays ?? null,
+      lactationDay,
       bred,
+      ...(parturitionItem === null
+        ? {}
+        : {
+            parturitionId: parturitionItem.id,
+            parturitionDueDay: parturitionItem.dueDay,
+          }),
       ...(ignoredPurchaseArgs.length === 0
         ? {}
         : { ignoredArgs: [...ignoredPurchaseArgs] }),

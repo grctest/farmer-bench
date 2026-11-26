@@ -1,39 +1,51 @@
 import { describe, expect, it } from 'bun:test';
-import { advanceWeedSeedbank, isTrafficable, soilTrafficabilityReason, type SoilState } from '../../src/farmbench/engine/soil.ts';
 import {
   AGRONOMY_TICKS_PER_DAY,
+  cropFullyCommittedForField,
+  croppingFractionForField,
   WEED_CONTROL_FRESHNESS_DAYS,
   weededRecently,
 } from '../../src/farmbench/engine/agronomy.ts';
 import {
-  LIME_STALE_DAYS,
-  limeStaleStatus,
-} from '../../src/farmbench/engine/soil-grading.ts';
-import {
   cropRelevantBeneficialSuppression,
   cropRelevantPestIds,
 } from '../../src/farmbench/engine/beneficials.ts';
+import { rootHoldingWindowStatus } from '../../src/farmbench/engine/crop-quality.ts';
 import {
-  remainingSeasonGddForDay,
-  seededFrostRiskForDay,
-} from '../../src/farmbench/engine/varieties.ts';
+  combineLossAppliedOnOrder,
+  harvestToInventory,
+  hasCombineLossApplied,
+  headerMismatchAtOrder,
+} from '../../src/farmbench/engine/harvest.ts';
+import { validatePastureAssignment } from '../../src/farmbench/engine/housing.ts';
+import { authoritativeCreditedNRecommendation } from '../../src/farmbench/engine/nutrient-recommendations.ts';
 import {
   kgToLotUnit,
   lotQuantityKg,
   pruneProcessedDays,
 } from '../../src/farmbench/engine/postharvest.ts';
 import {
-  hasCombineLossApplied,
-  harvestToInventory,
-  headerMismatchAtOrder,
-} from '../../src/farmbench/engine/harvest.ts';
+  advanceWeedSeedbank,
+  downforceWetnessForField,
+  isTrafficable,
+  type SoilState,
+  seedbedWetnessForField,
+  soilTrafficabilityReason,
+} from '../../src/farmbench/engine/soil.ts';
+import {
+  LIME_STALE_DAYS,
+  limeStaleStatus,
+} from '../../src/farmbench/engine/soil-grading.ts';
 import { residueTestFromLot } from '../../src/farmbench/engine/sprayer-hygiene.ts';
+import {
+  remainingSeasonGddForDay,
+  seededFrostRiskForDay,
+} from '../../src/farmbench/engine/varieties.ts';
+import { wildlifeControlSuppressionForSpecies } from '../../src/farmbench/engine/wildlife.ts';
 import {
   isBlockingLabelReason,
   STRICT_BLOCKING_LABEL_REASONS,
 } from '../../src/farmbench/tools/work-order-label-checks.ts';
-import { rootHoldingWindowStatus } from '../../src/farmbench/engine/crop-quality.ts';
-import { authoritativeCreditedNRecommendation } from '../../src/farmbench/engine/nutrient-recommendations.ts';
 
 const baseSoil: SoilState = {
   texture: 'loam',
@@ -93,7 +105,9 @@ describe('V6 crop physics remediation', () => {
     ];
     const freshTicks = WEED_CONTROL_FRESHNESS_DAYS * AGRONOMY_TICKS_PER_DAY;
     expect(weededRecently(orders, 'F-001', { ticks: 100 })).toBe(true);
-    expect(weededRecently(orders, 'F-001', { ticks: 100 + freshTicks })).toBe(true);
+    expect(weededRecently(orders, 'F-001', { ticks: 100 + freshTicks })).toBe(
+      true,
+    );
     expect(
       weededRecently(orders, 'F-001', { ticks: 100 + freshTicks + 1 }),
     ).toBe(false);
@@ -117,6 +131,7 @@ describe('V6 crop physics remediation', () => {
       appliedDay: 1,
       clockYearIndex: 0,
       clockDay: 300,
+      staleAfterDays: 200,
     });
     expect(withinHorizon.stale).toBe(true);
     expect(withinHorizon.paybackBeyondHorizon).toBe(false);
@@ -135,7 +150,12 @@ describe('V6 crop physics remediation', () => {
   it('suppresses only crop-relevant beneficial guilds', () => {
     expect(cropRelevantPestIds('soybean')).toContain('soybean_aphid');
     expect(cropRelevantPestIds('soybean')).not.toContain('corn_rootworm');
-    const clock = { yearIndex: 0, day: 10, tick: 0, phase: 'morning' as const };
+    const clock = {
+      yearIndex: 0,
+      day: 10,
+      ticks: 0,
+      phase: 'morning' as const,
+    };
     const field = {
       id: 'F-001',
       beneficials: [
@@ -174,7 +194,7 @@ describe('V6 crop physics remediation', () => {
     expect(kgToLotUnit(45.3592, 'flurg', 'pumpkin')).toBeUndefined();
     const pruned = pruneProcessedDays(
       { '0:1': { A: 5 }, '0:360': { A: 7 } },
-      { yearIndex: 0, day: 365, tick: 0, phase: 'night' },
+      { yearIndex: 0, day: 365, ticks: 0, phase: 'night' },
     );
     expect(pruned).toEqual({ '0:360': { A: 7 } });
   });
@@ -225,12 +245,12 @@ describe('V6 crop physics remediation', () => {
   });
 
   it('reports root holding windows and an authoritative credited N rate', () => {
-    const clock = { yearIndex: 0, day: 365, tick: 0, phase: 'night' as const };
+    const clock = { yearIndex: 0, day: 365, ticks: 0, phase: 'night' as const };
     const status = rootHoldingWindowStatus(
       {
         id: 'L-root',
         productId: 'potato',
-        unit: 'lb',
+        unit: 'cwt',
         quantity: 100,
         valueCents: 1000,
         storageQuality: {
@@ -250,5 +270,105 @@ describe('V6 crop physics remediation', () => {
     } as never);
     expect(Number.isFinite(n.rateLbNPerAcre)).toBe(true);
     expect(n.rateLbNPerAcre).toBeGreaterThan(0);
+  });
+
+  it('uses one pasture-assignment validator for the field-work assign branch', () => {
+    const state = {
+      fields: [{ id: 'F-001', acres: 100, soil: baseSoil }],
+    };
+    expect(validatePastureAssignment(state as never, 'F-001', 5).ok).toBe(true);
+    expect(validatePastureAssignment(state as never, 'F-001', 101).code).toBe(
+      'CAPACITY_EXCEEDED',
+    );
+    expect(validatePastureAssignment(state as never, 'F-999', 1).code).toBe(
+      'UNKNOWN_ID',
+    );
+  });
+
+  it('removes only enrolled acres from crop development', () => {
+    const field = {
+      id: 'F-001',
+      acres: 100,
+      enrolledAcres: 5,
+      enterpriseUse: 'conservation_easement',
+      soil: baseSoil,
+    };
+    expect(croppingFractionForField(field as never)).toBeCloseTo(0.95, 8);
+    expect(cropFullyCommittedForField(field as never)).toBe(false);
+    expect(
+      cropFullyCommittedForField({
+        ...field,
+        enrolledAcres: 100,
+      } as never),
+    ).toBe(true);
+  });
+
+  it('gates wildlife damage through working, target-specific controls', () => {
+    const clock = {
+      yearIndex: 0,
+      day: 10,
+      ticks: 0,
+      phase: 'morning' as const,
+    };
+    const field = {
+      id: 'F-001',
+      wildlife: {
+        controls: [
+          {
+            id: 'WC-1',
+            controlId: 'deer_fence',
+            installedYearIndex: 0,
+            installedDay: 1,
+          },
+        ],
+        observations: [],
+      },
+    };
+    const suppression = wildlifeControlSuppressionForSpecies(
+      field as never,
+      'deer',
+      clock,
+    );
+    expect(suppression).toBeLessThan(1);
+    expect(
+      wildlifeControlSuppressionForSpecies(field as never, 'rabbit', clock),
+    ).toBe(1);
+    expect(
+      wildlifeControlSuppressionForSpecies(
+        {
+          ...field,
+          wildlife: {
+            ...field.wildlife,
+            controls: [
+              {
+                id: 'WC-old',
+                controlId: 'deer_fence',
+                installedYearIndex: 0,
+                installedDay: 1,
+              },
+            ],
+          },
+        } as never,
+        'deer',
+        { ...clock, day: 400 },
+      ),
+    ).toBe(1);
+  });
+
+  it('exposes field-based adapters for live-WFPS order decisions', () => {
+    expect(seedbedWetnessForField({ soil: baseSoil })).toBe(1);
+    expect(downforceWetnessForField({ soil: baseSoil })).toBeGreaterThan(0);
+    expect(
+      seedbedWetnessForField({ soil: { ...baseSoil, waterMm: 390 } }),
+    ).toBeLessThan(1);
+  });
+
+  it('reads the single combine-loss marker from an order effect too', () => {
+    expect(combineLossAppliedOnOrder({ effectData: {} })).toBe(false);
+    expect(
+      combineLossAppliedOnOrder({
+        effectData: { combineLossApplied: true },
+      }),
+    ).toBe(true);
   });
 });

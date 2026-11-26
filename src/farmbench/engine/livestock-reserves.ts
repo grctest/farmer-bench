@@ -725,6 +725,7 @@ export interface ReserveAlert {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
+  readonly action?: 'feed';
 }
 
 export interface ReserveAlertOptions {
@@ -793,7 +794,8 @@ export function reserveAlerts(
         kind: 'event',
         message: `${herd.id} feed cover ${report.feedDaysRemaining}d is under ${alertDays}d`,
         severity: report.feedDaysRemaining < 1 ? 'high' : 'medium',
-        enablingTool: 'feed_livestock',
+        enablingTool: 'manage_livestock',
+        action: 'feed',
       });
     }
     if (report.frozenWaterFraction > 0) {
@@ -869,7 +871,8 @@ export function nutritionShareAlerts(
       kind: 'event',
       message: `${status.herdId} ${status.hungryHeads}/${status.head} heads short of feed (worst ${status.worstHunger})`,
       severity: status.worstHunger === 'starving' ? 'high' : 'medium',
-      enablingTool: 'feed_livestock',
+      enablingTool: 'manage_livestock',
+      action: 'feed',
     });
   }
   if (status.waterShortfall) {

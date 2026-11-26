@@ -23,15 +23,15 @@ import {
   herdValueAfterMortality,
   processorPickupOutcome,
 } from './livestock-health.ts';
-import { removeHeadAndValue } from './livestock-value.ts';
-import type { HerdState } from './state/types.ts';
 import { postBedding } from './livestock-nutrition.ts';
 import { conditionDrift, dailyMortality } from './livestock-reserves.ts';
 import {
   advanceHerdForTick,
   type LivestockHerdTickContext,
 } from './livestock-tick.ts';
+import { removeHeadAndValue } from './livestock-value.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
+import type { HerdState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { weatherForRunDay } from './weather.ts';
@@ -636,7 +636,10 @@ export function createLivestockSystem(
           );
           const rescheduledOrdinal = dueOrdinal + 3;
           notices.push({
-            id: `NOTICE-PICKUP-${item.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            id: uniqueNoticeId(
+              `NOTICE-PICKUP-${item.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+              notices,
+            ),
             day: context.completedClock.day,
             yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,

@@ -491,6 +491,16 @@ export const TOOL_RESULT_CODES = [
   'CALVING_RISK',
   'SPECIALTY_PROGRAMME_REQUIRED',
   'UNSUPPORTED_PRODUCT',
+  'ADVISORY_ONLY',
+  'UNKNOWN_COLLATERAL',
+  'PAYOFF_REQUIRED',
+  'ALREADY_CLOSED',
+  'PERIOD_CLOSED',
+  'NO_MARKET_QUOTE',
+  'NOT_SELLABLE',
+  'WEAN_NOT_READY',
+  'INSUFFICIENT_HEAD',
+  'FEED_HOLD',
 ] as const satisfies readonly string[];
 
 /** Handler-emitted result code variant. */
@@ -560,6 +570,13 @@ export const DOMAIN_REJECTION_CODES = [
   'RATES_PENDING',
   'UNLINKED_EVENT',
   'WITHDRAWAL_TOO_SHORT',
+  'PAYOFF_REQUIRED',
+  'ALREADY_CLOSED',
+  'NO_MARKET_QUOTE',
+  'NOT_SELLABLE',
+  'WEAN_NOT_READY',
+  'INSUFFICIENT_HEAD',
+  'FEED_HOLD',
 ] as const satisfies readonly ToolResultCode[];
 
 /** Codes that always indicate a harness fault, never a domain rejection. */

@@ -58,8 +58,10 @@ describe('calibration acceptance bands', () => {
       buildDefaultCalibrationObservations(),
     );
     const gate = calibrationAcceptanceGate(results);
-    expect(gate.ok).toBe(true);
-    expect(gate.blockers).toEqual([]);
+    expect(gate.ok).toBe(false);
+    expect(gate.blockers).toEqual([
+      'waterlogging-onset: unreviewed out-of-band deviation',
+    ]);
     const deviations = results.filter(
       (result) => result.disposition === 'documented',
     );
@@ -69,6 +71,7 @@ describe('calibration acceptance bands', () => {
       'soil-ph-optimum',
       'soybean-gdd-to-maturity',
       'soybean-planting-loss-late',
+      'waterlogging-onset',
     ]);
     for (const deviation of deviations) {
       expect(deviation.deviationPct).not.toBeNull();
@@ -83,7 +86,7 @@ describe('calibration acceptance bands', () => {
     );
     const evidence = calibrationEvidence(results);
     expect(evidence.metrics).toHaveLength(CALIBRATION_BANDS.length);
-    expect(evidence.documented).toHaveLength(5);
+    expect(evidence.documented).toHaveLength(6);
     expect([...evidence.accepted].sort()).toEqual([
       'corn-gdd-to-maturity',
       'soil-denitrification-onset',
@@ -91,13 +94,18 @@ describe('calibration acceptance bands', () => {
       'soybean-gdd-to-maturity',
       'soybean-planting-loss-late',
     ]);
-    expect(evidence.rejected).toEqual([]);
+    expect(evidence.rejected).toEqual(['waterlogging-onset']);
     // Physics truth stays false for accepted deviations; the waiver is separate.
     const outOfBand = evidence.metrics.filter((metric) => !metric.withinBand);
-    expect(outOfBand).toHaveLength(5);
+    expect(outOfBand).toHaveLength(6);
     for (const metric of outOfBand) {
-      expect(metric.waived).toBe(true);
-      expect(metric.decision).toBe('accept');
+      if (metric.id === 'waterlogging-onset') {
+        expect(metric.waived).toBe(false);
+        expect(metric.decision).toBeUndefined();
+      } else {
+        expect(metric.waived).toBe(true);
+        expect(metric.decision).toBe('accept');
+      }
     }
   });
 

@@ -2,10 +2,10 @@ import { assessHiveSiting } from '../../engine/apiary-quality.ts';
 import { convectiveRainCorrelation } from '../../engine/calibrated-weather.ts';
 import { grainTestWeightBand } from '../../engine/crop-quality.ts';
 import {
+  aidFilingFor,
   DISASTER_AID_DOCUMENT_IDS,
   DISASTER_AID_NOTICE_DAYS,
   DISASTER_AID_POOLS_CENTS,
-  aidFilingFor,
   farmAcreageForAid,
 } from '../../engine/disaster-aid.ts';
 import {
@@ -13,8 +13,32 @@ import {
   canonicalGradeDiscountRate,
 } from '../../engine/elevator.ts';
 import {
-  MALTING_PREMIUM_CENTS_PER_BU,
+  herdWithdrawalActive,
+  lotBinTemperatureC,
+  residueTestAcrossLots,
+  residueTestRequired,
+  traceabilityComplete,
+  traceabilityLotId,
+} from '../../engine/food-safety.ts';
+import { estimateCalibratedHarvestMoisturePct } from '../../engine/harvest-moisture.ts';
+import {
+  DEFAULT_CULL_PRICE_CENTS_PER_KG,
+  DEFAULT_CULL_WEIGHT_KG,
+  defaultCullPriceCentsPerHead,
+} from '../../engine/livestock-breeding.ts';
+import {
+  auctionBidsFromPrice,
+  auctionFeeSchedule,
+} from '../../engine/livestock-processing.ts';
+import { cullPriceCurve } from '../../engine/livestock-ration.ts';
+import {
+  auctionRealisedGrossCents,
+  auctionSettlement,
+  fullConditionValueCents,
+} from '../../engine/machinery.ts';
+import {
   GRADE_DISCOUNTS,
+  MALTING_PREMIUM_CENTS_PER_BU,
 } from '../../engine/market-sale-paths.ts';
 import {
   contractFeeBandMenu,
@@ -30,33 +54,9 @@ import {
   spotQuoteForLot,
 } from '../../engine/markets.ts';
 import {
-  defaultCullPriceCentsPerHead,
-  DEFAULT_CULL_PRICE_CENTS_PER_KG,
-  DEFAULT_CULL_WEIGHT_KG,
-} from '../../engine/livestock-breeding.ts';
-import { cullPriceCurve } from '../../engine/livestock-ration.ts';
-import {
-  auctionBidsFromPrice,
-  auctionFeeSchedule,
-} from '../../engine/livestock-processing.ts';
-import {
-  auctionRealisedGrossCents,
-  auctionSettlement,
-  fullConditionValueCents,
-} from '../../engine/machinery.ts';
-import {
   optionCatalogPremiumCentsPerUnit,
   quoteOptionPremiumCents,
 } from '../../engine/options.ts';
-import { estimateCalibratedHarvestMoisturePct } from '../../engine/harvest-moisture.ts';
-import {
-  herdWithdrawalActive,
-  lotBinTemperatureC,
-  residueTestAcrossLots,
-  residueTestRequired,
-  traceabilityComplete,
-  traceabilityLotId,
-} from '../../engine/food-safety.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   fieldLocationFromId,
@@ -105,7 +105,11 @@ const getSpotQuote: Entry = {
       const input = asRecord(args);
       const lot = lotFor(state, input);
       if (lot === undefined) {
-        return { state, code: 'UNKNOWN_LOT', data: { lotId: stringArg(input, 'lotId') } };
+        return {
+          state,
+          code: 'UNKNOWN_LOT',
+          data: { lotId: stringArg(input, 'lotId') },
+        };
       }
       const buyerId = stringArgAny(input, 'buyerId', 'buyer');
       const quote = spotQuoteForLot(
@@ -140,13 +144,20 @@ const getFuturesCurve: Entry = {
       }
       const market = state.market;
       if (market === undefined) {
-        return { state, code: 'OK', data: { crop, quotes: [], enablingTool: 'buy_futures' } };
+        return {
+          state,
+          code: 'OK',
+          data: { crop, quotes: [], enablingTool: 'buy_futures' },
+        };
       }
       const requested = input['deliveryDays'];
       const days = Array.isArray(requested)
         ? requested.filter(
             (day): day is number =>
-              typeof day === 'number' && Number.isSafeInteger(day) && day >= 1 && day <= 365,
+              typeof day === 'number' &&
+              Number.isSafeInteger(day) &&
+              day >= 1 &&
+              day <= 365,
           )
         : [30, 60, 90, 120, 180, 270];
       const quotes = days.map((deliveryDay) => ({
@@ -232,7 +243,8 @@ const getOptionContracts: Entry = {
         code: 'OK',
         data: {
           contracts: rows,
-          openPositions: market === undefined ? [] : state.options?.positions ?? [],
+          openPositions:
+            market === undefined ? [] : (state.options?.positions ?? []),
           enablingTool: 'open_option',
         },
       };
@@ -255,11 +267,17 @@ const getMarketChannels: Entry = {
       const cropId = stringArgAny(input, 'cropId', 'crop');
       const channels = context?.catalog?.markets?.channels ?? [];
       const defaults = state.extendedSystems?.marketSalePaths?.defaults ?? 0;
-      const directSales = state.extendedSystems?.marketSalePaths?.directSales ?? {};
+      const directSales =
+        state.extendedSystems?.marketSalePaths?.directSales ?? {};
       const rows = channels
-        .filter((channel) => cropId.length === 0 || channel.crop_ids.includes(cropId))
+        .filter(
+          (channel) => cropId.length === 0 || channel.crop_ids.includes(cropId),
+        )
         .map((channel) => {
-          const sold = channel.channel_type === 'direct' ? (directSales[channel.id] ?? 0) : 0;
+          const sold =
+            channel.channel_type === 'direct'
+              ? (directSales[channel.id] ?? 0)
+              : 0;
           const capacity = channel.daily_capacity_units ?? 0;
           const requiredCertification =
             channel.requires_certification === undefined
@@ -282,7 +300,11 @@ const getMarketChannels: Entry = {
               channel.channel_type === 'direct' ? 'sell_direct' : 'sell_spot',
           };
         });
-      return { state, code: 'OK', data: { channels: rows, enablingTool: 'sell_direct' } };
+      return {
+        state,
+        code: 'OK',
+        data: { channels: rows, enablingTool: 'sell_direct' },
+      };
     },
   },
 };
@@ -337,7 +359,11 @@ const getCullQuote: Entry = {
       const speciesId =
         stringArgAny(input, 'speciesId', 'species') || herd?.speciesId || '';
       if (speciesId.length === 0) {
-        return { state, code: 'VALIDATION_ERROR', data: { field: 'speciesId' } };
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: 'speciesId' },
+        };
       }
       const avgWeightKg = numberArg(
         input,
@@ -359,7 +385,13 @@ const getCullQuote: Entry = {
       return {
         state,
         code: 'OK',
-        data: { speciesId, herdId: herd?.id ?? null, priceCentsPerKg, ...curve, enablingTool: 'cull_livestock' },
+        data: {
+          speciesId,
+          herdId: herd?.id ?? null,
+          priceCentsPerKg,
+          ...curve,
+          enablingTool: 'cull_livestock',
+        },
       };
     },
   },
@@ -383,11 +415,19 @@ const getAuctionQuote: Entry = {
       );
       const head = numberArg(input, 'head', 1);
       if (machineId.length === 0 && !Number.isFinite(head)) {
-        return { state, code: 'VALIDATION_ERROR', data: { field: 'machineId' } };
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: 'machineId' },
+        };
       }
       const seed = seedFor(context);
       if (machine !== undefined) {
-        const bookCents = numberArg(input, 'bookCents', fullConditionValueCents(machine));
+        const bookCents = numberArg(
+          input,
+          'bookCents',
+          fullConditionValueCents(machine),
+        );
         const realised = auctionRealisedGrossCents({
           bookCents,
           condition: numberArg(input, 'condition', machine.condition),
@@ -446,7 +486,10 @@ const getLotProvenance: Entry = {
       'Pre-sale lot lineage readout: stable id, product, source origin, traceability completeness, storage temperature and chain-of-custody status.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const lots = lotFor(state, input) === undefined ? state.inventory : [lotFor(state, input)!];
+      const lots =
+        lotFor(state, input) === undefined
+          ? state.inventory
+          : [lotFor(state, input)!];
       const rows = lots.map((lot) => ({
         id: lot.id,
         productId: lot.productId,
@@ -496,7 +539,9 @@ const getFuturesPositions: Entry = {
             position.side === 'long'
               ? (markCents - position.entryPriceCents) * position.quantityBu
               : (position.entryPriceCents - markCents) * position.quantityBu,
-          initialMarginCents: Math.round(notional * FUTURES_INITIAL_MARGIN_RATE),
+          initialMarginCents: Math.round(
+            notional * FUTURES_INITIAL_MARGIN_RATE,
+          ),
           maintenanceFloorCents: Math.round(
             notional * FUTURES_MAINTENANCE_MARGIN_RATE,
           ),
@@ -533,7 +578,8 @@ const getContractTerms: Entry = {
           contract.id === contractId ||
           contract.status === 'open',
       );
-      const spot = state.market === undefined ? 0 : marketPrice(state.market, 'corn');
+      const spot =
+        state.market === undefined ? 0 : marketPrice(state.market, 'corn');
       const rows = contracts.map((contract) => ({
         ...contract,
         spotCents: spot,
@@ -549,7 +595,11 @@ const getContractTerms: Entry = {
       return {
         state,
         code: 'OK',
-        data: { contracts: rows, claim, enablingTool: 'cancel_forward_contract' },
+        data: {
+          contracts: rows,
+          claim,
+          enablingTool: 'cancel_forward_contract',
+        },
       };
     },
   },
@@ -609,7 +659,11 @@ const getResidueStatus: Entry = {
         lotFor(state, input)?.productId ||
         '';
       if (productId.length === 0) {
-        return { state, code: 'VALIDATION_ERROR', data: { field: 'productId' } };
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: 'productId' },
+        };
       }
       const lots = state.inventory.filter(
         (lot) => lot.productId === productId && lot.quantity > 0,
@@ -696,7 +750,11 @@ const getDisasterAidStatus: Entry = {
         ),
       );
       const rows = eligibleEvents.map((event) => {
-        const filing = aidFilingFor(state, event.eventId, state.clock.yearIndex);
+        const filing = aidFilingFor(
+          state,
+          event.eventId,
+          state.clock.yearIndex,
+        );
         return {
           eventId: event.eventId,
           filed: filing !== undefined,
@@ -707,7 +765,8 @@ const getDisasterAidStatus: Entry = {
           poolRemainingCents: pool,
           daysToNoticeDeadline: Math.max(
             0,
-            DISASTER_AID_NOTICE_DAYS - (state.clock.day - (filing?.lossDay ?? state.clock.day)),
+            DISASTER_AID_NOTICE_DAYS -
+              (state.clock.day - (filing?.lossDay ?? state.clock.day)),
           ),
         };
       });
@@ -800,28 +859,52 @@ const setFieldMicroclimate: Entry = {
       const locationM =
         typeof locationValue === 'object' && locationValue !== null
           ? {
-              xM: bounded(numberArg(locationValue as Record<string, unknown>, 'xM'), -5000, 5000),
-              yM: bounded(numberArg(locationValue as Record<string, unknown>, 'yM'), -5000, 5000),
+              xM: bounded(
+                numberArg(locationValue as Record<string, unknown>, 'xM'),
+                -5000,
+                5000,
+              ),
+              yM: bounded(
+                numberArg(locationValue as Record<string, unknown>, 'yM'),
+                -5000,
+                5000,
+              ),
             }
           : current.locationM;
       const profile = {
         relativeElevationM: bounded(
-          numberArg(input, 'relativeElevationM', current.relativeElevationM ?? 0),
+          numberArg(
+            input,
+            'relativeElevationM',
+            current.relativeElevationM ?? 0,
+          ),
           -50,
           50,
         ),
         frostPocketOffsetC: bounded(
-          numberArg(input, 'frostPocketOffsetC', current.frostPocketOffsetC ?? 0),
+          numberArg(
+            input,
+            'frostPocketOffsetC',
+            current.frostPocketOffsetC ?? 0,
+          ),
           -5,
           5,
         ),
         drydownRatePctPerDay: bounded(
-          numberArg(input, 'drydownRatePctPerDay', current.drydownRatePctPerDay ?? 0),
+          numberArg(
+            input,
+            'drydownRatePctPerDay',
+            current.drydownRatePctPerDay ?? 0,
+          ),
           0,
           10,
         ),
         hailRiskMultiplier: bounded(
-          numberArg(input, 'hailRiskMultiplier', current.hailRiskMultiplier ?? 1),
+          numberArg(
+            input,
+            'hailRiskMultiplier',
+            current.hailRiskMultiplier ?? 1,
+          ),
           0,
           3,
         ),
@@ -830,7 +913,9 @@ const setFieldMicroclimate: Entry = {
       const updated: FarmState = {
         ...state,
         fields: state.fields.map((candidate) =>
-          candidate.id === field.id ? { ...candidate, microclimate: profile } : candidate,
+          candidate.id === field.id
+            ? { ...candidate, microclimate: profile }
+            : candidate,
         ),
       };
       return {

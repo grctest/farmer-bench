@@ -313,7 +313,9 @@ export function sprayLegalContextWithBuffer(
   const plantBackElapsedDays =
     input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
   const bufferRaw =
-    input['bufferMRequired'] ?? input['zoneBufferM'] ?? input['requiredBufferM'];
+    input['bufferMRequired'] ??
+    input['zoneBufferM'] ??
+    input['requiredBufferM'];
   const strictRaw = input['strict'] ?? input['strictLabelMode'];
   const distanceRaw =
     input['distanceToSensitiveM'] ??

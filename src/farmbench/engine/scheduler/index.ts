@@ -6,7 +6,6 @@ import { absoluteRunDay } from '../../core/calendar.ts';
 import { compareCodeUnits } from '../../core/canonical.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { runNightAutomations } from '../automation.ts';
-import { recordCompletedWorkOrder } from '../operations-log.ts';
 import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
 import { applyFieldOperationCompletion } from '../crop-operations.ts';
@@ -25,6 +24,7 @@ import {
   weatherWearMultiplier,
 } from '../machinery.ts';
 import { workOrderFuelBurnL } from '../machinery-system.ts';
+import { recordCompletedWorkOrder } from '../operations-log.ts';
 import {
   absoluteDueDay,
   activateWorkOrder,
@@ -45,10 +45,6 @@ import {
   sortWorkOrders,
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
-import {
-  machineCapabilityVerdict,
-  type MachineCapabilityCatalog,
-} from './machine-capability.ts';
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
@@ -68,16 +64,19 @@ import {
   slipRate,
   workOrderSlipRate,
 } from '../wellbeing-system.ts';
-import { type WorkerSpecialtyId, withinSpendAuthority } from '../workforce.ts';
 import {
-  availableCrewHours,
+  delegatedJobCostCents,
+  type WorkerSpecialtyId,
+  withinSpendAuthority,
+} from '../workforce.ts';
+import {
   type CapacityResources,
   capacityResourcesForState,
+  crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
   reservePhaseShareHours,
   resolveOverheadReserveHours,
-  schedulableCrewSlots,
 } from './capacity.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
@@ -99,6 +98,10 @@ import {
   releaseStaleMachine,
   resumeWindowOpen,
 } from './carry-over.ts';
+import {
+  type MachineCapabilityCatalog,
+  machineCapabilityVerdict,
+} from './machine-capability.ts';
 import { applyZoneCompletion, isZoneCommittableOp } from './zone-commit.ts';
 
 /**
@@ -271,7 +274,12 @@ export function operatorQualifiedForOperation(
   }
   if (
     order !== undefined &&
-    !withinSpendAuthority(state, operatorId, order.acres)
+    !withinSpendAuthority(
+      state,
+      operatorId,
+      order.acres,
+      delegatedJobCostCents(order.acres),
+    )
   ) {
     return false;
   }
@@ -437,20 +445,18 @@ export function runScheduler(
   let zoneFieldState: FarmState | null = null;
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
   // Single-source reserve: the same derived reserve the capacity tool reports
-  // bounds dispatch here. `schedulableCrewSlots` holds one slot back while the
-  // reserve is positive; `availableCrewHours` collapses dispatch entirely if
-  // no productive crew hours survive the reserve. Reporting and dispatch can
-  // no longer disagree about how many operators may be bound.
+  // bounds dispatch here. Both the rostered reserve and the overhead reserve
+  // are taken out of crew hours, so a held reserve never consumes a worker
+  // slot; only a zero productive-hours budget collapses dispatch.
   const reserveHours = resolveOverheadReserveHours(state, effectiveResources);
-  const schedulableCrew = schedulableCrewSlots(
+  const crewAfterReserve = crewSlotsAfterReserves(
+    state,
+    phaseCapacity(completedClock, effectiveResources),
     effectiveResources.crew,
     reserveHours,
   );
-  const crewHoursBudget = availableCrewHours(
-    phaseCapacity(completedClock, effectiveResources),
-    reserveHours,
-  );
-  const bookingCrewSlots = crewHoursBudget > 0 ? schedulableCrew : 0;
+  const crewHoursBudget = crewAfterReserve.crewHours;
+  const bookingCrewSlots = crewHoursBudget > 0 ? crewAfterReserve.slots : 0;
   let availableSlots = Math.max(
     0,
     Math.min(
@@ -985,12 +991,7 @@ function resumeWeatherPausedOrders(
           machine.condition > 0 &&
           machine.outOfService !== true &&
           !usedMachineIds.has(machine.machineId) &&
-          machineCapabilityVerdict(
-            state,
-            order,
-            machine,
-            capabilityCatalog,
-          ).ok,
+          machineCapabilityVerdict(state, order, machine, capabilityCatalog).ok,
       )
       .map((machine) => machine.machineId)
       .sort(compareCodeUnits)[0];

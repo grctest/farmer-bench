@@ -81,18 +81,20 @@ describe('hidden truth stays inside the engine', () => {
 });
 
 describe('honest no-op tools and bounded capacity', () => {
-  test('place_limit_order declares that no fill is simulated', async () => {
+  test('place_limit_order parks a resting order and declares no simulated fill', async () => {
     const session = createSession(await createRun({ seed: 'wave-c-limit' }));
     const before = session.run.state.finance.cashCents;
     const result = await invokeTool(session, 'place_limit_order', {
       priceCents: 500,
       expiresDay: 10,
     });
-    expect(result.code).toBe('NOT_SIMULATED');
+    expect(result.code).toBe('OK');
     const data = result.data as {
+      status: string;
       fillSimulated: boolean;
       cashEffectCents: number;
     };
+    expect(data.status).toBe('resting');
     expect(data.fillSimulated).toBe(false);
     expect(data.cashEffectCents).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(before);

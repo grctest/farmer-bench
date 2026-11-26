@@ -70,9 +70,11 @@ describe('CF-18: registering a mature flock seeds a laying batch', () => {
 });
 
 describe('SC-01: egg collection credits dozen-valued units', () => {
-  test('a collection credits dozens x 12 egg units and stamps dozens', () => {
-    const state = withHerd(base.state, 'H-001', {
-      speciesDetail: { kind: 'poultry' },
+  test('a collection books accrued dozens without minting egg units', () => {
+    const registered = registerPoultryCycle(base.state, 'H-001');
+    if (!registered.ok) throw new Error(registered.code);
+    const state = withHerd(registered.state, 'H-001', {
+      productUnits: 5 * 12,
     });
     const before = herdIn(state, 'H-001').productUnits ?? 0;
     const result = performSpeciesChore(
@@ -84,8 +86,8 @@ describe('SC-01: egg collection credits dozen-valued units', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const herd = herdIn(result.state, 'H-001');
-    expect(herd.productUnits).toBe(before + 5 * 12);
-    expect(herd.speciesDetail?.eggsCollectedDozens).toBe(5);
+    expect(herd.productUnits).toBe(before);
+    expect(herd.speciesDetail?.eggsCollectedDozens).toBe(4);
     const repeat = performSpeciesChore(
       result.state,
       'H-001',

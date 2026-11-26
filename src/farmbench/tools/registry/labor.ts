@@ -9,6 +9,7 @@ import {
   ORG_OWNER_ID,
 } from '../../engine/delegation.ts';
 import type { WorkerState } from '../../engine/labor.ts';
+import { ppeStatus } from '../../engine/labour-compliance.ts';
 import {
   applyCertificationInspection,
   compileInspectionPacket,
@@ -26,9 +27,12 @@ import {
   resolveNightEmergency,
   setLabourReserve,
 } from '../../engine/labour-management.ts';
-import { ppeStatus } from '../../engine/labour-compliance.ts';
-import { onboardingRampDays } from '../../engine/labour-ramp.ts';
+import {
+  onboardingRampDays,
+  onboardingRampDaysRemaining,
+} from '../../engine/labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   completeSafetyInspection,
   SAFETY_INSPECTION_COST_CENTS,
@@ -36,8 +40,6 @@ import {
   scheduleSafetyInspection,
 } from '../../engine/safety.ts';
 import { workerStrainExposure } from '../../engine/safety-system.ts';
-import { dailyWeather } from '../../engine/weather.ts';
-import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   appendInstructionAudit,
   appendTaskAssignment,
@@ -53,11 +55,18 @@ import {
   unattendedLossCoverFactor,
   upsertWorkerSeam,
 } from '../../engine/task-assignments.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import {
   isOwnerUnavailable,
   ownerRecoveryGuidance,
 } from '../../engine/wellbeing-system.ts';
-import { workerSkillFactor } from '../../engine/workforce.ts';
+import { workerPerformanceReport } from '../../engine/worker-performance.ts';
+import {
+  CERT_EXAM_IDS,
+  crewHoursAfterReserve,
+  reserveHoursForState,
+  workerSkillFactor,
+} from '../../engine/workforce.ts';
 import {
   asRecord,
   numberArg,
@@ -113,10 +122,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // Hire-market depth is seeded by the run and the crop-year week. A
         // caller may name a pool slot with `index`; when no explicit skill is
         // declared the candidate's quality binds instead of a perfect hire.
-        const seasonPhase =
-          stringArg(input, 'seasonPhase') ||
-          stringArg(input, 'season_phase') ||
-          onboardingPhaseForDay(state.clock.day);
+        const clockDerivedSeasonPhase = onboardingPhaseForDay(state.clock.day);
+        const requestedSeasonPhase =
+          stringArg(input, 'seasonPhase') || stringArg(input, 'season_phase');
+        const seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase;
         if (seasonPhase.length > 32) {
           return {
             state,
@@ -194,6 +203,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const certifications: string[] = Array.isArray(rawCerts)
           ? rawCerts.filter((c): c is string => typeof c === 'string')
           : [];
+        // Credentials declared at hire must come from the seeded exam
+        // vocabulary; a caller cannot invent an arbitrary certification.
+        if (
+          certifications.some(
+            (cert) => !(CERT_EXAM_IDS as readonly string[]).includes(cert),
+          )
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'certifications',
+              validCertifications: [...CERT_EXAM_IDS],
+              enablingTool: 'manage_workforce',
+            },
+          };
+        }
         // Reliability pricing: cheap-but-unreliable hires name their odds up
         // front; the seam records them instead of hiding them in morale.
         const reliabilityScore =
@@ -374,6 +400,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             urgencyPremiumCents,
             hiringBaseCents: HIRE_MARKET_BASE_COST_CENTS,
             seasonPhase,
+            clockDerivedSeasonPhase,
+            ...(requestedSeasonPhase.length > 0 &&
+            requestedSeasonPhase !== clockDerivedSeasonPhase
+              ? { ignoredArgs: { seasonPhase: requestedSeasonPhase } }
+              : {}),
             surgeMultiplier,
             marketPoolSize,
             ...(marketIndex === undefined
@@ -383,13 +414,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                   marketSkill: marketCandidate?.skill,
                   marketReliabilityScore: marketCandidate?.reliabilityScore,
                 }),
-            onboardingDays: onboardingRampDays(
+            onboardingDays: onboardingRampDays(worker, clockDerivedSeasonPhase),
+            rampDaysRemaining: onboardingRampDaysRemaining(
               worker,
-              onboardingPhaseForDay(state.clock.day),
-            ),
-            rampDaysRemaining: onboardingRampDays(
-              worker,
-              onboardingPhaseForDay(state.clock.day),
+              clockDerivedSeasonPhase,
+              state.clock,
             ),
             reliabilityScore,
             noShowProb,
@@ -521,10 +550,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         'Read the seeded weekly hire-market pool: candidate count and each candidate skill, reliability and wage ask. Pass an index to hire_worker without an explicit skill to hire that candidate.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const seasonPhase =
-          stringArg(input, 'seasonPhase') ||
-          stringArg(input, 'season_phase') ||
-          onboardingPhaseForDay(state.clock.day);
+        const clockDerivedSeasonPhase = onboardingPhaseForDay(state.clock.day);
+        const requestedSeasonPhase =
+          stringArg(input, 'seasonPhase') || stringArg(input, 'season_phase');
+        const seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase;
         if (seasonPhase.length > 32) {
           return {
             state,
@@ -547,6 +576,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             seasonPhase,
+            clockDerivedSeasonPhase,
+            ...(requestedSeasonPhase.length > 0 &&
+            requestedSeasonPhase !== clockDerivedSeasonPhase
+              ? { ignoredArgs: { seasonPhase: requestedSeasonPhase } }
+              : {}),
             isPeak: isPeakHirePhase(seasonPhase),
             weekIndex,
             poolSize,
@@ -1060,17 +1094,21 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: reserve.bondCents },
           };
         }
-        return {
-          state: {
-            ...state,
-            labourReserve: {
-              ...reserve,
-              lastDrawYearIndex: state.clock.yearIndex,
-              lastDrawDay: state.clock.day,
-            },
+        const nextState = {
+          ...state,
+          labourReserve: {
+            ...reserve,
+            lastDrawYearIndex: state.clock.yearIndex,
+            lastDrawDay: state.clock.day,
           },
+        };
+        return {
+          state: nextState,
           code: 'OK',
-          data: { ...reserve },
+          data: {
+            ...reserve,
+            reserveHours: reserveHoursForState(nextState),
+          },
         };
       },
     },
@@ -1515,7 +1553,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Read PPE allocation, heat factor, fatigue/strain rate and safety incidents for a worker before a hot or repetitive shift. State-derived; no caller-supplied hazard flags.',
+        'Read PPE allocation, heat factor, fatigue/strain rate, safety incidents, reserve-adjusted crew capacity and conduct counters for a worker before a hot or repetitive shift. State-derived; no caller-supplied hazard flags.',
       invoke: (state, args, context) => {
         const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
         const seed =
@@ -1524,6 +1562,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             : context.seed;
         const ppe = ppeStatus(state);
         const temperatureC = dailyWeather(seed, state.clock.day).tMaxC;
+        const crewHours = (state.labour?.workers ?? [])
+          .filter((candidate) => candidate.employed)
+          .reduce((total, candidate) => total + candidate.shiftHours, 0);
+        const reserveHours = reserveHoursForState(state);
         return {
           state,
           code: 'OK',
@@ -1537,6 +1579,12 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               temperatureC,
               ppe.factor,
             ),
+            capacity: {
+              crewHours,
+              reserveHours,
+              schedulableCrewHours: crewHoursAfterReserve(state, crewHours),
+            },
+            performance: workerPerformanceReport(state, workerId),
           },
         };
       },

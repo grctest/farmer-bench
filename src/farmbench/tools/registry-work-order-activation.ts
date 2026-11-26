@@ -18,10 +18,12 @@ import { evaluateWorkSafety } from '../engine/safety.ts';
 import {
   type CapacityResources,
   capacityResourcesForState,
+  crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
   resolveOverheadReserveHours,
-  schedulableCrewSlots,
 } from '../engine/scheduler/capacity.ts';
+import { machineCapabilityVerdict } from '../engine/scheduler/machine-capability.ts';
 import {
   activateWorkOrder,
   boundMachineIds,
@@ -30,9 +32,6 @@ import {
   reserveWorkOrder,
   resumeWorkOrder,
 } from '../engine/scheduler/work-orders.ts';
-import {
-  machineCapabilityVerdict,
-} from '../engine/scheduler/machine-capability.ts';
 import {
   plantingBlocked,
   postStewardshipFine,
@@ -561,15 +560,10 @@ export function activateOperationWorkOrder(
   }
   // Shared capability/header gate: the same verdict drives scheduler dispatch.
   if (catalog?.equipment !== undefined) {
-    const verdict = machineCapabilityVerdict(
-      state,
-      order,
-      machine,
-      {
-        machines: catalog.equipment.machines,
-        ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
-      },
-    );
+    const verdict = machineCapabilityVerdict(state, order, machine, {
+      machines: catalog.equipment.machines,
+      ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
+    });
     if (!verdict.ok) {
       return { state, code: verdict.code, data: verdict.data };
     }
@@ -577,9 +571,9 @@ export function activateOperationWorkOrder(
   const otherOrders = gatedState.workOrders.filter(
     (candidate) => candidate.id !== id,
   );
-  // Crew capacity derives from headcount: owner + employed workers. The
-  // published overhead reserve holds one crew slot back, so booking at 100%
-  // of nominal queues instead of silently succeeding.
+  // Crew capacity derives from headcount: owner + employed workers. Both
+  // reserve claims reduce crew hours; a slot is only withheld when no
+  // productive hours survive them.
   const employedCount = (gatedState.labour?.workers ?? []).filter(
     (w) => w.employed,
   ).length;
@@ -588,7 +582,12 @@ export function activateOperationWorkOrder(
     gatedState,
     effectiveResources,
   );
-  const schedulableCrew = schedulableCrewSlots(effectiveCrew, reserveHours);
+  const schedulableCrew = crewSlotsAfterReserves(
+    gatedState,
+    phaseCapacity(gatedState.clock, effectiveResources),
+    effectiveCrew,
+    reserveHours,
+  ).slots;
   if (boundMachineIds(otherOrders).includes(machineId)) {
     return { state: gatedState, code: 'MACHINE_BUSY', data: { machineId } };
   }

@@ -166,6 +166,7 @@ describe('delegation hierarchy and task review', () => {
     const base = buildStartingState(catalog);
     const night = {
       ...base,
+      labour: { workers: [], wagesPayableCents: 0 },
       clock: { ...base.clock, phase: 'night' as const, day: 11 },
       taskAssignments: [
         {

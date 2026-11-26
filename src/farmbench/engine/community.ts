@@ -7,8 +7,14 @@
  */
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { chainAuditReport } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
 import { eventMagnitude } from './events-breadth.ts';
+import {
+  apiarySaleBlocked,
+  finishedGoodSaleBlock,
+  matchingWithdrawalActive,
+} from './food-safety.ts';
 import { adjustReputation } from './reputation.ts';
 import type {
   FarmState,
@@ -192,6 +198,65 @@ export function averageCommunityStanding(state: {
     0,
   );
   return Math.round(total / neighbours.length);
+}
+
+/** Specific rejection codes for a neighbour sale blocked by food-safety truth. */
+export type NeighbourSaleBlockCode =
+  | 'HONEY_WITHDRAWAL_ACTIVE'
+  | 'WITHDRAWAL_ACTIVE'
+  | 'TRACEABILITY_INCOMPLETE';
+
+/**
+ * Authoritative apiary sale gate for neighbour trades. The withdrawal clock
+ * comes from food-safety and traceability from the chain audit; neither is a
+ * caller-supplied flag. Call this before any cash or inventory moves on a sell.
+ */
+export function neighbourSaleBlock(
+  state: FarmState,
+  productId: string,
+): {
+  readonly code: NeighbourSaleBlockCode;
+  readonly enablingTool: string;
+} | null {
+  const traceable = chainAuditReport(state).traceable;
+  if (productId === 'honey_extracted') {
+    if (apiarySaleBlocked(state, productId)) {
+      return {
+        code: 'HONEY_WITHDRAWAL_ACTIVE',
+        enablingTool: 'manage_bees action:harvest honey after withdrawal',
+      };
+    }
+    return traceable
+      ? null
+      : {
+          code: 'TRACEABILITY_INCOMPLETE',
+          enablingTool: 'record_chain_audit',
+        };
+  }
+  // Finished dairy/livestock goods use the same authoritative withdrawal and
+  // traceability gate as every other finished-good outlet. Raw animal products
+  // stay sellable and are priced by the seeded residue test instead.
+  if (!productId.startsWith('processed_')) return null;
+  const block = finishedGoodSaleBlock({
+    productId,
+    withdrawalActive: matchingWithdrawalActive(
+      state.livestock,
+      productId,
+      state.clock.ticks,
+    ),
+    traceable,
+  });
+  if (block === null) return null;
+  return {
+    code:
+      block === 'WITHDRAWAL_ACTIVE'
+        ? 'WITHDRAWAL_ACTIVE'
+        : 'TRACEABILITY_INCOMPLETE',
+    enablingTool:
+      block === 'WITHDRAWAL_ACTIVE'
+        ? 'wait for source herd withdrawal to end'
+        : 'record_chain_audit',
+  };
 }
 
 /** Summarises the community for observation tools. */

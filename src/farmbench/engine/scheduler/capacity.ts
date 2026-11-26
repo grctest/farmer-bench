@@ -9,6 +9,7 @@ import {
   ownerCapacityMultiplier,
   SUSTAINABLE_DAILY_HOURS,
 } from '../wellbeing-system.ts';
+import { crewHoursAfterReserve } from '../workforce.ts';
 
 // @lat: [[scheduler#Work scheduling#Capacity]]
 /**
@@ -236,10 +237,49 @@ export function availableCrewHours(
 }
 
 /**
- * Crew slots schedulable under the reserve. One crew slot is always held
- * back while the reserve is positive, so filling every nominal slot queues
- * instead of silently succeeding. A single-crew farm can still run one
- * binding; it just cannot stack a second one on the same window.
+ * Crew hours after the rostered reserve and the overhead reserve. The roster
+ * claim is subtracted from hours by `crewHoursAfterReserve`, so it never
+ * consumes a whole worker slot.
+ */
+export function crewHoursAfterReserves(
+  state: FarmState,
+  capacity: PhaseCapacity,
+  reserveHoursPerDay: number,
+): number {
+  return availableCrewHours(
+    {
+      ...capacity,
+      crewHours: crewHoursAfterReserve(state, capacity.crewHours),
+    },
+    reserveHoursPerDay,
+  );
+}
+
+/** Crew hours and schedulable slots after both reserves are applied. */
+export interface CrewAfterReserves {
+  readonly crewHours: number;
+  readonly slots: number;
+}
+
+/**
+ * Derives schedulable slots from the hours left after reserve claims. A held
+ * reserve reduces crew hours, not the headcount: a one-hand farm still gets
+ * its single binding as long as productive hours remain.
+ */
+export function crewSlotsAfterReserves(
+  state: FarmState,
+  capacity: PhaseCapacity,
+  effectiveCrew: number,
+  reserveHoursPerDay: number,
+): CrewAfterReserves {
+  const crewHours = crewHoursAfterReserves(state, capacity, reserveHoursPerDay);
+  return { crewHours, slots: crewHours > 0 ? effectiveCrew : 0 };
+}
+
+/**
+ * Crew slots schedulable under the overhead reserve alone. Kept for callers
+ * that have no rostered reserve seam to derive; new callers should use
+ * `crewSlotsAfterReserves`.
  */
 export function schedulableCrewSlots(
   effectiveCrew: number,

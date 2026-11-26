@@ -420,10 +420,7 @@ export function seedbedWetnessFactor(soil: SoilState): number {
   const wfps = fieldWaterFilledPoreSpace(soil);
   return Math.max(
     0.55,
-    Math.min(
-      1,
-      1 - Math.max(0, wfps - DENITRIFICATION_ONSET_WFPS) * 1.5,
-    ),
+    Math.min(1, 1 - Math.max(0, wfps - DENITRIFICATION_ONSET_WFPS) * 1.5),
   );
 }
 
@@ -434,6 +431,20 @@ export function seedbedWetnessFactor(soil: SoilState): number {
 export function downforceWetnessFactor(soil: SoilState): number {
   const wfps = fieldWaterFilledPoreSpace(soil);
   return Math.max(0.7, Math.min(1.3, 1 + (0.45 - wfps) * 0.8));
+}
+
+/** Order-creation adapter: the same seedbed factor from a field's live soil. */
+export function seedbedWetnessForField(field: {
+  readonly soil: SoilState;
+}): number {
+  return seedbedWetnessFactor(field.soil);
+}
+
+/** Order-creation adapter: the same downforce factor from a field's live soil. */
+export function downforceWetnessForField(field: {
+  readonly soil: SoilState;
+}): number {
+  return downforceWetnessFactor(field.soil);
 }
 
 /** Reachable anaerobic band: field-capacity wetness to a soaked profile. */

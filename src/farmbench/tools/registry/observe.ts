@@ -37,6 +37,10 @@ import {
 import { buildObservation } from '../../engine/observe.ts';
 import { reputationReport } from '../../engine/reputation.ts';
 import { SAFETY_CERTIFICATIONS } from '../../engine/safety.ts';
+import {
+  heatInjuryFactor,
+  workerStrainExposure,
+} from '../../engine/safety-system.ts';
 import { environmentalQualityBreakdown } from '../../engine/scoring.ts';
 import {
   limeStaleStatus,
@@ -1155,30 +1159,49 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return required safety certifications, worker certification coverage, the safety incident count and the most recent safety/regulatory notices.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          hazards: state.safety?.incidents ?? 0,
-          requiredCertifications: [...SAFETY_CERTIFICATIONS],
-          workers: (state.labour?.workers ?? []).map((worker) => ({
-            id: worker.id,
-            role: worker.role,
-            certifications: SAFETY_CERTIFICATIONS.filter((certification) =>
-              (worker.certifications ?? []).includes(certification),
+      invoke: (state) => {
+        const safety = state.safety as
+          | { readonly incidents: number; readonly ppeStock?: number }
+          | undefined;
+        const ppeStock = safety?.ppeStock ?? 0;
+        const ppeFactor = ppeStock > 0 ? 0.75 : 1;
+        const temperatureC =
+          (
+            state as unknown as {
+              readonly weather?: { readonly tMaxC?: number };
+            }
+          ).weather?.tMaxC ?? 0;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            hazards: safety?.incidents ?? 0,
+            ppeStock,
+            heatFactor: heatInjuryFactor(temperatureC),
+            strainExposure: (state.labour?.workers ?? []).map((worker) =>
+              workerStrainExposure(state, worker.id, temperatureC, ppeFactor),
             ),
-          })),
-          recentNotices: state.notices
-            .filter(
-              (notice) =>
-                notice.code === 'SAFETY_INCIDENT' ||
-                notice.code === 'ROAD_RESTRICTED' ||
-                notice.code === 'LABEL_VIOLATION' ||
-                notice.code === 'REGULATORY_BLOCK',
-            )
-            .slice(-5),
-        },
-      }),
+            enablingTool: 'buy_ppe',
+            requiredCertifications: [...SAFETY_CERTIFICATIONS],
+            workers: (state.labour?.workers ?? []).map((worker) => ({
+              id: worker.id,
+              role: worker.role,
+              certifications: SAFETY_CERTIFICATIONS.filter((certification) =>
+                (worker.certifications ?? []).includes(certification),
+              ),
+            })),
+            recentNotices: state.notices
+              .filter(
+                (notice) =>
+                  notice.code === 'SAFETY_INCIDENT' ||
+                  notice.code === 'ROAD_RESTRICTED' ||
+                  notice.code === 'LABEL_VIOLATION' ||
+                  notice.code === 'REGULATORY_BLOCK',
+              )
+              .slice(-5),
+          },
+        };
+      },
     },
   },
   {

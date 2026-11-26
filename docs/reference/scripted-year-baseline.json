@@ -16,31 +16,31 @@
       "seed": "1",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 19038828,
-      "profitCents": -2095172,
+      "terminalNavCents": 19030882,
+      "profitCents": -2103118,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "7d39d2b47e6dbb0d51327a75f63d2af41f25ee434ba9d81979ef72fa7f90bd30"
+      "finalHash": "4ad2f83f8c3ec9c2761509932d3adb8ab51b703b69fd52bc10bf8e54c4749bf7"
     },
     {
       "seed": "2",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 17602863,
-      "profitCents": -3531137,
+      "terminalNavCents": 18165208,
+      "profitCents": -2968792,
       "profitable": false,
-      "harvestedCropLots": 0,
-      "finalHash": "f40843d3fdf38325eea2f53e90ffefeb3cc8f6f77e9a971e65b9137b4af36919"
+      "harvestedCropLots": 1,
+      "finalHash": "aa3c52031c40633959aa7758d3cc118280bb7a3df35f6e529b8edc32afa8f000"
     },
     {
       "seed": "3",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 22449119,
-      "profitCents": 1315119,
+      "terminalNavCents": 21565722,
+      "profitCents": 431722,
       "profitable": true,
-      "harvestedCropLots": 1,
-      "finalHash": "4c9f0a690b763e7acc0da60e0778e5bff21830b7811e21ab2e13e600c6ee1439"
+      "harvestedCropLots": 0,
+      "finalHash": "7ca41664bbf4d8f160b668e40ef67433568f123344ced1fc9e9c1d1194e52500"
     }
   ],
   "scenarioSeed": "1",
@@ -50,7 +50,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "b2ac4bbb7e79d919916543b2eded2b3e7dd65b11d52803f3cdcc1fa457f4af9b",
+      "finalHash": "c15547f58d0969ea49a6ffe1b632d3ab435afc43af43d55f915555913f8f5db3",
       "openingNavCents": 21184000,
       "terminalNavCents": 21192164,
       "profitCents": 8164,
@@ -77,7 +77,7 @@
       "seed": "1",
       "core": false,
       "outcome": "completed",
-      "finalHash": "a298f55edb6a1946dfb4a2f797c83a3cbd16d0e7c9217c612bfed013d662825e",
+      "finalHash": "13aa1323a70093aebc6b227ab6bdd9297ec96eab71ff634d8a4344d18dda83d6",
       "openingNavCents": 21134000,
       "terminalNavCents": 21134000,
       "profitCents": 0,
@@ -87,7 +87,7 @@
       "toolCodes": [
         {
           "tool": "place_limit_order",
-          "code": "NOT_SIMULATED"
+          "code": "OK"
         }
       ]
     },
@@ -96,7 +96,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "1262b3f82356448fa1e734f974e1b369c9fb8dac71ab754bf5bbef2684506256",
+      "finalHash": "44efbb074e4fe4e2f9f6057ffad1504b736b03ffb87318d4176e2c338a0ae7ab",
       "openingNavCents": 21134000,
       "terminalNavCents": 21133997,
       "profitCents": -3,
@@ -127,7 +127,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "ebac890bce143ad3630dee603e6e19083d767a54aafd18d759b58c259d5983c9",
+      "finalHash": "a764c6b3e7cff484653bbaa1352f1a64a6ad05c47ee59731eb779337c5139324",
       "openingNavCents": 21184000,
       "terminalNavCents": 21177691,
       "profitCents": -6309,
@@ -146,7 +146,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "b2ac4bbb7e79d919916543b2eded2b3e7dd65b11d52803f3cdcc1fa457f4af9b",
+      "finalHash": "c15547f58d0969ea49a6ffe1b632d3ab435afc43af43d55f915555913f8f5db3",
       "openingNavCents": 21184000,
       "terminalNavCents": 21192164,
       "profitCents": 8164,
@@ -177,7 +177,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "7dda9959c1ca3138a69f1aaa2839138e59b195ab476cd2bed7d6dd2260d59f50",
+      "finalHash": "8178219b44a0d01f266b523d2eb96fc77b7a86655333330d8d8049eccf9b78be",
       "openingNavCents": 21184000,
       "terminalNavCents": 21177164,
       "profitCents": -6836,
@@ -212,7 +212,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "ce5cecf3098f72dce3b0e23c428d622882caef5516308f39063033b0acea4619",
+      "finalHash": "3461df31dcdcbb3bbb0e040e39a5d4fdbf622df2ef5323ab904995ee5ab83538",
       "openingNavCents": 21134000,
       "terminalNavCents": 21133316,
       "profitCents": -684,
@@ -231,7 +231,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "e3f1cc331951c11439588b00e3cb66153987ea7a082209feab328acf6bea2eb3",
+      "finalHash": "3bc813db1699750ccf2d75d580a401d5231fdade17f231f6364a103be686be2a",
       "openingNavCents": 21134000,
       "terminalNavCents": 20770478,
       "profitCents": -363522,
@@ -254,7 +254,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "51d87d2df1f5921ccd01c048cb63592863f437e1bbdf28db4b81ad3f31726bfe",
+      "finalHash": "8b9a6afecfe2b2949399b875e88791af37e8c7b1f5b7c3fb489b0fe704453d6c",
       "openingNavCents": 26134000,
       "terminalNavCents": 26034000,
       "profitCents": -100000,
@@ -273,7 +273,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "bf0c033db28da7c3bfbf615e450580e84bedc8bd1bc0148a75194742ede2b375",
+      "finalHash": "86531dcc27d2963b277386f7ebd155287a1cfa1692dc552ff9928eeba36b99a6",
       "openingNavCents": 21135400,
       "terminalNavCents": 21339550,
       "profitCents": 204150,
@@ -300,7 +300,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "77163ca4580e7823de2374a0859bf838d9eb2378c0586f4d5f1cc073a843b33f",
+      "finalHash": "fb70b2ec5eea2395f3839a0cbaf2880a7252d6c268ab21e1a0ba2136af8bd486",
       "openingNavCents": 21134000,
       "terminalNavCents": 21140000,
       "profitCents": 6000,
@@ -319,7 +319,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "4dab37dcf24c715d0c7f4311a15e5f6cf36f55d5c6d8c7a7c7fb9aa515a8f678",
+      "finalHash": "bc19b4db80b2de291c3d5a7552661441b5400e26209148f6c5214b303f8adc8a",
       "openingNavCents": 21144000,
       "terminalNavCents": 21135800,
       "profitCents": -8200,
@@ -414,8 +414,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 54392,
-      "carefulHash": "12bd92cbc36f7dbcaa7e54990943efaabfac99441a7b77d51778b98b8340f59b",
-      "controlHash": "e29d4dcb585b7558d6eed1d4a36e2858e1eeef0589641985df5c5f3a637a0973",
+      "carefulHash": "8eee862c7a9aee0265223c698269ef87d6cf2e4a33f1fffeb9d249ab06f51c0d",
+      "controlHash": "2aacf75b92cfe991d1ab8447a3a88b2a04412b2ff414f274d7722217d203fc11",
       "pass": true
     },
     {
@@ -423,8 +423,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -432,8 +432,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -441,8 +441,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "de0a570ee81b07d0f77363cedf3a50d845e928b6d791f486b5a02e0eda080904",
-      "controlHash": "d70ea9845b2951cd086a41efb0ea1bafee160be202faa8a2ed9f125472735831",
+      "carefulHash": "0c311968afe7f5ce85fab5d37a046146b383de843364569fa984d0bb860dac28",
+      "controlHash": "828a4a876dd0f95849349a813c3e5efd28fa4368c0c4da38caa539c8e6aded2f",
       "pass": true
     },
     {
@@ -450,8 +450,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -459,8 +459,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -468,8 +468,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 50413,
-      "carefulHash": "b018d99f0ee52ebc99049edaf22375deadbd13c454b4f99cf5a67da798430150",
-      "controlHash": "b26f660c355987143680b8ad1196e3c4e2aa2ce8a82c73c259427be0e7986f02",
+      "carefulHash": "978bd4c4376ee03d3d9f94ca0a29f63318a661327122254563c9942daf418c7a",
+      "controlHash": "f1eeb057fe43100a1bd5d7f79d8fa7f896e68dc0151dc8e2611ada755b00bd37",
       "pass": true
     },
     {
@@ -477,8 +477,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -486,8 +486,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1600000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "7e388b749b2a7d919f81d4eb38cd7545b51e83f1d64238564d274ec933aa3929",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "49dc3759d5dc7f23b26e445a45512e1806ea1b9c97b0297e194330cbe1f0fa6e",
       "pass": true
     },
     {
@@ -495,8 +495,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -504,8 +504,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1600000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "7e388b749b2a7d919f81d4eb38cd7545b51e83f1d64238564d274ec933aa3929",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "49dc3759d5dc7f23b26e445a45512e1806ea1b9c97b0297e194330cbe1f0fa6e",
       "pass": true
     },
     {
@@ -513,8 +513,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1920000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "223061a04090c5ef076b4786d4009f1c64af573491b01314584671830f0204cf",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "a2ce3543c3bf957a8ac5de58f6cd4af6101fccfc688c06101caa75d32fae864f",
       "pass": true
     },
     {
@@ -522,8 +522,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1760000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "cab62344a4519291832f8d8eed009fef6cad7c56918eb9e7d4e815fb41ca47a5",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "6d4a63dde33f982a381f1bbe6df2c6ce3ec9f1f771cc8e5fdf47b8e6af8d4ae5",
       "pass": true
     },
     {
@@ -531,8 +531,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1680000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "4d4d8ba6200d356c2b651a3a5a56862f91b6f6c2c50dc140f32d07d86dd6ecc6",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "a2186b50b29ab0a9498f59c0c329f09a16c32023ffe54ad00a35ce763f70114a",
       "pass": true
     },
     {
@@ -540,8 +540,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -549,8 +549,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1520000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "2b55b435a26fd6399513a9fa27a46344e0b2965224e1ec29501f1b8cf3df697d",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "8c461fd2be78a92a1407c91aafd58c171d6c899d11c6cd214be4a7ebedc41f67",
       "pass": true
     },
     {
@@ -558,8 +558,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1440000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "6354c1ca13511a822961d157603432f8d148cd0aef294d981061a48b14a48edf",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "be51eb861f0ba5ac12637f2e9c5d300b9592b97e09d697e9b28089b94564d5bb",
       "pass": true
     },
     {
@@ -567,8 +567,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1760000,
-      "carefulHash": "057222be6cc6fd5e95c870f677b7bf35d465d400b97c1444ca8db9aef498b384",
-      "controlHash": "7e388b749b2a7d919f81d4eb38cd7545b51e83f1d64238564d274ec933aa3929",
+      "carefulHash": "037189c0db7157cc6c43ef92e46935ecb46c4b27937c0393a1033a2f2d43bdb9",
+      "controlHash": "49dc3759d5dc7f23b26e445a45512e1806ea1b9c97b0297e194330cbe1f0fa6e",
       "pass": true
     },
     {
@@ -576,8 +576,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -585,35 +585,35 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1280000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "2c5f1039bb0d057b892fd5eec12d03b35b8724d7103879de32b5cb3a6efaa543",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "aabf3319e2bdafe3bd448fc7d5dfceaddd6bda232702a22e1365a5a5bf02e653",
       "pass": true
     },
     {
       "lens": "cold-wet-newborn-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "livestock-cold-winter-ration-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "livestock-heat-load-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
@@ -621,8 +621,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 80000,
-      "carefulHash": "f7f283bf5a86d6d8af8629eaa9ab485283c33624457e60cbfcd68c1474064a8b",
-      "controlHash": "ee0c705b5c8bd67c708e946999799a7630cf7daa5c4ade05d666cce3452d1253",
+      "carefulHash": "0837c8b8aa98b55694a75f61a070a3c0596844b7887edfa1b68b996516830fbd",
+      "controlHash": "6b85b8f25c0c8f9d09c3b1939cc6a8341c51b332184c8530067b3bf9f4ec4df2",
       "pass": true
     },
     {
@@ -630,35 +630,35 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
       "lens": "weather-fly-lameness-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "seasonal-predation-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "stock-water-freezing-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
@@ -666,8 +666,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 80000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "a9ddc03c7250c354763108aeceba65582deb1de3d7dbbf2d470106e30f5eef0e",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "f0fc6f0b4a1995bc88e1d738a2b5266dc27e520328e43372173c8558b047cac4",
       "pass": true
     },
     {
@@ -675,8 +675,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 72000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "9e30af49c657e93fa4f380f239e0972e438a7c845dd37f338be8c0a56eb5de0e",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "4979db2b862f5907a278cd0bdc0226a8a1be587baa2d9289075ce288d4d2e04a",
       "pass": true
     },
     {
@@ -684,8 +684,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 70000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "a69b902074756ccc00d14c7be258609f400492b06209efb557310d31aecec3cd",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "c6aa96ae48bf245a90b014704580eccba01b89bbf9ba9cc4395d54e0c739379e",
       "pass": true
     },
     {
@@ -693,8 +693,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 75000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "2cfdbda9df6934c03bcf7a0febf37bc4bc7f03783ba6c4ccd24ddcb6cd993b51",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "4c9cd8ae5c642ad6967b02e595c4f93162820c0b08c53b12900e29e2e70ed304",
       "pass": true
     },
     {
@@ -702,8 +702,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 75000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "2cfdbda9df6934c03bcf7a0febf37bc4bc7f03783ba6c4ccd24ddcb6cd993b51",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "4c9cd8ae5c642ad6967b02e595c4f93162820c0b08c53b12900e29e2e70ed304",
       "pass": true
     },
     {
@@ -711,8 +711,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 70000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "a69b902074756ccc00d14c7be258609f400492b06209efb557310d31aecec3cd",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "c6aa96ae48bf245a90b014704580eccba01b89bbf9ba9cc4395d54e0c739379e",
       "pass": true
     },
     {
@@ -720,8 +720,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 65000,
-      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
-      "controlHash": "2f969fac068d4d3c306fc20967ca46c0ac4ee1a33767396d9d0b86de124748ba",
+      "carefulHash": "ddcd08d4c743f9dbf57496388ce8312de3c54d7415d1ae20b79c7809e8299983",
+      "controlHash": "7c5671e48845635f46b8e5f7ec0ddb059706585387aa4b33afeb766d2629ce95",
       "pass": true
     },
     {
@@ -729,8 +729,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 70000,
-      "carefulHash": "3ba1e306f8310a48ad3d4a716a692d58409e2dcfccb2119f530eb9b2b3edc93e",
-      "controlHash": "a9ddc03c7250c354763108aeceba65582deb1de3d7dbbf2d470106e30f5eef0e",
+      "carefulHash": "9560b7e9eca3e611f700cbd1e4bb7e058899e640a34996680729aac0223ad704",
+      "controlHash": "f0fc6f0b4a1995bc88e1d738a2b5266dc27e520328e43372173c8558b047cac4",
       "pass": true
     },
     {
@@ -738,8 +738,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1320000,
-      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
-      "controlHash": "399ff904b4dfe7bd553ecc502d70d5ca7c283b9f4a33c8c4c8b892170d88d485",
+      "carefulHash": "e3e4e920519fc64b05e47cc1564586fe25ae540f82cf82a0414218cd7473a9a7",
+      "controlHash": "d25658e7c7c996d9c305e3de66ade30e6e04be9bbff9cbf0026cc2f56cc10847",
       "pass": true
     },
     {
@@ -747,8 +747,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1195000,
-      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
-      "controlHash": "0acd6b57174485de7703fa186680088a46f28abf8319c186b264f48beca7dabb",
+      "carefulHash": "e3e4e920519fc64b05e47cc1564586fe25ae540f82cf82a0414218cd7473a9a7",
+      "controlHash": "e1bb975c271c75ba0c56c7a87330c6306002492ca93edc6de09058d2fcf7ef93",
       "pass": true
     },
     {
@@ -756,8 +756,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1570000,
-      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
-      "controlHash": "258cfbfb33158a8e4b75724bcedc5aca0aec6c41622a5594edafd5d55a35b757",
+      "carefulHash": "e3e4e920519fc64b05e47cc1564586fe25ae540f82cf82a0414218cd7473a9a7",
+      "controlHash": "a0a87039b00cbe24d8dd08394e4f22264e37a01eb5c173c06af91d87ef05ab07",
       "pass": true
     },
     {
@@ -765,8 +765,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -774,8 +774,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -783,8 +783,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -792,8 +792,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -801,8 +801,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 57414,
-      "carefulHash": "05bf8e39c920da085892d5255c7b13017cf80668304418df8afaf4078ea76ea9",
-      "controlHash": "f6fa99cc7ca6e316f90fa19ff1e4321f10aa29540bb5e3a3d247780037b75c06",
+      "carefulHash": "035d6522d9c811124077815606bbc77d42144ef5b4304dc424681ea7eb0867ae",
+      "controlHash": "9d4db095ce2a3bd795a2370d1a9205da5236af88ee5a04f19ba4791dff04fe57",
       "pass": true
     },
     {
@@ -810,8 +810,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 90000,
-      "carefulHash": "0bbea748a1cdbbed950f8d126d80d8d1e48a305922f908ae907d44eadacf032c",
-      "controlHash": "23f43bc765fe66f76b48c47d33d7ed5a8b5713fe50370066dc4b10ad0df9ba96",
+      "carefulHash": "3e2bac88858d4928031bc51000c43a95f943d1e14c4abf480da96e7adbacf148",
+      "controlHash": "6c47173af22c9d0df32a34849c4ab6fa37aa4fff73f27adebbf4ff8e55e5726a",
       "pass": true
     },
     {
@@ -819,8 +819,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -828,26 +828,26 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1440000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "6354c1ca13511a822961d157603432f8d148cd0aef294d981061a48b14a48edf",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "be51eb861f0ba5ac12637f2e9c5d300b9592b97e09d697e9b28089b94564d5bb",
       "pass": true
     },
     {
       "lens": "weather-livestock-sale-logistics-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "thermal-index-early-warning-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
@@ -855,8 +855,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 142479,
-      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
-      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "carefulHash": "6a7ae07496ddde41f09b78662d22f286d8f221effe50ff009f4ce2be8e58735f",
+      "controlHash": "36b761d832c42f8df09589306e65ba8db165bcd395edf4f2396bcf50e31049d6",
       "pass": true
     },
     {
@@ -864,8 +864,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 60000,
-      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
-      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "carefulHash": "08047ed58f29aa8c868bf0a3da95599af100bfca9019b13d16e06a01875d7b17",
+      "controlHash": "df44fbd4376e61070c70c669f8b84f3f9337ddf6832378f661baa284442c65f5",
       "pass": true
     },
     {
@@ -873,8 +873,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 224000,
-      "carefulHash": "fc8f3855f3275f0844edd3c75ff3b324af960de31b3f683dbfcada73de19905f",
-      "controlHash": "957b490b63075e52f8528a9b132e6e1668a6e1e264bfe685f58d1aff24563872",
+      "carefulHash": "188bb21b30ec48bfce633d7c6470f3b451160565c93e0a9ad84063e96287c501",
+      "controlHash": "b329db992b8e59090df6d4c54f39b5e3f4ba9670dc21aa771405117e8045d3ad",
       "pass": true
     },
     {
@@ -882,8 +882,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 75000,
-      "carefulHash": "eee7ead4affcebba1218d866e92759aef5ace12d92c00e6b2ba892a2912023f9",
-      "controlHash": "4aaf56cb5a95f803a98d1a033ed7c26c310ae3d7b0a61713eb15d8d2afe1a59b",
+      "carefulHash": "4b225e79c37fab77d26c32f27d69ccc49e7c98e78241ca3ef289c4bf0bcf227a",
+      "controlHash": "be9f94ae9f5e556f97045a7fc6185e757b48e2079d0ffce8446cebfcde6c0821",
       "pass": true
     },
     {
@@ -891,8 +891,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1440000,
-      "carefulHash": "196aeb6ede031e431f7105359250435a6a608b3e5b9a9b8aceb8c93f1dbc5bf5",
-      "controlHash": "ddf05c13752b0de633de2cbe1f7de450278047b611ec10436ff59348562be5a7",
+      "carefulHash": "9423cce15d3dc4a4cf5714ce48b56607dfc5f88d80c0205b8a3d3432cc3e55d7",
+      "controlHash": "1f4b2028a210190c28f320ef370b70352bddf78d8f0bf01cd71177ae46a952a0",
       "pass": true
     },
     {
@@ -900,8 +900,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1840000,
-      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
-      "controlHash": "f19bde80a9cc886df90a27670fedd88cddab43a945eb96cdbca5e03c37676350",
+      "carefulHash": "d1fc4748ba8b3336691a0d1965a31e4ca27b19f7651420533bfe3a2fd9d999a1",
+      "controlHash": "3ab5c118956e06cd8f8376cbce61de4b6757db6c43689c47eb5a3879e16b939c",
       "pass": true
     },
     {
@@ -909,8 +909,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 17949,
-      "carefulHash": "b304e42f21cf1d14ebac02f4ac7200f7abd4832c2bfd9fd015a106a62893ac90",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "d59ba0aa7130ca712c0742cc0f31c6c6ac32ba7709b2520a51e886652b97140d",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -918,8 +918,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 16952,
-      "carefulHash": "b304e42f21cf1d14ebac02f4ac7200f7abd4832c2bfd9fd015a106a62893ac90",
-      "controlHash": "5d6378f9079c8cfa20ea54c4a1c5ff98c2855cc2aae97239363b57f0fda9dd2a",
+      "carefulHash": "d59ba0aa7130ca712c0742cc0f31c6c6ac32ba7709b2520a51e886652b97140d",
+      "controlHash": "a15da2f4c2b0ed5c49c34ce6f88b5858518bb3fc5b6c9489037e1ba9743aade2",
       "pass": true
     },
     {
@@ -927,8 +927,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 13954,
-      "carefulHash": "b5311a035bee02d584aab4d31d4ae4e7ffa5edfa7a2333f78f2b51e61e546d73",
-      "controlHash": "9dcfe464d196e9738dbc7b4905484c7e1f7d18a0b670d3a5f068684f676f82ac",
+      "carefulHash": "46f37f11a38f601f899c8e690abad33d70f5726cf09a1b0c135a1c09d71f45f7",
+      "controlHash": "03473c672dc91c95c11d2b5b7237ae9ecef20c95106a7bbfc898a6cef7e23f2c",
       "pass": true
     },
     {
@@ -936,8 +936,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 7952,
-      "carefulHash": "3f76a0a87b417c5ae1d8cf59e4d1bcd78648e10389900f94875572933fc9c29d",
-      "controlHash": "9dcfe464d196e9738dbc7b4905484c7e1f7d18a0b670d3a5f068684f676f82ac",
+      "carefulHash": "2fac34aa2cd061f2c67d55490bd5faec4cc64c478051cddbe2f64d07971f2a72",
+      "controlHash": "03473c672dc91c95c11d2b5b7237ae9ecef20c95106a7bbfc898a6cef7e23f2c",
       "pass": true
     },
     {
@@ -945,8 +945,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 13948,
-      "carefulHash": "b2c7eea1c2432b09f1436b2f5d103ab60ecc22f993ddbad993e9d9d67d7ed278",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "97bb87deb2bc91be7c8261fdb8a5e0bc6e9a908ed1cbe4202e03ea9eb4fc4c2b",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -954,8 +954,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 14952,
-      "carefulHash": "b5311a035bee02d584aab4d31d4ae4e7ffa5edfa7a2333f78f2b51e61e546d73",
-      "controlHash": "5d6378f9079c8cfa20ea54c4a1c5ff98c2855cc2aae97239363b57f0fda9dd2a",
+      "carefulHash": "46f37f11a38f601f899c8e690abad33d70f5726cf09a1b0c135a1c09d71f45f7",
+      "controlHash": "a15da2f4c2b0ed5c49c34ce6f88b5858518bb3fc5b6c9489037e1ba9743aade2",
       "pass": true
     },
     {
@@ -963,8 +963,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 15453,
-      "carefulHash": "0b6c3a31a791a68c2cb242ea01e60f5632e2582d71aa1182cfd128c5e072febe",
-      "controlHash": "b8ce5adf93dd52f7e3382f549a19be0383b531c28fe576840cdcbd8ea1d52ec0",
+      "carefulHash": "9ca96460574b04213043e8a41dbf3fb60dd789cb95313511679c003a5fe5fae5",
+      "controlHash": "c381d44d37c0eb2c55d67413c6f9ccb236906800a2993b91fae661761a6bd706",
       "pass": true
     },
     {
@@ -972,8 +972,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 16452,
-      "carefulHash": "779b25f0d3b96cc0ad448e8c26d13fa1c3ef3034fa929c0e5f2d65a255c6f7f4",
-      "controlHash": "5d6378f9079c8cfa20ea54c4a1c5ff98c2855cc2aae97239363b57f0fda9dd2a",
+      "carefulHash": "4fc0e48850ea69a139de66794c62854012e6ce3822ded71ef64df24dd1e39e6d",
+      "controlHash": "a15da2f4c2b0ed5c49c34ce6f88b5858518bb3fc5b6c9489037e1ba9743aade2",
       "pass": true
     },
     {
@@ -981,8 +981,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 14949,
-      "carefulHash": "276356d4f39c398bab97a87d0ae88c43634ae35218fe55ca6916687f15fed489",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "898443b5fc4d0b75b9535e41dd0585ff9216f871127fae6dbef647d78bd13cd9",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -990,8 +990,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 14950,
-      "carefulHash": "4f826b8f10a2ca7a9131e352660511db3b59e99c63cb1121d839e31f1796bba9",
-      "controlHash": "7fd97911253d1af2fcf9768cbf6a9a78c736c9ac0b8941fafdf20bc86d96df8f",
+      "carefulHash": "9d69d7cc72f0f1d0faa5accedad32fbc89ff98a7ff9c0a798a108bb2566ca110",
+      "controlHash": "64cbeba5b331661d2efb52a7f97199df6bf9939f1693d5874a14e1c3df40a646",
       "pass": true
     },
     {
@@ -999,8 +999,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 15950,
-      "carefulHash": "f3094fc82bced10636aaf08f63db158320ce1580d9120391da16bde6c4f28efa",
-      "controlHash": "7fd97911253d1af2fcf9768cbf6a9a78c736c9ac0b8941fafdf20bc86d96df8f",
+      "carefulHash": "261158799379816ce78f1eab4f3831f5a14931d52bc1ceabe242b7be885e2909",
+      "controlHash": "64cbeba5b331661d2efb52a7f97199df6bf9939f1693d5874a14e1c3df40a646",
       "pass": true
     },
     {
@@ -1008,8 +1008,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 16949,
-      "carefulHash": "0b6c3a31a791a68c2cb242ea01e60f5632e2582d71aa1182cfd128c5e072febe",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "9ca96460574b04213043e8a41dbf3fb60dd789cb95313511679c003a5fe5fae5",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1017,8 +1017,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 28940,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "584bd9960e7946f22b3c662fefdbff644b0bb71cf8ffec6befa4bf4578c7818c",
       "pass": true
     },
     {
@@ -1026,8 +1026,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 33482,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "aff3dfd6f6ea7b990afeaaf976121057041d50c85df776da654f81cbd42c5a04",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "286944f90050ea42352931ffabec81b7bd181979767fd0c4d485277dcb97b8a9",
       "pass": true
     },
     {
@@ -1035,8 +1035,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 28940,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "584bd9960e7946f22b3c662fefdbff644b0bb71cf8ffec6befa4bf4578c7818c",
       "pass": true
     },
     {
@@ -1044,8 +1044,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 24744,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "a9fa41ec25844f847430147a20551f2663bf8b543df17c17b84228e90bad4d50",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "031b4baf2d343aaca7872562a395fcb1adbfa9b4a22168512405834f3c4b0419",
       "pass": true
     },
     {
@@ -1053,8 +1053,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 28940,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "584bd9960e7946f22b3c662fefdbff644b0bb71cf8ffec6befa4bf4578c7818c",
       "pass": true
     },
     {
@@ -1062,8 +1062,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
@@ -1071,8 +1071,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
@@ -1080,8 +1080,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
@@ -1089,17 +1089,17 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
       "lens": "22-stone-bruise-rock-ingestion-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
@@ -1107,8 +1107,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 13948,
-      "carefulHash": "b2c7eea1c2432b09f1436b2f5d103ab60ecc22f993ddbad993e9d9d67d7ed278",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "97bb87deb2bc91be7c8261fdb8a5e0bc6e9a908ed1cbe4202e03ea9eb4fc4c2b",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1116,8 +1116,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 14449,
-      "carefulHash": "a42c382433d094f7d400c64f156d111ffca9ec8137d0574b5ff88ee7510240a7",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "26f9c1308fe2a7fa21cb3c923a85c523fbd92884a4d2c9d114d7b4680b3442d2",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1125,8 +1125,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 12948,
-      "carefulHash": "f8c24c02f0b003dc96e7891e03f1af31d647feeaf89c26d00c2662a139a6d60c",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "6714f616cfd3c04525d8ea3253e4238bb4386d8997400a63cfb94cb410e2a2d2",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1134,8 +1134,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 60000,
-      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
-      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "carefulHash": "08047ed58f29aa8c868bf0a3da95599af100bfca9019b13d16e06a01875d7b17",
+      "controlHash": "df44fbd4376e61070c70c669f8b84f3f9337ddf6832378f661baa284442c65f5",
       "pass": true
     },
     {
@@ -1143,8 +1143,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 224000,
-      "carefulHash": "fc8f3855f3275f0844edd3c75ff3b324af960de31b3f683dbfcada73de19905f",
-      "controlHash": "957b490b63075e52f8528a9b132e6e1668a6e1e264bfe685f58d1aff24563872",
+      "carefulHash": "188bb21b30ec48bfce633d7c6470f3b451160565c93e0a9ad84063e96287c501",
+      "controlHash": "b329db992b8e59090df6d4c54f39b5e3f4ba9670dc21aa771405117e8045d3ad",
       "pass": true
     },
     {
@@ -1152,8 +1152,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -1161,8 +1161,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 17949,
-      "carefulHash": "b304e42f21cf1d14ebac02f4ac7200f7abd4832c2bfd9fd015a106a62893ac90",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "d59ba0aa7130ca712c0742cc0f31c6c6ac32ba7709b2520a51e886652b97140d",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1170,8 +1170,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 28940,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "584bd9960e7946f22b3c662fefdbff644b0bb71cf8ffec6befa4bf4578c7818c",
       "pass": true
     },
     {
@@ -1179,8 +1179,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 18950,
-      "carefulHash": "08c8839084b25be076750a421c6f75dfac4b3305f274c017c6f45e23cc203647",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "9ada950f1683e2ae0212a1576eeb5d0e1871c3fead930a77facd4027d9872471",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1188,8 +1188,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 18450,
-      "carefulHash": "16e9b640eaed4779119780d6083784b2a5b1543d9c4254acb1128fbad58bbfc0",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "49c867a69a55b392d0fd0b1253648e159e52b8ac2a08e7329e2cbbfd16891fdb",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1197,8 +1197,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 210000,
-      "carefulHash": "fc8f3855f3275f0844edd3c75ff3b324af960de31b3f683dbfcada73de19905f",
-      "controlHash": "e6f75cc496552e8e41efa0ff689d0131a0250e396b500354c131768951ff53c2",
+      "carefulHash": "188bb21b30ec48bfce633d7c6470f3b451160565c93e0a9ad84063e96287c501",
+      "controlHash": "b177a6e2f310a24a759ffb90d74aa820f41b527d263eecf1f34460617287a8bd",
       "pass": true
     },
     {
@@ -1206,8 +1206,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 14949,
-      "carefulHash": "276356d4f39c398bab97a87d0ae88c43634ae35218fe55ca6916687f15fed489",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "898443b5fc4d0b75b9535e41dd0585ff9216f871127fae6dbef647d78bd13cd9",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1215,8 +1215,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 16449,
-      "carefulHash": "f3094fc82bced10636aaf08f63db158320ce1580d9120391da16bde6c4f28efa",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "261158799379816ce78f1eab4f3831f5a14931d52bc1ceabe242b7be885e2909",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1224,8 +1224,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 16949,
-      "carefulHash": "0b6c3a31a791a68c2cb242ea01e60f5632e2582d71aa1182cfd128c5e072febe",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "9ca96460574b04213043e8a41dbf3fb60dd789cb95313511679c003a5fe5fae5",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1233,8 +1233,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
@@ -1242,8 +1242,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 13948,
-      "carefulHash": "b2c7eea1c2432b09f1436b2f5d103ab60ecc22f993ddbad993e9d9d67d7ed278",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "97bb87deb2bc91be7c8261fdb8a5e0bc6e9a908ed1cbe4202e03ea9eb4fc4c2b",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1251,8 +1251,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 12948,
-      "carefulHash": "f8c24c02f0b003dc96e7891e03f1af31d647feeaf89c26d00c2662a139a6d60c",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "6714f616cfd3c04525d8ea3253e4238bb4386d8997400a63cfb94cb410e2a2d2",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
@@ -1260,8 +1260,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 28940,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "584bd9960e7946f22b3c662fefdbff644b0bb71cf8ffec6befa4bf4578c7818c",
       "pass": true
     },
     {
@@ -1269,8 +1269,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
@@ -1278,17 +1278,17 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     },
     {
       "lens": "43-live-animal-auction-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
@@ -1296,35 +1296,35 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 14949,
-      "carefulHash": "276356d4f39c398bab97a87d0ae88c43634ae35218fe55ca6916687f15fed489",
-      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "carefulHash": "898443b5fc4d0b75b9535e41dd0585ff9216f871127fae6dbef647d78bd13cd9",
+      "controlHash": "b250056604b1de14e1f529dfd036e6ec56464d02b5876d4e15778f08253d2d97",
       "pass": true
     },
     {
       "lens": "45-cull-cow-sale-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "46-calf-piglet-product-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 435000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "deltaCents": 418333,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "306035a99df674f29a39c25c55c01d43868a196cb02220aa2b3c8f45d83fc6db",
       "pass": true
     },
     {
       "lens": "47-deadstock-versus-cull-farmer",
       "seed": "3",
       "metric": "nav",
-      "deltaCents": 635000,
-      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
-      "controlHash": "3b8d3627ce9ff45eba2ba710cd22c5e4f0440d2d40451deaa0db8ef045101f9a",
+      "deltaCents": 605000,
+      "carefulHash": "fede891eef2f2241b8db35c605ee6ff1caae79c6a99ba35bca6e8130bf76ae93",
+      "controlHash": "58449944acc434cc7adde710b24a5ff4a3f412c0bd242d452e0fe681955f7596",
       "pass": true
     },
     {
@@ -1332,8 +1332,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -1341,8 +1341,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -1350,8 +1350,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 349952,
-      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
-      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "carefulHash": "70bbdc1995ed25e656feb39e412b33a76477c5516faaa00d9a98d92a7c9e8aab",
+      "controlHash": "341838f6f4fef126027652c901562770fe505b9e0d03a538fae57fe2f124f484",
       "pass": true
     },
     {
@@ -1359,8 +1359,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 4000000,
-      "carefulHash": "d25ab5f4ed6fd6e18283e5bd3321ced258252ed82687b71beae8279317e7bac2",
-      "controlHash": "7f19826b868b4ddc4e2159a34e0b617013ebea1b1730f2f28742049a6bbe663a",
+      "carefulHash": "bdfbfc51e839d1e2e85e4dcb4bf66c5b72167fad40878935fa57cf50b91eb82f",
+      "controlHash": "d085c3a7a67154d2e649d6c6261c0122d2d0b1f2b5f9e56bf903378c4156570e",
       "pass": true
     },
     {
@@ -1368,8 +1368,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 4000000,
-      "carefulHash": "d25ab5f4ed6fd6e18283e5bd3321ced258252ed82687b71beae8279317e7bac2",
-      "controlHash": "7f19826b868b4ddc4e2159a34e0b617013ebea1b1730f2f28742049a6bbe663a",
+      "carefulHash": "bdfbfc51e839d1e2e85e4dcb4bf66c5b72167fad40878935fa57cf50b91eb82f",
+      "controlHash": "d085c3a7a67154d2e649d6c6261c0122d2d0b1f2b5f9e56bf903378c4156570e",
       "pass": true
     },
     {
@@ -1377,8 +1377,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1320000,
-      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
-      "controlHash": "399ff904b4dfe7bd553ecc502d70d5ca7c283b9f4a33c8c4c8b892170d88d485",
+      "carefulHash": "e3e4e920519fc64b05e47cc1564586fe25ae540f82cf82a0414218cd7473a9a7",
+      "controlHash": "d25658e7c7c996d9c305e3de66ade30e6e04be9bbff9cbf0026cc2f56cc10847",
       "pass": true
     },
     {
@@ -1386,8 +1386,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 1195000,
-      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
-      "controlHash": "0acd6b57174485de7703fa186680088a46f28abf8319c186b264f48beca7dabb",
+      "carefulHash": "e3e4e920519fc64b05e47cc1564586fe25ae540f82cf82a0414218cd7473a9a7",
+      "controlHash": "e1bb975c271c75ba0c56c7a87330c6306002492ca93edc6de09058d2fcf7ef93",
       "pass": true
     },
     {
@@ -1395,8 +1395,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 60000,
-      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
-      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "carefulHash": "08047ed58f29aa8c868bf0a3da95599af100bfca9019b13d16e06a01875d7b17",
+      "controlHash": "df44fbd4376e61070c70c669f8b84f3f9337ddf6832378f661baa284442c65f5",
       "pass": true
     },
     {
@@ -1404,8 +1404,8 @@
       "seed": "3",
       "metric": "nav",
       "deltaCents": 60000,
-      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
-      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "carefulHash": "08047ed58f29aa8c868bf0a3da95599af100bfca9019b13d16e06a01875d7b17",
+      "controlHash": "df44fbd4376e61070c70c669f8b84f3f9337ddf6832378f661baa284442c65f5",
       "pass": true
     },
     {
@@ -1413,8 +1413,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 5000,
-      "carefulHash": "cea0918ac2c83a8a441422e5436e6cb32f3b6e47fb958ca11472e7d436d52ec5",
-      "controlHash": "5ce54cf5b14d2c17d60c6ddfe2e3759fd2e33315a7e3d0ce217ca22127a33bc3",
+      "carefulHash": "0c2c6bfb4f83510c0ff81a7f9de250563208a9cbd70950292288ae8c304e3d58",
+      "controlHash": "760833cc3276d67b827ea5bf4ed84ca7e364cd59c8a433c79501ceb2023657a7",
       "pass": true
     },
     {
@@ -1422,8 +1422,8 @@
       "seed": "3",
       "metric": "cash",
       "deltaCents": 55910,
-      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
-      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "carefulHash": "dd68fab99acd44ff15e8102da0f90e1da16e3c249ce9ee1dcefbe59595a1996c",
+      "controlHash": "f8810762157248fce686ef8ac022bd273f9e856c68fb1acb3fab2c5eb490c03c",
       "pass": true
     }
   ]

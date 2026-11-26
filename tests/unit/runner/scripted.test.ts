@@ -14,11 +14,11 @@ describe('scripted whole-farm run', () => {
     expect(firstRun.ticks).toBe(1460);
     expect(firstRun.completedYears).toBe(1);
     expect(firstRun.cropYears).toEqual(['corn_early']);
-    expect(firstRun.harvestedCropLots).toBe(1);
-    expect(firstRun.harvestedCropQuantity).toBe(2084);
-    expect(firstRun.soldCropLots).toBe(1);
+    expect(firstRun.harvestedCropLots).toBe(0);
+    expect(firstRun.harvestedCropQuantity).toBe(0);
+    expect(firstRun.soldCropLots).toBe(0);
     expect(firstRun.rejectedCropLots).toBe(0);
-    expect(firstRun.cropSaleRevenueCents).toBe(724_347);
+    expect(firstRun.cropSaleRevenueCents).toBe(0);
     expect(firstRun.feedOrdersPlaced).toBe(2);
     expect(firstRun.feedCostsCents).toBe(89_613);
     expect(firstRun.collectedEggLots).toBe(364);
@@ -81,7 +81,7 @@ describe('scripted whole-farm run', () => {
     expect(result.harvestedCropQuantity).toBe(2086);
     expect(result.soldCropLots).toBe(2);
     expect(result.rejectedCropLots).toBe(0);
-    expect(result.cropSaleRevenueCents).toBe(1_104_780);
+    expect(result.cropSaleRevenueCents).toBe(1_019_760);
     expect(result.feedOrdersPlaced).toBe(7);
     expect(result.feedCostsCents).toBe(160_941);
     expect(result.rentCostsCents).toBe(216_000);

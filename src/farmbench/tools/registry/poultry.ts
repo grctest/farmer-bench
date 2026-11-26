@@ -30,6 +30,126 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['register', 'set_eggs', 'place', 'light', 'molt', 'status'],
+          },
+          herdId: { type: 'string' },
+          herd_id: { type: 'string' },
+          batchId: { type: 'string' },
+          batch_id: { type: 'string' },
+          eggs: { type: 'number' },
+          hours: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+        required: ['action'],
+        allOf: [
+          {
+            anyOf: [
+              {
+                properties: {
+                  action: { const: 'register' },
+                  herdId: { type: 'string' },
+                },
+                required: ['action', 'herdId'],
+              },
+              {
+                properties: {
+                  action: { const: 'register' },
+                  herd_id: { type: 'string' },
+                },
+                required: ['action', 'herd_id'],
+              },
+              {
+                properties: {
+                  action: { const: 'set_eggs' },
+                  herdId: { type: 'string' },
+                  eggs: { type: 'number' },
+                },
+                required: ['action', 'herdId', 'eggs'],
+              },
+              {
+                properties: {
+                  action: { const: 'set_eggs' },
+                  herd_id: { type: 'string' },
+                  eggs: { type: 'number' },
+                },
+                required: ['action', 'herd_id', 'eggs'],
+              },
+              {
+                properties: {
+                  action: { const: 'place' },
+                  herdId: { type: 'string' },
+                  batchId: { type: 'string' },
+                },
+                required: ['action', 'herdId', 'batchId'],
+              },
+              {
+                properties: {
+                  action: { const: 'place' },
+                  herdId: { type: 'string' },
+                  batch_id: { type: 'string' },
+                },
+                required: ['action', 'herdId', 'batch_id'],
+              },
+              {
+                properties: {
+                  action: { const: 'place' },
+                  herd_id: { type: 'string' },
+                  batchId: { type: 'string' },
+                },
+                required: ['action', 'herd_id', 'batchId'],
+              },
+              {
+                properties: {
+                  action: { const: 'place' },
+                  herd_id: { type: 'string' },
+                  batch_id: { type: 'string' },
+                },
+                required: ['action', 'herd_id', 'batch_id'],
+              },
+              {
+                properties: {
+                  action: { const: 'light' },
+                  herdId: { type: 'string' },
+                  hours: { type: 'number' },
+                },
+                required: ['action', 'herdId', 'hours'],
+              },
+              {
+                properties: {
+                  action: { const: 'light' },
+                  herd_id: { type: 'string' },
+                  hours: { type: 'number' },
+                },
+                required: ['action', 'herd_id', 'hours'],
+              },
+              {
+                properties: {
+                  action: { const: 'molt' },
+                  herdId: { type: 'string' },
+                },
+                required: ['action', 'herdId'],
+              },
+              {
+                properties: {
+                  action: { const: 'molt' },
+                  herd_id: { type: 'string' },
+                },
+                required: ['action', 'herd_id'],
+              },
+              {
+                properties: { action: { const: 'status' } },
+                required: ['action'],
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');

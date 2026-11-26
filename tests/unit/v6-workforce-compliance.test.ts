@@ -5,6 +5,7 @@ import {
   chainAuditReport,
   recordChainAudit,
 } from '../../src/farmbench/engine/chain-audit.ts';
+import { neighbourSaleBlock } from '../../src/farmbench/engine/community.ts';
 import { delegateWorkOrder } from '../../src/farmbench/engine/delegation.ts';
 import {
   advanceLabourComplianceNight,
@@ -16,18 +17,26 @@ import {
   onboardingRampDaysRemaining,
 } from '../../src/farmbench/engine/labour-ramp.ts';
 import { planOperation } from '../../src/farmbench/engine/physics.ts';
-import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
-import {
-  createWorkOrder,
-  type WorkOrderState,
-} from '../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
   isSafetyCertified,
   SAFETY_INSPECTION_COST_CENTS,
 } from '../../src/farmbench/engine/safety.ts';
 import { ergonomicInjuryRate } from '../../src/farmbench/engine/safety-system.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import {
+  createWorkOrder,
+  type WorkOrderState,
+} from '../../src/farmbench/engine/scheduler/work-orders.ts';
+import type {
+  FarmState,
+  NeighbourState,
+} from '../../src/farmbench/engine/state/types.ts';
 import { workerPerformanceReport } from '../../src/farmbench/engine/worker-performance.ts';
-import type { NeighbourState } from '../../src/farmbench/engine/state/types.ts';
+import {
+  advanceStandingDuties,
+  delegatedJobCostCents,
+  withinSpendAuthority,
+} from '../../src/farmbench/engine/workforce.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
@@ -48,6 +57,7 @@ function worker(id: string, skill = 0.9) {
     fatigue: 0,
     payAccruedCents: 0,
     employed: true,
+    morale: 75,
   };
 }
 
@@ -79,6 +89,7 @@ describe('v6 delegation, capacity and conduct', () => {
     if (!first.ok) return;
     const repeat = delegateWorkOrder(first.state, 'WO-V6', 'W-V6A');
     expect(repeat.ok).toBe(true);
+    if (!repeat.ok) return;
     expect(repeat.state).toBe(first.state);
     const second = delegateWorkOrder(first.state, 'WO-V6', 'W-V6B');
     expect(second.ok).toBe(true);
@@ -103,7 +114,10 @@ describe('v6 delegation, capacity and conduct', () => {
       workerId: 'W-MISSING',
       reviewThreshold: 0.5,
     });
-    expect(absent.data).toMatchObject({ enablingTool: 'hire_worker' });
+    expect(absent.data).toMatchObject({
+      reason: 'UNKNOWN_WORKER',
+      workerId: 'W-MISSING',
+    });
   });
 
   test('performance readouts carry conduct and coaching counters', () => {
@@ -144,6 +158,30 @@ describe('v6 delegation, capacity and conduct', () => {
     expect(
       onboardingRampDaysRemaining(hand, 'field', { yearIndex: 0, day: 100 }),
     ).toBe(0);
+  });
+
+  test('hire exposes clock-derived phase, ramp days and exam credentials only', () => {
+    const base = buildStartingState(catalog);
+    const hired = tool('hire_worker').invoke(base, {
+      workerId: 'W-V6I',
+      role: 'operator',
+      skill: 0.5,
+    });
+    expect(hired.code).toBe('OK');
+    expect(hired.data).toHaveProperty('clockDerivedSeasonPhase');
+    expect(
+      (hired.data as { rampDaysRemaining: number }).rampDaysRemaining,
+    ).toBeGreaterThan(0);
+    const forged = tool('hire_worker').invoke(base, {
+      workerId: 'W-V6J',
+      role: 'operator',
+      skill: 0.5,
+      certifications: ['made_up_cert'],
+    });
+    expect(forged.code).toBe('VALIDATION_ERROR');
+    expect(forged.data).toMatchObject({ enablingTool: 'manage_workforce' });
+    const market = tool('get_hire_market').invoke(base, {});
+    expect(market.data).toHaveProperty('clockDerivedSeasonPhase');
   });
 });
 
@@ -197,7 +235,9 @@ describe('v6 compliance, PPE and safety', () => {
     expect(night.finance.cashCents).toBeLessThan(state.finance.cashCents);
     const again = advanceLabourComplianceNight(night);
     expect(again.finance.cashCents).toBe(night.finance.cashCents);
-    expect(again.notices.filter((n) => n.code === 'LABOUR_FILING_OVERDUE')).toHaveLength(
+    expect(
+      again.notices.filter((n) => n.code === 'LABOUR_FILING_OVERDUE'),
+    ).toHaveLength(
       night.notices.filter((n) => n.code === 'LABOUR_FILING_OVERDUE').length,
     );
   });
@@ -233,6 +273,22 @@ describe('v6 compliance, PPE and safety', () => {
     expect(result.code).toBe('OK');
     expect(result.data).toHaveProperty('exposure');
     expect(result.data).toHaveProperty('ppe');
+    expect(result.data).toHaveProperty('capacity');
+    expect(result.data).toHaveProperty('performance');
+    const reserved = {
+      ...base,
+      labourReserve: { onCallHead: 2, bondCents: 0 },
+    };
+    const withReserve = tool('get_worker_exposure').invoke(reserved, {
+      workerId: 'W-V6H',
+    });
+    expect(
+      (
+        withReserve.data as unknown as {
+          capacity: { reserveHours: number };
+        }
+      ).capacity.reserveHours,
+    ).toBe(4);
   });
 });
 
@@ -277,7 +333,7 @@ describe('v6 evidence and standing', () => {
       evidenceTool: 'plant_field',
     });
     expect(again.chainAudit?.records).toHaveLength(
-      filed.chainAudit?.records.length ?? 0,
+      filed.chainAudit?.records?.length ?? 0,
     );
   });
 
@@ -310,5 +366,121 @@ describe('v6 evidence and standing', () => {
       (state.reputation?.counterparties['elevator']?.score ?? 50) + 4,
     );
     expect(next.neighbours?.[0]?.standing).toBe(54);
+  });
+});
+
+describe('v6 cross-call wiring', () => {
+  test('neighbour honey sale uses food-safety withdrawal and chain truth', () => {
+    const base = buildStartingState(catalog);
+    const withdrawn = {
+      ...base,
+      apiary: [
+        { honeyWithdrawalUntilTick: base.clock.ticks + 10 },
+      ] as unknown as FarmState['apiary'],
+    };
+    expect(neighbourSaleBlock(withdrawn, 'honey_extracted')).toMatchObject({
+      code: 'HONEY_WITHDRAWAL_ACTIVE',
+    });
+    expect(neighbourSaleBlock(base, 'honey_extracted')?.code).toBe(
+      'TRACEABILITY_INCOMPLETE',
+    );
+    expect(neighbourSaleBlock(base, 'corn')).toBeNull();
+  });
+
+  test('neighbour sell checks the apiary gate before touching the lot', () => {
+    const base = buildStartingState(catalog);
+    const neighbour = {
+      id: 'N-V6-HONEY',
+      name: 'Honey buyer',
+      kind: 'farmer',
+      acres: 10,
+      distanceKm: 1,
+      bearing: 'north',
+      sensitiveCrop: false,
+      waterBody: false,
+      standing: 50,
+      complaints: 0,
+    } as unknown as NeighbourState;
+    const state = {
+      ...base,
+      neighbours: [neighbour],
+      inventory: [
+        {
+          id: 'L-V6-HONEY',
+          productId: 'honey_extracted',
+          quantity: 10,
+          unit: 'kg',
+          valueCents: 50_000,
+        },
+        ...base.inventory,
+      ] as unknown as FarmState['inventory'],
+      apiary: [
+        { honeyWithdrawalUntilTick: base.clock.ticks + 10 },
+      ] as unknown as FarmState['apiary'],
+    };
+    const result = tool('trade_with_neighbour').invoke(
+      state,
+      {
+        action: 'sell',
+        neighbourId: neighbour.id,
+        product: 'honey_extracted',
+        quantity: 1,
+      },
+      { catalog },
+    );
+    expect(result.code).toBe('HONEY_WITHDRAWAL_ACTIVE');
+    expect(result.state).toBe(state);
+  });
+
+  test('delegated spend authority prices cash cost, not acres alone', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      workerSeams: [{ workerId: 'W-MGR', spendLimitCents: 5_000 }],
+    };
+    expect(delegatedJobCostCents(0)).toBe(5_000);
+    expect(withinSpendAuthority(state, 'W-MGR', 0)).toBe(true);
+    expect(withinSpendAuthority(state, 'W-MGR', 10)).toBe(false);
+    expect(withinSpendAuthority(state, 'W-MGR', 0, 9_000)).toBe(false);
+    expect(withinSpendAuthority(state, 'W-NO-LIMIT', 100)).toBe(true);
+  });
+
+  test('missed standing duty posts incident, morale and unpaid pay effects', () => {
+    const base = buildStartingState(catalog);
+    const hand = worker('W-V6K');
+    const state = {
+      ...base,
+      labour: { workers: [hand], wagesPayableCents: 0 },
+      workerSeams: [
+        { workerId: hand.id, noShowProb: 1, reliabilityScore: 0.6 },
+      ],
+      extendedSystems: {
+        standingDuties: {
+          duties: [
+            {
+              id: 'DUTY-V6',
+              task: 'water' as const,
+              assignees: [hand.id],
+              intervalDays: 1,
+              lastDoneYearIndex: base.clock.yearIndex - 1,
+              lastDoneDay: base.clock.day,
+              phase: 'morning' as const,
+            },
+          ],
+          completions: [],
+        },
+      },
+    };
+    const next = advanceStandingDuties(state, 'v6-fixed-seed');
+    expect(
+      next.workerSeams?.find((seam) => seam.workerId === hand.id),
+    ).toMatchObject({ incidentCount: 1, warningCount: 1 });
+    expect(next.notices.some((notice) => notice.code === 'DUTY_NO_SHOW')).toBe(
+      true,
+    );
+    expect(
+      next.labour?.workers.find((candidate) => candidate.id === hand.id)
+        ?.morale,
+    ).toBeLessThan(hand.morale ?? 75);
   });
 });

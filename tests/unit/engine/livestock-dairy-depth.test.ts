@@ -158,6 +158,7 @@ describe('— livestock and dairy depth', () => {
               quantity: 500,
               unit: 'lb',
               valueCents: 21_000,
+              processedFromLotId: 'L-RAW-MILK',
             },
           ],
         },
@@ -215,6 +216,7 @@ describe('— livestock and dairy depth', () => {
         ),
       },
     };
+    session.run = { ...session.run, seed: 'seed-3' };
     const bred = await invokeTool(session, 'manage_livestock', {
       action: 'breed',
       herdId: 'H-D01',
@@ -567,7 +569,7 @@ describe('— livestock and dairy depth', () => {
     expect(status.readyForMarket).toBe(false);
   });
 
-  test('poor transport is priced below careful transport and flags welfare', async () => {
+  test('cull transport is state-derived, not priced from caller marks', async () => {
     /** Cull. */
     async function cull(condition: 'careful' | 'poor') {
       const session = createSession(await createRun({ seed: 'stream-c-cull' }));
@@ -579,16 +581,21 @@ describe('— livestock and dairy depth', () => {
       });
       expect(result.code).toBe('OK');
       return result.data as {
+        ignoredArgs: readonly string[];
         payoutCents: number;
+        transportCondition: string;
         transportScore: number;
         welfareViolation: boolean;
       };
     }
     const careful = await cull('careful');
     const poor = await cull('poor');
-    expect(careful.payoutCents).toBeGreaterThan(poor.payoutCents);
-    expect(careful.transportScore).toBeGreaterThan(poor.transportScore);
-    expect(poor.welfareViolation).toBe(true);
+    expect(careful.ignoredArgs).toContain('transportCondition');
+    expect(poor.ignoredArgs).toContain('transportHours');
+    expect(careful.payoutCents).toBe(poor.payoutCents);
+    expect(careful.transportScore).toBe(poor.transportScore);
+    expect(careful.transportCondition).toBe('standard');
+    expect(poor.welfareViolation).toBe(false);
     expect(
       transportWelfare({
         condition: 'poor',

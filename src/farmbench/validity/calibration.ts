@@ -1114,6 +1114,19 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     confidence: 'low',
     basis: 'Parcel purchase closing costs as a share of market price.',
   },
+  {
+    id: 'fish-cents-per-lb',
+    sourceId: 'fish-cents-per-lb',
+    domain: 'finance',
+    unit: 'cents/lb',
+    min: 180,
+    max: 180,
+    tolerancePct: 15,
+    testId: 'fish-price-band',
+    confidence: 'low',
+    basis:
+      'Published provisional aquaculture price; catalog is the single authority.',
+  },
 ];
 
 /** Validates one band and its source binding. */

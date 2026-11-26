@@ -512,7 +512,7 @@ describe('§B/B4 weather deltas: cell-keyed, worker-count stable', () => {
 // @lat: [[unit-engine#Engine unit tests#§B acceptance: half-field burn diverges in-tick]]
 describe('§B acceptance: half-field burn diverges in-tick', () => {
   test('burnt half collapses, clean half matches the legacy scalar', () => {
-    const state = realismState(
+    const baseState = realismState(
       'F-BURN',
       128,
       64,
@@ -522,6 +522,10 @@ describe('§B acceptance: half-field burn diverges in-tick', () => {
       ],
       true,
     );
+    const state: FarmState = {
+      ...baseState,
+      clock: { ...baseState.clock, day: 150, ticks: 149 * 4 },
+    };
     // Seed 3× total N on the Z-02 half (bottom 32 rows) before ticking.
     const scale = cropNutrientYieldScale({
       cropId: 'corn',

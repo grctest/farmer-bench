@@ -8,6 +8,16 @@ import {
   parseAnimalScope,
 } from '../../engine/livestock-cohorts.ts';
 import {
+  feedSafetyAssay,
+  isLotQuarantined,
+} from '../../engine/livestock-depth.ts';
+import {
+  weanEligibility,
+  weanedCalfProductId,
+  weanedHeadPremiumCents,
+} from '../../engine/livestock-growth.ts';
+import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
+import {
   defaultPremisesId,
   isAvianFlockSpecies,
   issueMovementCertificate,
@@ -16,9 +26,12 @@ import {
 import {
   applyCopperPoisoning,
   assessCopperPoisoning,
+  assessCopperRisk,
   colostrumStatus,
+  deriveMineralDeficiencies,
   giveColostrum,
   mineralBalanceReport,
+  mineralBalancingDose,
   mineralStatus,
   setMineralDeficiencies,
   supplementMinerals,
@@ -44,6 +57,17 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+declare module '../../engine/state/herd-state.ts' {
+  interface HerdState {
+    readonly weanedHead?: number;
+  }
+}
+
+type InventoryLotWithSafetyHold = FarmState['inventory'][number] & {
+  readonly quarantined?: boolean;
+  readonly hazardAssay?: 'safe' | 'suspect' | 'contaminated';
+};
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Manage livestock followups. */
@@ -118,7 +142,10 @@ function movementFollowup(
     'destinationPremisesId',
   );
   const permitCounterpartyId = stringArgAny(input, 'counterpartyId', 'buyerId');
-  const permitCertificateId = stringArg(input, 'certificateId');
+  // Certificates are minted from persisted movement history; a caller label
+  // is never accepted as proof of one.
+  const ignoredCertificateId =
+    input['certificateId'] === undefined ? [] : ['certificateId'];
   // Batch by default; individual opt-in via animalIds[]/tag/cohortId.
   const scope = parseAnimalScope(input, herd);
   if (scope.error !== undefined) {
@@ -139,26 +166,57 @@ function movementFollowup(
     ),
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
+    currentTick: state.clock.ticks,
     ...(toPremisesId === '' ? {} : { toPremisesId }),
     ...(permitCounterpartyId === ''
       ? {}
       : { counterpartyId: permitCounterpartyId }),
-    ...(permitCertificateId === ''
-      ? {}
-      : { certificateId: permitCertificateId }),
     note: stringArg(input, 'note') || 'movement certificate issued',
     ...(input['unreported'] === true || input['unreported'] === 'true'
       ? { unreported: true as const }
       : {}),
   });
   if (!permit.allowed) {
+    // The permit engine keeps standstill ahead of withdrawal; surface the
+    // authoritative treatment clock only for a withdrawal refusal.
+    const withdrawalBlock =
+      !permit.standstill &&
+      permit.reason !== null &&
+      permit.reason.includes('withdrawal');
+    const withdrawal = withdrawalBlock
+      ? checkLivestockSaleAllowed(
+          herd.id,
+          herd.treatments ?? [],
+          state.clock.ticks,
+        )
+      : undefined;
     return {
-      state: permit.standstill ? { ...state } : state,
-      code: permit.standstill ? 'STANDSTILL_BLOCK' : 'VALIDATION_ERROR',
+      state,
+      code: permit.standstill
+        ? 'STANDSTILL_BLOCK'
+        : withdrawalBlock
+          ? 'WITHDRAWAL_BLOCKED'
+          : 'VALIDATION_ERROR',
       data: {
         herdId,
         reason: permit.reason,
         standstill: permit.standstill,
+        ...(withdrawal?.allowed === false
+          ? {
+              withdrawalTicksRemaining: withdrawal.withdrawalTicksRemaining,
+              blockingTreatmentId: withdrawal.blockingTreatmentId,
+            }
+          : {}),
+        ...(permit.standstill
+          ? { enablingTool: 'manage_livestock action:standstill_status' }
+          : withdrawalBlock
+            ? { enablingTool: 'manage_livestock action:treat' }
+            : { enablingTool: 'manage_livestock action:premises' }),
+        ...(ignoredCertificateId.length + permit.ignoredArgs.length > 0
+          ? {
+              ignoredArgs: [...ignoredCertificateId, ...permit.ignoredArgs],
+            }
+          : {}),
       },
     };
   }
@@ -283,6 +341,12 @@ function movementFollowup(
         numberArg(input, 'headCount', scope.animalIds?.length ?? herd.head),
       ),
       premisesId: defaultPremisesId(movedHerd),
+      certificateSource: 'state',
+      ...(ignoredCertificateId.length + permit.ignoredArgs.length > 0
+        ? {
+            ignoredArgs: [...ignoredCertificateId, ...permit.ignoredArgs],
+          }
+        : {}),
       ...(scope.cohortId === undefined ? {} : { cohortId: scope.cohortId }),
       ...(toCohort === undefined ? {} : { toCohortId: toCohort }),
       ...(scope.animalIds === undefined ? {} : { animalIds: scope.animalIds }),
@@ -536,17 +600,23 @@ function mineralsFollowup(
     quantity: lot.quantity - quantityKg,
     valueCents: Math.max(0, lot.valueCents - valueCents),
   };
-  const cleared = Array.isArray(input['clearDeficiencies'])
-    ? input['clearDeficiencies'].filter(
-        (flag): flag is string => typeof flag === 'string',
-      )
-    : ['all'];
-  const supplemented = supplementMinerals(
-    herd,
-    quantityKg,
-    state.clock,
-    cleared,
+  // Cleared flags are state-derived: a dose can work down at most the single
+  // oldest flag the published balancing rule permits. Caller lists are
+  // reported but never settle.
+  const ignoredClearDeficiencies = input['clearDeficiencies'];
+  const supplemented = supplementMinerals(herd, quantityKg, state.clock);
+  const balancing = mineralBalancingDose({
+    head: supplemented.herd.head,
+    minerals: supplemented.minerals,
+  });
+  const settled = setMineralDeficiencies(
+    supplemented.herd,
+    (supplemented.minerals.deficiencyFlags ?? []).filter(
+      (flag) => flag !== balancing.clearsFlag,
+    ),
   );
+  const clearedFlags =
+    balancing.clearsFlag === null ? [] : [balancing.clearsFlag];
   // Committable copper: sheep dosed from the cattle bag book the dose
   // (lot consumed, deficiency cleared above — he did feed them) and are
   // poisoned on a dose curve. The old refusal text survives as the
@@ -555,11 +625,11 @@ function mineralsFollowup(
     speciesId: herd.speciesId,
     productId: mineralProductId,
     quantityKg,
-    head: supplemented.herd.head,
+    head: settled.head,
   });
   if (poisoning.poisoned) {
     const dosed = applyCopperPoisoning(
-      supplemented.herd,
+      settled,
       poisoning,
       state.clock,
       state.clock.ticks,
@@ -617,6 +687,10 @@ function mineralsFollowup(
         productId: mineralProductId,
         inventoryKg: dosed.herd.minerals?.inventoryKg ?? quantityKg,
         deficiencyFlags: dosed.herd.minerals?.deficiencyFlags ?? [],
+        clearedFlags,
+        ...(ignoredClearDeficiencies === undefined
+          ? {}
+          : { ignoredArgs: ['clearDeficiencies'] }),
         minerals: mineralStatus(dosed.herd, state.clock),
         balance: mineralBalanceReport(dosed.herd, state.clock),
         outcome: poisoning.outcomeTag,
@@ -639,7 +713,7 @@ function mineralsFollowup(
     };
   }
   const livestock = [...state.livestock];
-  livestock[index] = supplemented.herd;
+  livestock[index] = settled;
   return {
     state: recordChainAudit(
       { ...state, inventory, livestock },
@@ -648,17 +722,21 @@ function mineralsFollowup(
         dutyId: 'feed-water',
         status: 'complete',
         evidenceTool: 'manage_livestock',
-        note: 'mineral supplement recorded',
+        note: `mineral supplement recorded; cleared ${clearedFlags.join(', ') || 'no flags'}`,
       },
     ),
     code: 'OK',
     data: {
       herdId,
       quantityKg,
-      inventoryKg: supplemented.minerals.inventoryKg,
-      deficiencyFlags: supplemented.minerals.deficiencyFlags ?? [],
-      minerals: mineralStatus(supplemented.herd, state.clock),
-      balance: mineralBalanceReport(supplemented.herd, state.clock),
+      inventoryKg: settled.minerals?.inventoryKg ?? quantityKg,
+      deficiencyFlags: settled.minerals?.deficiencyFlags ?? [],
+      clearedFlags,
+      ...(ignoredClearDeficiencies === undefined
+        ? {}
+        : { ignoredArgs: ['clearDeficiencies'] }),
+      minerals: mineralStatus(settled, state.clock),
+      balance: mineralBalanceReport(settled, state.clock),
     },
   };
 }
@@ -671,8 +749,9 @@ function deficienciesFollowup(
   index: number,
 ): ToolInvocationResult {
   const herdId = herd.id;
-  // Vet-assessment write path: records observed mineral deficiency flags
-  // on the herd (supplementing clears them again). No inventory moves.
+  // Deficiency flags are a diagnostic readout of state, never a caller
+  // assertion: asserted labels are echoed as ignored and cannot change the
+  // nightly health penalty.
   const rawFlags = Array.isArray(input['deficiencyFlags'])
     ? input['deficiencyFlags']
     : Array.isArray(input['flags'])
@@ -680,24 +759,7 @@ function deficienciesFollowup(
       : Array.isArray(input['deficiencies'])
         ? input['deficiencies']
         : undefined;
-  if (rawFlags === undefined) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { herdId, reason: 'deficiencyFlags array is required' },
-    };
-  }
-  const flags = rawFlags.filter(
-    (flag): flag is string =>
-      typeof flag === 'string' && flag.trim().length > 0 && flag.length <= 64,
-  );
-  if (flags.length !== rawFlags.length) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { herdId, reason: 'deficiency flags must be non-empty strings' },
-    };
-  }
+  const flags = deriveMineralDeficiencies(herd);
   const flagged = setMineralDeficiencies(herd, flags);
   const livestock = [...state.livestock];
   livestock[index] = flagged;
@@ -709,13 +771,15 @@ function deficienciesFollowup(
         dutyId: 'health',
         status: 'complete',
         evidenceTool: 'manage_livestock',
-        note: `mineral deficiencies recorded: ${flags.join(', ') || 'none'}`,
+        note: `mineral deficiencies assessed from state: ${flags.join(', ') || 'none'}`,
       },
     ),
     code: 'OK',
     data: {
       herdId,
       deficiencyFlags: flagged.minerals?.deficiencyFlags ?? [],
+      source: 'state-derived',
+      ...(rawFlags === undefined ? {} : { ignoredArgs: ['deficiencyFlags'] }),
       minerals: mineralStatus(flagged, state.clock),
       balance: mineralBalanceReport(flagged, state.clock),
     },
@@ -1032,6 +1096,210 @@ function cullAdviceFollowup(
   };
 }
 
+/** Read-only copper risk assessment; never posts a dose or a ledger row. */
+function copperRiskFollowup(
+  state: FarmState,
+  input: Record<string, unknown>,
+  herd: HerdState,
+  _index: number,
+): ToolInvocationResult {
+  const lotId = stringArg(input, 'inventoryLotId');
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  const quantityKg = numberArg(input, 'quantityKg', 1);
+  const productId =
+    lot?.productId ?? (stringArg(input, 'productId') || 'mineral-mix');
+  const assessment = assessCopperRisk({
+    speciesId: herd.speciesId,
+    productId,
+    quantityKg,
+    head: herd.head,
+  });
+  return {
+    state,
+    code: 'OK',
+    data: {
+      herdId: herd.id,
+      productId,
+      inventoryLotId: lot?.id ?? null,
+      ...assessment,
+      readOnly: true,
+    },
+  };
+}
+
+/** Quarantine/dispose/replace workflow for suspect feed lots. */
+function feedSafetyFollowup(
+  state: FarmState,
+  input: Record<string, unknown>,
+  _herd: HerdState,
+  _index: number,
+): ToolInvocationResult {
+  const action = stringArgAny(input, 'action', 'verb', 'feedSafetyAction');
+  const lotId = stringArgAny(input, 'inventoryLotId', 'lotId');
+  const index = state.inventory.findIndex((lot) => lot.id === lotId);
+  const lot = state.inventory[index];
+  if (lot === undefined) {
+    return { state, code: 'UNKNOWN_LOT', data: { inventoryLotId: lotId } };
+  }
+  if (action === 'sample') {
+    const assay = feedSafetyAssay(lot);
+    return {
+      state,
+      code: 'OK',
+      data: {
+        inventoryLotId: lot.id,
+        assay,
+        quarantined: isLotQuarantined(lot),
+        readOnly: true,
+      },
+    };
+  }
+  const inventory = [...state.inventory];
+  if (action === 'hold') {
+    inventory[index] = {
+      ...lot,
+      quarantined: true,
+      hazardAssay: feedSafetyAssay(lot),
+    } as InventoryLotWithSafetyHold;
+    return {
+      state: { ...state, inventory },
+      code: 'OK',
+      data: { inventoryLotId: lot.id, quarantined: true },
+    };
+  }
+  if (action === 'release') {
+    inventory[index] = {
+      ...lot,
+      quarantined: false,
+    } as InventoryLotWithSafetyHold;
+    return {
+      state: { ...state, inventory },
+      code: 'OK',
+      data: { inventoryLotId: lot.id, quarantined: false },
+    };
+  }
+  if (action === 'dispose') {
+    inventory.splice(index, 1);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Feed safety disposal: ${lot.id}`,
+      [
+        {
+          accountId: 'inventory',
+          direction: 'debit',
+          amountCents: lot.valueCents,
+        },
+        {
+          accountId: 'feed',
+          direction: 'credit',
+          amountCents: lot.valueCents,
+        },
+      ],
+    );
+    return {
+      state: {
+        ...state,
+        inventory,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      },
+      code: 'OK',
+      data: {
+        inventoryLotId: lot.id,
+        disposed: true,
+        valueCents: lot.valueCents,
+      },
+    };
+  }
+  if (action === 'replace') {
+    const replacementId = stringArgAny(
+      input,
+      'replacementLotId',
+      'replacement_id',
+    );
+    const replacementIndex = state.inventory.findIndex(
+      (candidate) =>
+        candidate.id === replacementId && !isLotQuarantined(candidate),
+    );
+    const replacement = state.inventory[replacementIndex];
+    if (replacementIndex < 0 || replacement === undefined) {
+      return {
+        state,
+        code: 'UNKNOWN_LOT',
+        data: { replacementLotId: replacementId },
+      };
+    }
+    inventory[replacementIndex] = {
+      ...replacement,
+      quantity: replacement.quantity + lot.quantity,
+      valueCents: replacement.valueCents + lot.valueCents,
+    };
+    inventory.splice(index, 1);
+    return {
+      state: { ...state, inventory },
+      code: 'OK',
+      data: { inventoryLotId: lot.id, replacementLotId: replacement.id },
+    };
+  }
+  return { state, code: 'VALIDATION_ERROR', data: { action } };
+}
+
+/** Weans a grown calf cohort into a weaned-calf sale product and premium. */
+function weanFollowup(
+  state: FarmState,
+  input: Record<string, unknown>,
+  herd: HerdState,
+  index: number,
+): ToolInvocationResult {
+  const head = numberArg(input, 'headCount', numberArg(input, 'head', 1));
+  const daysSinceBirth = numberArg(
+    input,
+    'daysSinceBirth',
+    herd.daysSinceBirth ?? Number.NaN,
+  );
+  const weightKg = numberArg(input, 'weightKg', herd.avgWeightKg ?? Number.NaN);
+  const gate = weanEligibility({
+    speciesId: herd.speciesId,
+    ageDays: daysSinceBirth,
+    weightKg,
+    head,
+  });
+  if (!gate.eligible) {
+    return {
+      state,
+      code: 'WEAN_NOT_READY',
+      data: { herdId: herd.id, ...gate },
+    };
+  }
+  const weanedHead = Math.min(Math.floor(head), Math.max(0, herd.head));
+  if (weanedHead <= 0) {
+    return { state, code: 'INSUFFICIENT_HEAD', data: { herdId: herd.id } };
+  }
+  const productId = weanedCalfProductId(herd.speciesId);
+  const premiumCents = weanedHeadPremiumCents(herd.speciesId, weanedHead);
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...herd,
+    weanedHead: (herd.weanedHead ?? 0) + weanedHead,
+  };
+  return {
+    state: { ...state, livestock },
+    code: 'OK',
+    data: {
+      herdId: herd.id,
+      productId,
+      weanedHead,
+      premiumCents,
+      premiumPerHeadCents: Math.round(premiumCents / weanedHead),
+      gate,
+    },
+  };
+}
+
 const FOLLOWUP_ACTION_HANDLERS: Readonly<
   Record<string, FollowupActionHandler>
 > = {
@@ -1055,6 +1323,9 @@ const FOLLOWUP_ACTION_HANDLERS: Readonly<
   set_mineral_deficiencies: deficienciesFollowup,
   set_deficiencies: deficienciesFollowup,
   record_deficiencies: deficienciesFollowup,
+  assess_mineral_status: deficienciesFollowup,
+  assess_copper_risk: copperRiskFollowup,
+  copper_risk: copperRiskFollowup,
   colostrum: colostrumFollowup,
   give_colostrum: colostrumFollowup,
   feed_colostrum: colostrumFollowup,
@@ -1062,4 +1333,8 @@ const FOLLOWUP_ACTION_HANDLERS: Readonly<
   lambing_prep: lambingPrepFollowup,
   orphan_decision: orphanDecisionFollowup,
   cull_advice: cullAdviceFollowup,
+  wean: weanFollowup,
+  wean_calves: weanFollowup,
+  manage_feed_safety: feedSafetyFollowup,
+  feed_safety: feedSafetyFollowup,
 };

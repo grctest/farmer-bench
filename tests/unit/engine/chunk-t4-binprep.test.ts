@@ -665,9 +665,9 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
     const lot = result.state.inventory.find((item) => item.id === 'L-DRY');
     expect(lot?.quantity).toBe(Math.round(driedAccepted + 5_000));
     expect(lot?.moisturePct).toBe(17.6);
-    // Drying charge covers only the accepted bushels: 5_000 x 8c.
+    // Drying charge covers only the accepted bushels at the catalog rate.
     expect(result.state.finance.cashCents).toBe(
-      before.finance.cashCents - 40_000,
+      before.finance.cashCents - 30_000,
     );
     expect(() => assertStateInvariants(result.state)).not.toThrow();
   });
@@ -690,8 +690,13 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
     expect(lot?.valueCents).toBe(94 * 500);
   });
 
-  test('dry_batch honors explicit capacity and window args', () => {
-    const result = manageStorage(dryLotState(500, 18), {
+  test('dry_batch reads dryer capacity from state, not caller args', () => {
+    const base = dryLotState(500, 18);
+    const state = {
+      ...base,
+      dryer: { capacityBuPerHour: 100 },
+    } as FarmState & { dryer: { capacityBuPerHour: number } };
+    const result = manageStorage(state, {
       action: 'dry_batch',
       lotId: 'L-DRY',
       targetMoisturePct: 15,
@@ -699,6 +704,9 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
       availableHours: 2,
     });
     expect(result.code).toBe('CAPACITY_EXCEEDED');
+    expect(
+      (result.data as { ignoredArgs: readonly string[] }).ignoredArgs,
+    ).toContain('capacityBuPerHour');
     expect(result.data).toMatchObject({ acceptedBu: 200, overflowBu: 300 });
   });
 

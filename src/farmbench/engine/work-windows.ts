@@ -217,15 +217,6 @@ export function observedWorkWindow(state: FarmState): WorkWindowObservation {
   };
 }
 
-/** True when an operation's cached-seam verdict permits work. */
-export function workWindowOpen(
-  state: FarmState,
-  operation: 'spray' | 'harvest' | 'outdoor' = 'outdoor',
-  trafficable = true,
-): boolean {
-  return workWindowGate(state, operation, trafficable).code === 'OK';
-}
-
 /** Smoke/lightning notices for the agent. */
 export function workWindowAlerts(state: FarmState): readonly {
   readonly id: string;

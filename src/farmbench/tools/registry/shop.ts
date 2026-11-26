@@ -38,8 +38,21 @@ export const shopToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'OK' as const,
               data: {
-                due: maintenanceDue(state),
-                alerts: shopAlerts(state).map((alert) => alert.id),
+                due: maintenanceDue(state).map((item) => ({
+                  ...item,
+                  dueInEngineHours: item.dueInHours,
+                  dueDate:
+                    item.kind === 'infrastructure'
+                      ? (state.extendedSystems?.infrastructure?.assets.find(
+                          (asset) => `infrastructure:${asset.id}` === item.id,
+                        )?.dueDay ?? null)
+                      : null,
+                  enablingTool: 'manage_shop',
+                })),
+                alerts: shopAlerts(state).map((alert) => ({
+                  id: alert.id,
+                  enablingTool: 'manage_shop',
+                })),
               },
             };
           case 'order': {
@@ -93,6 +106,10 @@ export const shopToolEntries: readonly OrderedToolDefinition[] = [
                 parts: shopFor(state).parts,
                 jobs: shopFor(state).jobs,
                 bayHours: shopFor(state).bayHours,
+                bayCapacitySource:
+                  state.extendedSystems?.shop?.bayHours === undefined
+                    ? 'published-default'
+                    : 'state-upgrade',
               },
             };
           }

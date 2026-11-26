@@ -107,7 +107,9 @@ export function parseResumeConditions(input: unknown): ResumeConditions {
     if (value === undefined) continue;
     if (key === 'lightning_clear') {
       if (typeof value !== 'boolean') {
-        throw new RangeError('resume condition lightning_clear must be a boolean');
+        throw new RangeError(
+          'resume condition lightning_clear must be a boolean',
+        );
       }
     } else if (typeof value !== 'number' || !Number.isFinite(value)) {
       throw new RangeError(`resume condition ${key} must be a finite number`);
@@ -451,11 +453,11 @@ export type ResumeDecision =
   | {
       readonly action: 'hold';
       readonly code:
-      | 'WORK_ORDER_PAUSED'
-      | 'NO_OPERATOR'
-      | 'FIELD_NOT_TRAFFICABLE'
-      | 'SMOKE_RESTRICTED'
-      | 'LIGHTNING_WINDOW';
+        | 'WORK_ORDER_PAUSED'
+        | 'NO_OPERATOR'
+        | 'FIELD_NOT_TRAFFICABLE'
+        | 'SMOKE_RESTRICTED'
+        | 'LIGHTNING_WINDOW';
       readonly reason: string;
       readonly enablingTool?: string;
       readonly restartDelayHours?: number;

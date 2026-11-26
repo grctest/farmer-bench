@@ -162,7 +162,7 @@ export function applyFertilizerWorkOrder(
     throw new TypeError(`fertilizer work order ${order.id} is invalid`);
   }
   const fieldIndex = state.fields.findIndex(
-    (field) => field.id === order.fieldId,
+    (candidateField) => candidateField.id === order.fieldId,
   );
   const field = state.fields[fieldIndex];
   if (field === undefined || order.acres > field.acres) {

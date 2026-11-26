@@ -1,4 +1,5 @@
 /** Models irrigation water rights, well yield, pumping energy, and application limits. */
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { isEventActive } from './events.ts';
@@ -26,7 +27,10 @@ declare module './state/field-state.ts' {
   }
 }
 
-type PersistedFieldState = FieldStateDecl;
+/** Field state with the optional burst stamp the water seam persists. */
+type PersistedFieldState = FieldStateDecl & {
+  readonly burstUntilDay?: number;
+};
 
 /** Minimal catalog water-source contract used by the engine helpers. */
 export interface WaterSourceLike {
@@ -918,7 +922,7 @@ export function applyIrrigateCompletion(
   const burstGate = pipeBurstIrrigationGate(field, completedClock);
   if (burstGate.blocked) {
     const notice: NoticeState = {
-      id: `NOTICE-PIPE-BURST-GATE-${order.id}`,
+      id: uniqueNoticeId(`NOTICE-PIPE-BURST-GATE-${order.id}`, state.notices),
       day: completedClock.day,
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
@@ -1094,7 +1098,10 @@ export function applyIrrigateCompletion(
   const pivotNotice =
     pivotOutcome.underWateredShare > 0
       ? {
-          id: `NOTICE-PIVOT-UNIFORMITY-${order.id}`,
+          id: uniqueNoticeId(
+            `NOTICE-PIVOT-UNIFORMITY-${order.id}`,
+            state.notices,
+          ),
           day: completedClock.day,
           yearIndex: completedClock.yearIndex,
           phase: completedClock.phase,

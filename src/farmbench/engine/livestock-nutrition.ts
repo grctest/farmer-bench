@@ -221,6 +221,23 @@ export function setMineralDeficiencies(
   return { ...herd, minerals };
 }
 
+/**
+ * State-derived deficiency flags from the mineral cover and body condition
+ * the engine already keeps. Callers cannot assert an economic deficiency:
+ * only a measured short cover, low condition or low health can raise a flag.
+ */
+export function deriveMineralDeficiencies(herd: HerdState): readonly string[] {
+  const flags: string[] = [];
+  const head = Math.max(0, herd.head);
+  const inventoryKg = herd.minerals?.inventoryKg ?? 0;
+  const dailyNeedKg = head * MINERAL_KG_PER_HEAD_DAY;
+  if (head > 0 && inventoryKg < dailyNeedKg * 2) flags.push('minerals low');
+  const condition = herd.conditionScore;
+  if (condition !== undefined && condition < 2.5) flags.push('low condition');
+  if ((herd.healthPct ?? 100) < 60) flags.push('poor health');
+  return [...new Set(flags)].slice(0, 16);
+}
+
 /** Structured mineral balancing dose exchanged between nutrition callers. */
 export interface MineralBalancingDose {
   /** Extra mineral kg consumed overnight to work down the flag backlog. */
@@ -341,23 +358,43 @@ export function colostrumMortalityInputs(
   };
 }
 
+/** Clears stale newborn coverage when the herd's birth year rolls over. */
+export function resetColostrumForYear(
+  colostrum: HerdColostrumState | undefined,
+  clock: { yearIndex: number; day: number },
+): HerdColostrumState {
+  const prior = colostrum ?? {};
+  const birthYear = prior.lastBirthYearIndex;
+  const rolledOver = birthYear !== undefined && birthYear < clock.yearIndex;
+  if (!rolledOver) return { ...prior };
+  return {
+    ...prior,
+    newborns: 0,
+    calvesFed: 0,
+    calvesMissed: 0,
+  };
+}
+
 /** Record herd birth. */
 export function recordHerdBirth(
   herd: HerdState,
   clock: SimClock,
   reserveL?: number,
 ): HerdState {
+  const reset = resetColostrumForYear(herd.colostrum, clock);
   const prior = herd.colostrum ?? {};
   const litres = Math.max(0, reserveL ?? 0);
+  const sameBirth =
+    prior.lastBirthYearIndex === clock.yearIndex &&
+    prior.lastBirthDay === clock.day;
   const colostrum: HerdColostrumState = {
-    ...prior,
-    reserveL: (prior.reserveL ?? 0) + litres,
+    ...reset,
+    reserveL: (reset.reserveL ?? 0) + litres,
     lastBirthYearIndex: clock.yearIndex,
     lastBirthDay: clock.day,
-    newborns: Math.max(
-      prior.newborns ?? 0,
-      Math.round(litres / COLOSTRUM_LITRES_PER_CALF),
-    ),
+    newborns:
+      (reset.newborns ?? 0) +
+      (sameBirth ? 0 : Math.round(litres / COLOSTRUM_LITRES_PER_CALF)),
   };
   return { ...herd, colostrum };
 }

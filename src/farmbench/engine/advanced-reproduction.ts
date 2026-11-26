@@ -8,6 +8,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { BREEDING_WINDOWS, breedingReady } from './livestock-breeding.ts';
+import { resolveCalvingGenetics } from './livestock-genetics.ts';
 import { conceptionProbability } from './livestock-ration.ts';
 import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
@@ -17,6 +18,22 @@ import type {
 } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
 import { weatherForRunDay } from './weather.ts';
+
+/** Genetics reference stamped on an embryo-transfer pregnancy. */
+export interface DonorGeneticsStamp {
+  readonly herdId: string;
+  readonly epds: Readonly<Record<string, number>>;
+  readonly inbreedingPct: number;
+}
+
+declare module './state/herd-state.ts' {
+  interface EmbryoTransferRecord {
+    readonly donorGenetics?: DonorGeneticsStamp;
+  }
+  interface HerdState {
+    readonly embryoDonorGenetics?: DonorGeneticsStamp;
+  }
+}
 
 // @lat: [[livestock-systems#Advanced reproduction]]
 /** Published synchronisation protocols with timed-AI intervals and efficacy. */
@@ -268,6 +285,31 @@ export function advanceReproductionNight(
   return next;
 }
 
+/** Resolves the donor's ledger genetics so the offspring inherits its EPDs. */
+function donorGeneticsStamp(
+  state: FarmState,
+  donorHerdId: string,
+): DonorGeneticsStamp {
+  const records = state.genetics?.records ?? [];
+  const donorRecords = records.filter(
+    (record) => record.herdId === donorHerdId,
+  );
+  const epds: Record<string, number> = {};
+  for (const record of donorRecords) {
+    for (const [trait, value] of Object.entries(record.epds ?? {})) {
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        epds[trait] = Math.round((epds[trait] ?? 0) + value * 100) / 100;
+      }
+    }
+  }
+  const genetics = resolveCalvingGenetics(records, undefined, donorHerdId);
+  return {
+    herdId: donorHerdId,
+    epds,
+    inbreedingPct: genetics.inbreedingPct,
+  };
+}
+
 /** Transfers one embryo from a donor herd into a recipient herd. */
 export function transferEmbryo(
   state: FarmState,
@@ -297,6 +339,10 @@ export function transferEmbryo(
     return { ok: false, code: 'BREEDING_NOT_READY' };
   }
   const transfers = recipient.advancedReproduction?.transfers ?? [];
+  const globalTransfers = state.livestock.reduce(
+    (count, herd) => count + (herd.advancedReproduction?.transfers.length ?? 0),
+    0,
+  );
   if (state.finance.cashCents < EMBRYO_TRANSFER_COST_CENTS) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -309,13 +355,15 @@ export function transferEmbryo(
   const succeeded =
     uniform(seed, 'breeding.conception', clock.day, phase, 0) <
     EMBRYO_TRANSFER_SUCCESS;
+  const stamp = donorGeneticsStamp(state, donorHerdId);
   const record: EmbryoTransferRecord = {
-    id: `ET-${clock.yearIndex}-${clock.day}-${transfers.length + 1}`,
+    id: `ET-${clock.yearIndex}-${clock.day}-${recipientHerdId}-${globalTransfers + 1}`,
     donorHerdId,
     recipientHerdId,
     yearIndex: clock.yearIndex,
     day: clock.day,
     succeeded,
+    donorGenetics: stamp,
   };
   const paid = pay(
     state,
@@ -339,6 +387,7 @@ export function transferEmbryo(
                       species:
                         breedable(candidate.speciesId) ?? ('cow' as const),
                     },
+                    embryoDonorGenetics: stamp,
                   }
                 : {}),
               advancedReproduction: {
@@ -348,6 +397,28 @@ export function transferEmbryo(
             }
           : candidate,
       ),
+      ...(succeeded
+        ? {
+            scheduled: [
+              ...paid.scheduled,
+              {
+                id: `BREED-ET-${recipientHerdId}-${clock.yearIndex}-${clock.day}`,
+                dueDay: Math.min(
+                  365,
+                  clock.day +
+                    (BREEDING_WINDOWS[breedable(recipient.speciesId) ?? 'cow']
+                      ?.gestationDays ?? 283),
+                ),
+                kind: 'parturition',
+                amountCents: null,
+                dueYearIndex: clock.yearIndex,
+                productId: recipient.speciesId,
+                quantity: 1,
+                unit: 'head',
+              },
+            ],
+          }
+        : {}),
     },
     data: { id: record.id, costCents: EMBRYO_TRANSFER_COST_CENTS },
   };

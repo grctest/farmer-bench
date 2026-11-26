@@ -31,6 +31,7 @@ import {
   fsaPlantedAcresForCrop,
   normalizeProgramId,
   postFsaArcPlc,
+  programDocsClosedKey,
   programStackingAllowed,
   programStackingConflict,
 } from '../../../src/farmbench/engine/programs.ts';
@@ -177,6 +178,7 @@ describe('wave I certification and program fixes', () => {
             crop: 'corn',
             filedAcres: field!.acres,
           }),
+          programDocsClosedKey('arc_plc'),
         ],
         funds: {},
       },

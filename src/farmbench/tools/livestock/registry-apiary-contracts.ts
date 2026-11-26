@@ -48,39 +48,10 @@ function pollinationOffers(
 ): PollinationOffer[] {
   const rules = context?.catalog?.apiary.colony;
   if (rules === undefined) return [];
-  let yearIndex =
-    state.clock.day < rules.nectar_season_start_day
-      ? state.clock.yearIndex
-      : state.clock.yearIndex + 1;
   const contracts = state.apiaryContracts ?? [];
-  if (contracts.some((contract) => contract.yearIndex === yearIndex)) {
-    yearIndex += 1;
-  }
-  if (yearIndex > state.clock.yearIndex + 1) return [];
-  const reserved = new Set(
-    contracts
-      .filter(
-        (contract) =>
-          contract.status === 'accepted' && contract.yearIndex === yearIndex,
-      )
-      .flatMap((contract) => contract.colonyIds),
-  );
-  const maxHives = state.apiary.filter(
-    (entry) =>
-      entry.colony.population > 0 &&
-      entry.colony.healthPct > 0 &&
-      !reserved.has(entry.colony.id),
-  ).length;
-  if (maxHives === 0) return [];
   const seed = typeof context?.seed === 'string' ? context.seed : '';
-  const bidFactor =
-    seed.length > 0
-      ? 0.9 + uniform(seed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2
-      : 1;
-  const feeCentsPerHive = Math.max(
-    1,
-    Math.round(calibratedPollinationFeeCentsPerHive() * bidFactor),
-  );
+  const currentYear = state.clock.yearIndex;
+  const today = state.clock.day;
   const bloomWindows = state.fields
     .filter((field) => fieldId === undefined || field.id === fieldId)
     .flatMap((field) => {
@@ -92,8 +63,8 @@ function pollinationOffers(
         const weather = weatherForRunDay({
           seed: seed.length > 0 ? seed : 'farmbench',
           climate: state.climate,
-          yearIndex,
-          day: state.clock.day,
+          yearIndex: currentYear,
+          day: today,
         });
         const dailyGdd = Math.max(
           1,
@@ -141,6 +112,44 @@ function pollinationOffers(
         return [];
       }
     });
+  const startDay = rules.nectar_season_start_day;
+  const endDay = rules.nectar_season_end_day;
+  const calendarBloom =
+    fieldId === undefined &&
+    cropId === undefined &&
+    startDay <= endDay &&
+    today >= startDay &&
+    today <= endDay;
+  const projectedThisYear =
+    calendarBloom || bloomWindows.some((window) => window.endDay >= today);
+  let yearIndex = projectedThisYear ? currentYear : currentYear + 1;
+  if (contracts.some((contract) => contract.yearIndex === yearIndex)) {
+    yearIndex += 1;
+  }
+  if (yearIndex > currentYear + 1) return [];
+  const reserved = new Set(
+    contracts
+      .filter(
+        (contract) =>
+          contract.status === 'accepted' && contract.yearIndex === yearIndex,
+      )
+      .flatMap((contract) => contract.colonyIds),
+  );
+  const maxHives = state.apiary.filter(
+    (entry) =>
+      entry.colony.population > 0 &&
+      entry.colony.healthPct > 0 &&
+      !reserved.has(entry.colony.id),
+  ).length;
+  if (maxHives === 0) return [];
+  const bidFactor =
+    seed.length > 0
+      ? 0.9 + uniform(seed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2
+      : 1;
+  const feeCentsPerHive = Math.max(
+    1,
+    Math.round(calibratedPollinationFeeCentsPerHive() * bidFactor),
+  );
   if (bloomWindows.length > 0) {
     return bloomWindows.map((window) => ({
       offerId: `POLL-${yearIndex}-${window.fieldId}-${window.startDay}-${window.endDay}`,
@@ -155,8 +164,6 @@ function pollinationOffers(
     }));
   }
   if (fieldId !== undefined || cropId !== undefined) return [];
-  const startDay = rules.nectar_season_start_day;
-  const endDay = rules.nectar_season_end_day;
   if (startDay > endDay) return [];
   return [
     {
@@ -166,7 +173,7 @@ function pollinationOffers(
       endDay,
       feeCentsPerHive,
       maxHives,
-      settlementRisk: apiaryBloomActive(state.clock.day)
+      settlementRisk: apiaryBloomActive(today)
         ? 'calendar bloom fallback'
         : 'nectar season fallback',
     },

@@ -13,6 +13,8 @@ import {
   relicenseSeedLot,
   supplierRequiresCashOnDelivery,
 } from '../../engine/input-market.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { stewardshipAudit } from '../../engine/specialty-contracts.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
 import type { SupplyShockRecordState } from '../../engine/state/types.ts';
 import { activeRationingShock } from '../../engine/supply-shocks.ts';
@@ -391,7 +393,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'relicense_seed',
       phase: 'M/A/E',
       description:
-        'Clear the licence breach on farm-saved trait seed so it can be planted. Saved seed defaults to unlicensed; call this tool with the inventory seedLotId to relicense it.',
+        'Clear the licence breach on farm-saved trait seed so it can be planted. Requires a recorded licensing receipt on state and charges the published stewardship fine; call this tool with the inventory seedLotId.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const seedLotId = stringArgAny(input, 'seedLotId', 'seed_lot_id');
@@ -409,15 +411,65 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         if (lot === undefined || lot.seedLot === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
         }
+        const applications = state.programsState?.applications ?? [];
+        const receiptKey = `seed_receipt:${seedLotId}`;
+        if (!applications.includes(receiptKey)) {
+          return {
+            state,
+            code: 'LICENCE_REQUIRED',
+            data: {
+              seedLotId,
+              requiredReceipt: receiptKey,
+              enablingTool: 'order_input',
+            },
+          };
+        }
+        const fineCents = stewardshipAudit(true).fineCents;
+        if (fineCents > state.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { seedLotId, requiredCents: fineCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Trait seed licence fine: ${seedLotId}`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: fineCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: fineCents,
+            },
+          ],
+        );
         const inventory = [...state.inventory];
         inventory[index] = {
           ...lot,
           seedLot: relicenseSeedLot(lot.seedLot),
+          specialtyIdentity: {
+            ...(lot.specialtyIdentity ?? {}),
+            licensingReceipt: receiptKey,
+          } as NonNullable<typeof lot.specialtyIdentity>,
         };
         return {
-          state: { ...state, inventory },
+          state: {
+            ...state,
+            inventory,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
           code: 'OK',
-          data: { seedLotId, traitLicensed: true },
+          data: { seedLotId, traitLicensed: true, fineCents },
         };
       },
     },

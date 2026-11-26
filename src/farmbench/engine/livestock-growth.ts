@@ -215,6 +215,95 @@ export function ageFromWeightDays(
   return Math.round((low + high) / 2);
 }
 
+/** Minimum age (days) before a calf can be weaned onto a saleable product. */
+export const WEAN_MIN_AGE_DAYS: Readonly<Record<string, number>> = {
+  beef_cow_calf: 180,
+  dairy_cow: 180,
+  sheep: 90,
+  swine: 21,
+  feedlot: 180,
+};
+
+/** Share of market weight a calf must reach before weaning. */
+export const WEAN_MIN_WEIGHT_SHARE = 0.35;
+
+/** Product minted when a calf is successfully weaned. */
+export function weanedCalfProductId(speciesId: string): string {
+  return speciesId === 'sheep'
+    ? 'weaned_lamb'
+    : speciesId === 'swine'
+      ? 'weaned_piglet'
+      : 'weaned_calf';
+}
+
+/** Seeded-independent gate for weaning one cohort of young stock. */
+export function weanEligibility(input: {
+  readonly speciesId: string;
+  readonly ageDays: number;
+  readonly weightKg: number;
+  readonly head: number;
+}): {
+  readonly eligible: boolean;
+  readonly reason: string;
+  readonly minAgeDays: number;
+  readonly minWeightKg: number;
+} {
+  const curve = SPECIES_GROWTH_CURVES[input.speciesId];
+  const minAgeDays = WEAN_MIN_AGE_DAYS[input.speciesId] ?? 90;
+  const minWeightKg = curve
+    ? Math.round(curve.weanWeightKg * WEAN_MIN_WEIGHT_SHARE * 10) / 10
+    : 0;
+  if (!Number.isFinite(input.ageDays) || input.ageDays < 0) {
+    return { eligible: false, reason: 'invalid age', minAgeDays, minWeightKg };
+  }
+  if (!Number.isFinite(input.weightKg) || input.weightKg < 0) {
+    return {
+      eligible: false,
+      reason: 'invalid weight',
+      minAgeDays,
+      minWeightKg,
+    };
+  }
+  if (!Number.isSafeInteger(input.head) || input.head <= 0) {
+    return {
+      eligible: false,
+      reason: 'invalid head count',
+      minAgeDays,
+      minWeightKg,
+    };
+  }
+  if (input.ageDays < minAgeDays) {
+    return {
+      eligible: false,
+      reason: 'below weaning age',
+      minAgeDays,
+      minWeightKg,
+    };
+  }
+  if (input.weightKg < minWeightKg) {
+    return {
+      eligible: false,
+      reason: 'below weaning weight',
+      minAgeDays,
+      minWeightKg,
+    };
+  }
+  return { eligible: true, reason: 'eligible', minAgeDays, minWeightKg };
+}
+
+/**
+ * Weaned-head premium in cents. Derived from the published growth curve and
+ * paid only on weaned head; the sale gate and NAV consume this one authority.
+ */
+export function weanedHeadPremiumCents(
+  speciesId: string,
+  head: number,
+): number {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined || !Number.isSafeInteger(head) || head <= 0) return 0;
+  return Math.round(curve.weanWeightKg * head * 20);
+}
+
 /** Age-structured stage readout for the cohort/observation tools. */
 export function speciesStageReport(
   speciesId: string,

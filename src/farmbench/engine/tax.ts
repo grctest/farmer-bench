@@ -330,7 +330,7 @@ export function depreciationScheduleCents(
 }
 
 /** Funds key carrying accumulated tax depreciation for the farm's assets. */
-export function taxDepreciationKey(assetId: string): string {
+function taxDepreciationKey(assetId: string): string {
   if (assetId.trim().length === 0) {
     throw new RangeError('tax depreciation asset id must not be blank');
   }
@@ -347,7 +347,7 @@ export const ASSET_SALE_MEMO_PREFIXES = [
 ] as const;
 
 /** Records acquisition bases from posted equipment purchases, once per asset. */
-export function recordPurchaseBasesFromLedger(state: FarmState): FarmState {
+function recordPurchaseBasesFromLedger(state: FarmState): FarmState {
   let next = state;
   for (const posting of state.ledger.postings) {
     if (!posting.memo.startsWith('Equipment purchase ')) continue;
@@ -397,8 +397,7 @@ export function postTaxDepreciationNight(
     ],
   );
   const key = taxDepreciationKey('farm');
-  const accumulated =
-    withBases.programsState?.funds?.[key] ?? 0;
+  const accumulated = withBases.programsState?.funds?.[key] ?? 0;
   return {
     ...withBases,
     ledger,
@@ -833,7 +832,7 @@ export function postLandSaleGain(
 export const ASSET_SALE_TAX_PREFIX = 'asset_sale_tax:';
 
 /** Posts an equipment/structure disposal gain to the capital-gains account. */
-export function postAssetDisposalGain(
+function postAssetDisposalGain(
   state: FarmState,
   clock: SimClock,
   input: {
@@ -849,7 +848,9 @@ export function postAssetDisposalGain(
     !Number.isSafeInteger(input.capitalGainCents) ||
     input.capitalGainCents < 0
   ) {
-    throw new RangeError('asset basis and gain must be non-negative whole cents');
+    throw new RangeError(
+      'asset basis and gain must be non-negative whole cents',
+    );
   }
   const marker = `${ASSET_SALE_TAX_PREFIX}${input.postingId ?? input.assetId}`;
   const applications = state.programsState?.applications ?? [];
@@ -922,8 +923,7 @@ export function applyPendingAssetSaleGains(
     if ((next.programsState?.applications ?? []).includes(marker)) continue;
     const assetId = posting.memo.slice(prefix.length).split(' ')[0] ?? '';
     if (assetId.length === 0) continue;
-    const basisCents =
-      next.programsState?.funds?.[taxBasisKey(assetId)] ?? 0;
+    const basisCents = next.programsState?.funds?.[taxBasisKey(assetId)] ?? 0;
     if (!(basisCents > 0)) continue;
     const gainCents =
       posting.entries.find(
@@ -933,10 +933,7 @@ export function applyPendingAssetSaleGains(
     next = postAssetDisposalGain(next, clock, {
       assetId,
       costBasisCents: basisCents,
-      capitalGainCents: landSaleGainCents(
-        basisCents + gainCents,
-        basisCents,
-      ),
+      capitalGainCents: landSaleGainCents(basisCents + gainCents, basisCents),
       postingId: posting.id,
     });
   }

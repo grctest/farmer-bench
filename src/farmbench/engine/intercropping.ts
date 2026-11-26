@@ -34,9 +34,6 @@ declare module './state/field-state.ts' {
     readonly overgrazed?: boolean;
     readonly restDays?: number;
   }
-  interface FieldState {
-    readonly coverGrazingPaddock?: PaddockState;
-  }
 }
 
 // @lat: [[crops#Intercropping and polyculture]]
@@ -318,7 +315,7 @@ export function grazeCoverCrop(
     forageKgHa: Math.round(graze.paddock.forageKgHa * 100) / 100,
     coverGrazingPaddock: graze.paddock,
     intercrop: { ...intercrop, grazing: [...intercrop.grazing, record] },
-  };
+  } as FieldState;
   const addedFeedKg = consumedKgHa * areaHa;
   const livestock = [...state.livestock];
   livestock[herdIndex] = {

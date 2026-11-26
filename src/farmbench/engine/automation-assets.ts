@@ -286,7 +286,7 @@ export function useAutomationAsset(
   | undefined {
   const assets = state.extendedSystems?.automationAssets?.assets;
   if (assets === undefined) return undefined;
-  const index = assets.findIndex((asset) => asset.id === assetId);
+  const index = assets.findIndex((candidate) => candidate.id === assetId);
   const asset = assets[index];
   if (asset === undefined || asset.conditionPct <= 0) return undefined;
   const worn = [...assets];
@@ -360,7 +360,7 @@ export function serviceAutomationAsset(
   clock: SimClock,
 ): AutomationResult {
   const assets = state.extendedSystems?.automationAssets?.assets ?? [];
-  const index = assets.findIndex((asset) => asset.id === assetId);
+  const index = assets.findIndex((candidate) => candidate.id === assetId);
   const asset = assets[index];
   if (asset === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   const costCents =

@@ -16,6 +16,7 @@ import {
 } from './automation-effects.ts';
 import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
 import { advanceProtectedNight } from './protected-cultivation.ts';
@@ -24,6 +25,18 @@ import { cancelWorkOrder, createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceSuccessionNight } from './succession.ts';
+import { drainageNightEffects } from './tile-drainage.ts';
+import {
+  SPILL_REPORT_THRESHOLD_QUANTITY,
+  spillHoursElapsed,
+  spillReportable,
+  spillResponseMet,
+  WASTE_DUTY_KINDS,
+  WASTE_INSPECTION_SAMPLE_SIZE,
+  type WasteDutyKind,
+  wasteInspectionOutcome,
+} from './waste-system.ts';
+import { dailyWeather } from './weather.ts';
 
 /** One rule execution outcome, retained as a short notice. */
 export interface AutomationExecution {
@@ -122,12 +135,190 @@ function executeAutomationAsset(
   return { state: next, notes: effect.notes };
 }
 
+/**
+ * Applies the published drainage Night seam once per field: nightly pond depth
+ * from live weather, plus the annual maintenance charge and condition decay on
+ * the first night of the crop year. No field means no posting and no notice.
+ */
+function advanceDrainageNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  const weather = dailyWeather(seed, clock.day);
+  let annualMaintenanceCents = 0;
+  let changed = false;
+  const fields = state.fields.map((field) => {
+    if (field.drainage === undefined) return field;
+    const effects = drainageNightEffects(field.drainage, {
+      waterMm: field.soil.waterMm,
+      fieldCapacityMm: field.soil.fieldCapacityMm,
+      runoffMm: weather.precipMm,
+      infiltrationMmPerDay:
+        field.drainage.tile?.drainageCoefficientMmPerDay ?? 0,
+      rainMm: weather.precipMm,
+      yardRunoffTowardDitch: false,
+      contained: true,
+      years: clock.day === 1 ? 1 : 0,
+    });
+    changed = true;
+    annualMaintenanceCents += effects.annualMaintenanceCents;
+    return {
+      ...field,
+      drainage: {
+        ...effects.decayed,
+        pondDepthMm: effects.pondDepthMm,
+      },
+    };
+  });
+  if (!changed) return state;
+  let next: FarmState = { ...state, fields };
+  if (clock.day === 1 && annualMaintenanceCents > 0) {
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      'Drainage annual maintenance',
+      [
+        {
+          accountId: 'utilities',
+          direction: 'debit',
+          amountCents: annualMaintenanceCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: annualMaintenanceCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-DRAINAGE-MAINTENANCE-${clock.yearIndex}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'DRAINAGE_MAINTENANCE',
+          message: `Tile and waterway maintenance charged (${annualMaintenanceCents}c)`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/**
+ * Runs the published waste-inspection seam from state-derived duties, misses
+ * and uncontained spills. A liability is posted only when the seeded sample
+ * finds a real miss or spill; absent waste state is a strict no-op.
+ */
+function advanceWasteInspectionNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  const waste = state.extendedSystems?.waste;
+  if (waste === undefined) return state;
+  const spills = waste.spills ?? [];
+  const uncontained = spills.filter((spill) => spill.containedAt === undefined);
+  const collectionMissed =
+    waste.lastCollectionDay !== undefined &&
+    waste.lastCollectionYearIndex === clock.yearIndex &&
+    clock.day > waste.lastCollectionDay + 7;
+  // Reportability and response hours are state-derived: a recorded spill whose
+  // quantity crosses the published threshold must be reported, and containment
+  // inside the published window is the only way to meet that duty.
+  const reportable = uncontained.filter((spill) =>
+    spillReportable(spill.quantity, SPILL_REPORT_THRESHOLD_QUANTITY),
+  );
+  const lateResponse = uncontained.some((spill) => {
+    if (spill.containedAt === undefined) {
+      return !spillResponseMet(spillHoursElapsed(spill.recordedAt, clock));
+    }
+    return !spillResponseMet(
+      spillHoursElapsed(spill.recordedAt, spill.containedAt),
+    );
+  });
+  const missed: WasteDutyKind[] = [];
+  if (collectionMissed) missed.push('container_return');
+  if (uncontained.length > 0) missed.push('spill_cleanup');
+  const spillSize = uncontained.reduce(
+    (total, spill) => total + Math.max(0, spill.quantity),
+    0,
+  );
+  if (missed.length === 0 && spillSize === 0) return state;
+  const outcome = wasteInspectionOutcome({
+    duties: WASTE_DUTY_KINDS,
+    missed,
+    seed,
+    day: clock.day,
+    sampleSize: WASTE_INSPECTION_SAMPLE_SIZE,
+    spillSize,
+  });
+  const fineCents = Math.min(
+    Math.max(0, state.finance.cashCents),
+    outcome.liabilityCents,
+  );
+  let next = state;
+  if (fineCents > 0) {
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      'Waste inspection liability',
+      [
+        { accountId: 'fines', direction: 'debit', amountCents: fineCents },
+        { accountId: 'cash', direction: 'credit', amountCents: fineCents },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    };
+  }
+  return {
+    ...next,
+    notices: [
+      ...next.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-WASTE-INSPECTION-${clock.yearIndex}-${clock.day}`,
+          next.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'WASTE_INSPECTION',
+        message:
+          `Waste inspection sampled ${outcome.sampled.length} duties; ` +
+          `${outcome.missedInSample} missed, standing ${outcome.standingHit}, ` +
+          `liability ${fineCents}c (reportable ${reportable.length}, late response ${lateResponse})`,
+      },
+    ],
+  };
+}
+
 /** Applies enabled Night rules, returning the next state and execution log. */
 // @lat: [[scheduler#Work scheduling#Standing night automations]]
 export function runNightAutomations(
   state: FarmState,
   clock: SimClock,
-  seed?: string,
+  seed: string = 'farmbench',
 ): {
   readonly state: FarmState;
   readonly executions: readonly AutomationExecution[];
@@ -136,6 +327,8 @@ export function runNightAutomations(
     advanceInfrastructureNight(state, clock, seed),
     clock,
   );
+  next = advanceDrainageNight(next, clock, seed);
+  next = advanceWasteInspectionNight(next, clock, seed);
   const rules = state.automation?.rules ?? [];
   const executions: AutomationExecution[] = [];
   const wornAssets = new Set<string>();
@@ -166,22 +359,22 @@ export function runNightAutomations(
         continue;
       }
       const stale = next.workOrders.filter(
-        (order) =>
-          order.fieldId === field.id &&
-          order.operation === 'irrigate_run' &&
-          order.status === 'proposed' &&
+        (workOrder) =>
+          workOrder.fieldId === field.id &&
+          workOrder.operation === 'irrigate_run' &&
+          workOrder.status === 'proposed' &&
           isPastAutoCancelThreshold(
-            Math.floor((clock.ticks - order.createdTick) / PHASES_PER_DAY),
+            Math.floor((clock.ticks - workOrder.createdTick) / PHASES_PER_DAY),
           ),
       );
       if (stale.length > 0) {
-        const staleIds = new Set(stale.map((order) => order.id));
+        const staleIds = new Set(stale.map((workOrder) => workOrder.id));
         next = {
           ...next,
-          workOrders: next.workOrders.map((order) =>
-            staleIds.has(order.id)
-              ? cancelWorkOrder(order, 'automation_stale')
-              : order,
+          workOrders: next.workOrders.map((workOrder) =>
+            staleIds.has(workOrder.id)
+              ? cancelWorkOrder(workOrder, 'automation_stale')
+              : workOrder,
           ),
         };
         executions.push({
@@ -219,12 +412,12 @@ export function runNightAutomations(
         continue;
       }
       const pending = next.workOrders.some(
-        (order) =>
-          order.fieldId === field.id &&
-          order.operation === 'irrigate_run' &&
-          (order.status === 'proposed' ||
-            order.status === 'queued' ||
-            order.status === 'active'),
+        (workOrder) =>
+          workOrder.fieldId === field.id &&
+          workOrder.operation === 'irrigate_run' &&
+          (workOrder.status === 'proposed' ||
+            workOrder.status === 'queued' ||
+            workOrder.status === 'active'),
       );
       if (pending) {
         executions.push({

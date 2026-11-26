@@ -259,6 +259,16 @@ describe('NEW-2 cold seedbed and RC5 rotation at planting', () => {
     if (field === undefined) throw new Error('missing field');
     const patched: FarmState = {
       ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'RC5-SEED',
+          productId: 'seed-potato',
+          quantity: 5000,
+          unit: 'lb',
+          valueCents: 50_000,
+        },
+      ],
       fields: state.fields.map((candidate) =>
         candidate.id === FIELD
           ? {

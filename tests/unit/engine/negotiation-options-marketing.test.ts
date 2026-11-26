@@ -349,6 +349,7 @@ describe('/ action-tool execution', () => {
       {
         profileId: 'neg-supplier-standard',
         counterpartyId: 'supplier-1',
+        subjectId: 'corn',
         subjectKind: 'input',
         fairPriceCents: 100_000,
         relationshipScore: 70,
@@ -428,7 +429,7 @@ describe('/ action-tool execution', () => {
     );
     expect(marked.code).toBe('OK');
     expect(marked.data).toMatchObject({
-      ignoredArgs: ['underlyingPriceCents'],
+      ignoredArgs: ['underlyingPriceCents', 'exercise'],
     });
     const settled = tool(
       'settle_option',
@@ -438,11 +439,11 @@ describe('/ action-tool execution', () => {
     );
     expect(settled.code).toBe('OK');
     expect(settled.data).toMatchObject({
-      cashCents: expectedIntrinsic,
-      reason: 'exercised',
+      cashCents: expectedIntrinsic - 20_000,
+      reason: 'expired',
     });
     expect(settled.state.finance.cashCents).toBe(
-      opened.state.finance.cashCents + expectedIntrinsic,
+      opened.state.finance.cashCents,
     );
     assertLedgerBalanced(settled.state.ledger);
     expect(

@@ -87,7 +87,9 @@ describe('sales observation completeness', () => {
     });
     const observation = buildObservation(state, { navCents: 0 });
     expect(observation.sales?.contracts?.feeBands.length).toBeGreaterThan(0);
-    expect(observation.sales?.contracts?.defaultMarkers).toContain('CONTRACT-1');
+    expect(observation.sales?.contracts?.defaultMarkers).toContain(
+      'CONTRACT-1',
+    );
     expect(observation.sales?.contracts?.blacklistedBuyers).toContain(
       'bad-buyer',
     );
@@ -121,7 +123,9 @@ describe('sales observation completeness', () => {
         },
       ],
     };
-    const observation = buildObservation(isolated({ competitors }), { navCents: 0 });
+    const observation = buildObservation(isolated({ competitors }), {
+      navCents: 0,
+    });
     expect(observation.sales?.elevator?.slots[0]?.slotId).toBe('SLOT-1');
     expect(observation.sales?.elevator?.capacityUnits).toBe(100);
     expect(observation.sales?.elevator?.bookedUnits).toBe(120);

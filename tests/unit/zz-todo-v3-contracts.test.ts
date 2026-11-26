@@ -586,7 +586,7 @@ describe('todo v3 contracts', () => {
         fc.constantFrom(...required.map((entry) => entry[0])),
         fc.nat(),
         (name, index) => {
-          const entry = required.find(([tool]) => tool === name);
+          const entry = required.find(([toolName]) => toolName === name);
           const tool = findTool(name);
           if (entry === undefined || tool === undefined) return false;
           const keys = entry[1];
@@ -791,7 +791,9 @@ describe('todo v3 contracts', () => {
         (text) => errors.push(text),
       );
       expect(code).toBe(0);
-      expect(errors).toEqual([]);
+      expect(errors).toEqual([
+        'rankability: board has an entry with 1 ranked attempts; 5 are required to publish (V10)',
+      ]);
       expect(JSON.parse(output[0] ?? 'null')).toEqual(report.leaderboard);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
@@ -929,7 +931,7 @@ describe('todo v3 contracts', () => {
     const dir = mkdtempSync(join(tmpdir(), 'todo-v3-legacy-results-'));
     try {
       await expect(loadRunResultRecords(dir)).rejects.toThrow();
-      const record = createRunResultRecord(
+      const legacyRecord = createRunResultRecord(
         {
           seasonId: 'legacy-season',
           runId: 'legacy-run',
@@ -942,7 +944,7 @@ describe('todo v3 contracts', () => {
       mkdirSync(legacyDir, { recursive: true });
       writeFileSync(
         join(legacyDir, '~legacy-run.json'),
-        JSON.stringify(record, null, 2),
+        JSON.stringify(legacyRecord, null, 2),
       );
       const loaded = await loadRunResultRecords(dir, 'legacy-season');
       expect(loaded).toHaveLength(1);

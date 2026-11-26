@@ -309,6 +309,16 @@ describe('frost planting gates', () => {
     const seedUnits = seedRate.quantity * field.acres;
     const state: FarmState = {
       ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-SEED-PUMPKIN-FROST',
+          productId: 'seed-pumpkin',
+          unit: seedRate.unit.replace(/\/ac$/, ''),
+          quantity: seedUnits,
+          valueCents: 1_000_000,
+        },
+      ],
       fields: run.state.fields.map((candidate) =>
         candidate.id === field.id
           ? { ...candidate, soil: { ...candidate.soil, temperatureC: 15 } }

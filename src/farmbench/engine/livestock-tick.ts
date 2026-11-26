@@ -4,6 +4,7 @@
 // uses updateLivestock); milkPriceCents, auctionPriceCents,
 // contractQualityGrade, and processorDeliveryAccepted have no callers.
 import type { AnimalDefinition } from '../catalog/schemas.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   type CalibratedSpeciesId,
@@ -11,7 +12,11 @@ import {
   dairyDryOffDue,
   SPECIES_LIFECYCLE_BASELINES,
 } from './calibrated-livestock.ts';
-import { careStatus } from './care.ts';
+import {
+  careStatus,
+  type DamDystociaRisk,
+  damSideDystociaRisk,
+} from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
   coolerForHerd,
@@ -40,6 +45,7 @@ import type { LivestockGroup, LivestockUpdate } from './livestock.ts';
 import {
   advanceHerdGestation,
   BREEDING_WINDOWS,
+  defaultSireBirthWeightKg,
   feedConversionGainKg,
   herdBreedingSpecies,
 } from './livestock-breeding.ts';
@@ -204,7 +210,10 @@ function thermalReserveForHerd(
   thermalHealthPenalty = relief.thermalHealthPenalty;
   if (night && relief.relieved && relief.note !== null) {
     notices.push({
-      id: `NOTICE-SHELTER-${herd.id}-${completedClock.yearIndex}-${completedClock.day}`,
+      id: uniqueNoticeId(
+        `NOTICE-SHELTER-${herd.id}-${completedClock.yearIndex}-${completedClock.day}`,
+        notices,
+      ),
       day: completedClock.day,
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
@@ -214,7 +223,10 @@ function thermalReserveForHerd(
   }
   if (night && coldDanger) {
     notices.push({
-      id: `NOTICE-COLD-STRESS-${herd.id}-${completedClock.yearIndex}-${completedClock.day}`,
+      id: uniqueNoticeId(
+        `NOTICE-COLD-STRESS-${herd.id}-${completedClock.yearIndex}-${completedClock.day}`,
+        notices,
+      ),
       day: completedClock.day,
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
@@ -242,7 +254,10 @@ function thermalReserveForHerd(
     });
     if (night && outcome.clearedFlag !== null) {
       notices.push({
-        id: `NOTICE-MINERAL-${herd.id}-${completedClock.yearIndex}-${completedClock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-MINERAL-${herd.id}-${completedClock.yearIndex}-${completedClock.day}`,
+          notices,
+        ),
         day: completedClock.day,
         yearIndex: completedClock.yearIndex,
         phase: completedClock.phase,
@@ -317,9 +332,16 @@ function herdHasTickReserves(
   );
 }
 
-function careOverdueNotice(herdId: string, clock: SimClock): NoticeState {
+function careOverdueNotice(
+  herdId: string,
+  clock: SimClock,
+  notices: readonly NoticeState[],
+): NoticeState {
   return {
-    id: `NOTICE-CARE-${herdId}-${clock.yearIndex}-${clock.day}`,
+    id: uniqueNoticeId(
+      `NOTICE-CARE-${herdId}-${clock.yearIndex}-${clock.day}`,
+      notices,
+    ),
     day: clock.day,
     yearIndex: clock.yearIndex,
     phase: clock.phase,
@@ -423,7 +445,7 @@ function finalizeHerdTick(input: {
     }),
   };
   if (carePenalty > 0) {
-    notices.push(careOverdueNotice(herd.id, context.completedClock));
+    notices.push(careOverdueNotice(herd.id, context.completedClock, notices));
   }
   const dumpNotice = tankDumpNotice({
     herdId: herd.id,
@@ -454,7 +476,10 @@ function finalizeHerdTick(input: {
     });
     if (status.overdueDays === 60) {
       notices.push({
-        id: `NOTICE-REBREED-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-REBREED-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
         day: context.completedClock.day,
         yearIndex: context.completedClock.yearIndex,
         phase: context.completedClock.phase,
@@ -485,6 +510,25 @@ function finalizeHerdTick(input: {
     );
   }
   return { avgWeightKg, thermallyStressed, ledger };
+}
+
+function herdWithDamSideWeight(
+  herd: HerdState,
+  damRisk: DamDystociaRisk,
+): HerdState {
+  const sireWeightKg = defaultSireBirthWeightKg(herd.speciesId);
+  const avgWeightKg =
+    sireWeightKg > 0
+      ? sireWeightKg / (damRisk.severity === 'severe' ? 0.095 : 0.075)
+      : herd.avgWeightKg;
+  return {
+    ...herd,
+    breedingInputs: {
+      ...herd.breedingInputs,
+      sireBirthWeightKg: sireWeightKg || 45,
+    },
+    ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
+  };
 }
 
 // @lat: [[livestock#Livestock and apiary#Herds]]
@@ -532,7 +576,11 @@ export function advanceHerdForTick(
       notices,
     });
     let headAfterFox = raidHead;
-    const gestation = advanceHerdGestation(herd, context.completedClock.phase);
+    const gestation = advanceHerdGestation(herd, context.completedClock.phase, {
+      seed,
+      yearIndex: context.completedClock.yearIndex,
+      day: context.completedClock.day,
+    });
     const calved = gestation.head !== undefined;
     // Birth gain stacks on same-tick losses (fox, smothering, chill)
     // instead of erasing them; without losses this equals the legacy
@@ -564,7 +612,10 @@ export function advanceHerdForTick(
     if (night) {
       discipline.notices.forEach((message, noticeIndex) => {
         notices.push({
-          id: `NOTICE-DISC-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}-${noticeIndex}`,
+          id: uniqueNoticeId(
+            `NOTICE-DISC-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}-${noticeIndex}`,
+            notices,
+          ),
           day: context.completedClock.day,
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
@@ -573,19 +624,32 @@ export function advanceHerdForTick(
         });
       });
     }
-    // Dystocia at natural calvings when a sire weight is on record.
-    const dystocia =
-      calved && herd.breedingInputs?.sireBirthWeightKg !== undefined
-        ? dystociaAtCalving(herd, {
+    // Dystocia rolls at every natural calving. A bought-bred herd with no sire
+    // weight still rolls from dam-side risk using the catalog birth-weight
+    // default, so the risk reported in status is never silently skipped.
+    const damRisk =
+      calved && herd.breedingInputs?.sireBirthWeightKg === undefined
+        ? damSideDystociaRisk(herd)
+        : null;
+    const dystocia = calved
+      ? dystociaAtCalving(
+          damRisk !== null && damRisk.score > 0
+            ? herdWithDamSideWeight(herd, damRisk)
+            : herd,
+          {
             seed,
             day: context.completedClock.day,
             yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
-          })
-        : null;
+          },
+        )
+      : null;
     if (night && dystocia?.notice !== null && dystocia?.notice !== undefined) {
       notices.push({
-        id: `NOTICE-DYSTOCIA-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-DYSTOCIA-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
         day: context.completedClock.day,
         yearIndex: context.completedClock.yearIndex,
         phase: context.completedClock.phase,
@@ -649,7 +713,10 @@ export function advanceHerdForTick(
       night && dryCow && !dairyDryOffDue(priorLactationDay) && !calved;
     if (newlyDry) {
       notices.push({
-        id: `NOTICE-DRYOFF-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-DRYOFF-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
         day: context.completedClock.day,
         yearIndex: context.completedClock.yearIndex,
         phase: context.completedClock.phase,
@@ -697,7 +764,10 @@ export function advanceHerdForTick(
       : { herd, newInfection: null };
     if (diseaseAdvance.newInfection !== null) {
       notices.push({
-        id: `NOTICE-INFECTION-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-INFECTION-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
         day: context.completedClock.day,
         yearIndex: context.completedClock.yearIndex,
         phase: context.completedClock.phase,

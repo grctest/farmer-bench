@@ -88,7 +88,6 @@ import { moistureSettlementPreview, readGrainLotQuality } from './harvest.ts';
 import { harvestLogisticsAlerts } from './harvest-logistics.ts';
 import { herdHealthAlerts } from './herd-health-programme.ts';
 import { herdWorkAlerts } from './herd-work.ts';
-import { FLY_WINDOW_DAYS, isFlySeason } from './livestock-husbandry.ts';
 import { imageryAlerts } from './imagery.ts';
 import { adviceSource, PUBLISHED_ADVICE_SOURCES } from './info-network.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
@@ -104,23 +103,24 @@ import {
   stressIsDangerous,
 } from './livestock-depth.ts';
 import { withdrawalTicksRemaining } from './livestock-health.ts';
+import { FLY_WINDOW_DAYS, isFlySeason } from './livestock-husbandry.ts';
 import { assessColdWetNewborn } from './livestock-ration.ts';
 import {
   auctionHammerWithReserve,
   machineBookValueCents,
   machineHoursUntilService,
-  machineSaleQuoteCents,
+  realisticResaleValueCents,
 } from './machinery.ts';
 import { manureAlerts } from './manure-storage.ts';
 import { marketRhythmAlerts } from './market-rhythm.ts';
 import { futuresMarginAssetCents } from './market-system.ts';
+import { contractFeeBandMenu } from './marketing-contracts.ts';
 import {
   FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   marketPrice,
   spotQuoteForLot,
 } from './markets.ts';
-import { contractFeeBandMenu } from './marketing-contracts.ts';
 import type {
   AlertObservation,
   ApiaryObservation,
@@ -212,7 +212,9 @@ import {
   dailyWeather,
   fieldWeather,
   fieldWeatherProfileForField,
+  forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
+  weatherForField,
 } from './weather.ts';
 import { wildlifeAlerts } from './wildlife.ts';
 import { assessWorkWindow, workWindowAlerts } from './work-windows.ts';
@@ -846,7 +848,7 @@ function buildSalesObservationSlices(
     .slice(0, SALES_SLICE_LIMIT)
     .map((machine) => ({
       machineId: machine.machineId,
-      quoteCents: machineSaleQuoteCents(machine),
+      quoteCents: realisticResaleValueCents(machine, machine.condition),
       bookCents: machineBookValueCents(machine),
       enablingTool: 'sell_machine',
     }));
@@ -907,10 +909,7 @@ function buildSalesObservationSlices(
       })),
       capacityUnits: summary.elevatorCapacityUnits,
       bookedUnits: summary.elevatorBookedUnits,
-      queueDays: Math.max(
-        0,
-        ...slots.map((slot) => slot.day - clock.day),
-      ),
+      queueDays: Math.max(0, ...slots.map((slot) => slot.day - clock.day)),
       freightCentsPerKm: PROVISIONAL_FREIGHT_CENTS_PER_KM,
       queueCostCentsPerHour: queueIdleCostCents(1),
       enablingTool: 'get_elevator_slots',
@@ -925,9 +924,8 @@ function buildSalesObservationSlices(
   if (plan !== undefined || forecasts.length > 0) {
     const subscribed = state.extendedSystems?.infoNetwork?.subscriptions ?? [];
     const published =
-      PUBLISHED_ADVICE_SOURCES.find((entry) =>
-        subscribed.includes(entry.id),
-      ) ?? adviceSource('market_analyst');
+      PUBLISHED_ADVICE_SOURCES.find((entry) => subscribed.includes(entry.id)) ??
+      adviceSource('market_analyst');
     const source = published;
     slices.marketing = {
       planStatus: plan?.status ?? null,
@@ -1048,10 +1046,7 @@ function workOrderGateView(
   };
 }
 
-export function buildObservationContext(
-  state: FarmState,
-  options: ObservationOptions,
-) {
+function projectExternalities(state: FarmState) {
   const { clock } = state;
   const incidents = state.extendedSystems?.incidents ?? [];
   const currentActiveEvents = state.events.filter(
@@ -1068,7 +1063,7 @@ export function buildObservationContext(
   const compoundFactor = currentActiveEvents.find(
     (event) => event.compoundFactor !== undefined,
   )?.compoundFactor;
-  const externalities = {
+  return {
     environmentalQuality,
     communityConduct: communityConductScore(state),
     ecosystemCredits: verifiedCredits,
@@ -1115,31 +1110,30 @@ export function buildObservationContext(
       ).length,
     },
   };
-  const seedForWeather = options.seed;
-  let todayWeather: ReturnType<typeof dailyWeather> | undefined;
-  if (seedForWeather !== undefined) {
-    try {
-      todayWeather = dailyWeather(seedForWeather, clock.day);
-    } catch {
-      todayWeather = undefined;
-    }
-  }
+}
+
+function projectWeatherView(
+  state: FarmState,
+  seed: ObservationOptions['seed'],
+  todayWeather: ReturnType<typeof dailyWeather> | undefined,
+) {
+  const { clock } = state;
   const workWindow = assessWorkWindow(
     state,
     state.fields.some((field) => field.trafficable),
   );
   const heatStreak =
-    seedForWeather === undefined
+    seed === undefined
       ? 0
-      : hotDayStreak(seedForWeather, state.climate, clock.yearIndex, clock.day);
+      : hotDayStreak(seed, state.climate, clock.yearIndex, clock.day);
   const heatDomeArmed =
-    seedForWeather !== undefined &&
+    seed !== undefined &&
     heatDomeArmedForYear(
-      seedForWeather,
+      seed,
       clock.yearIndex,
       state.climate?.enabledExtremePack ?? [],
     );
-  const weatherView = {
+  return {
     tMinC: todayWeather?.tMinC ?? 10,
     tMaxC: todayWeather?.tMaxC ?? 20,
     precipMm: todayWeather?.precipMm ?? 0,
@@ -1192,31 +1186,25 @@ export function buildObservationContext(
       requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
     },
   };
-  const climateRegime = state.climate?.regime;
-  const climateView = {
-    ...(climateRegime === undefined
-      ? {}
-      : {
-          regime: {
-            regimeId: climateRegime.regimeId,
-            kind: climateRegime.kind,
-            severity: climateRegime.severity,
-            endsYearIndex: climateRegime.endsYearIndex,
-            endsDay: climateRegime.endsDay,
-          },
-        }),
-    enabledExtremePack: state.climate?.enabledExtremePack ?? [],
-  };
+}
+
+function projectInfrastructureView(
+  state: FarmState,
+  seed: ObservationOptions['seed'],
+  todayWeather: ReturnType<typeof dailyWeather> | undefined,
+  weatherView: ReturnType<typeof projectWeatherView>,
+) {
+  const { clock } = state;
   const powerSeam = state.extendedSystems?.power;
   const freezeForecast = winterisationFreezeForecast({
     fields: state.fields,
     weather: todayWeather,
-    seed: seedForWeather,
+    seed,
     day: clock.day,
     frostActive: isEventActive(state.events, 'frost', clock.ticks),
     fallbackMinC: weatherView.tMinC,
   });
-  const infrastructureView = {
+  return {
     machines: state.machinery.machines.map((machine) => ({
       machineId: machine.machineId,
       coldStartRiskPct: machine.coldStartRiskPct ?? 0,
@@ -1279,7 +1267,15 @@ export function buildObservationContext(
       freezeRiskTonight: freezeForecast.freezeRiskTonight,
     },
   };
-  const fields = state.fields
+}
+
+function projectFieldBlocks(
+  state: FarmState,
+  seed: ObservationOptions['seed'],
+  weatherView: ReturnType<typeof projectWeatherView>,
+) {
+  const { clock } = state;
+  return state.fields
     .map((field) => ({
       id: field.id,
       acres: field.acres,
@@ -1468,6 +1464,49 @@ export function buildObservationContext(
         };
       })(),
       ...(() => {
+        if (seed === undefined) return {};
+        const profile = fieldWeatherProfileForField(field);
+        const settled = weatherForField({
+          seed,
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          fieldId: field.id,
+          profile,
+        });
+        const forecast = forecastWeatherWithConfidence(
+          seed,
+          clock.day,
+          0,
+          clock.day,
+          {
+            fieldId: field.id,
+            profile,
+            ...(state.climate === undefined ? {} : { climate: state.climate }),
+            yearIndex: clock.yearIndex,
+          },
+        ).point;
+        return {
+          weatherOutlook: {
+            fieldId: field.id,
+            day: clock.day,
+            settled: {
+              tMinC: settled.tMinC,
+              tMaxC: settled.tMaxC,
+              precipMm: settled.precipMm,
+              relativeHumidityPct: settled.relativeHumidityPct,
+            },
+            forecast: {
+              tMinC: forecast.tMinC,
+              tMaxC: forecast.tMaxC,
+              precipMm: forecast.precipMm,
+              relativeHumidityPct: forecast.relativeHumidityPct,
+            },
+            enablingTool: 'get_weather_forecast',
+          },
+        };
+      })(),
+      ...(() => {
         const stand = field.cropStand;
         if (stand === undefined) return {};
         return {
@@ -1520,7 +1559,16 @@ export function buildObservationContext(
       })(),
     }))
     .sort(byId);
-  const herds = state.livestock
+}
+
+function projectHerdBlocks(
+  state: FarmState,
+  todayWeather: ReturnType<typeof dailyWeather> | undefined,
+  weatherView: ReturnType<typeof projectWeatherView>,
+) {
+  const { clock } = state;
+  const climateRegime = state.climate?.regime;
+  return state.livestock
     .map((herd) => ({
       id: herd.id,
       speciesId: herd.speciesId,
@@ -1676,17 +1724,21 @@ export function buildObservationContext(
               clock.day - controlDay >= 0 &&
               clock.day - controlDay < FLY_WINDOW_DAYS;
             return {
-              flyRiskBand: !flySeason
-                ? 'off'
-                : fresh
-                  ? 'managed'
-                  : 'high',
+              flyRiskBand: !flySeason ? 'off' : fresh ? 'managed' : 'high',
             };
           })()),
       coverDaysRemaining: forageCoverDays(state),
     }))
     .sort(byId);
-  const apiary: readonly ApiaryObservation[] = state.apiary.map((entry) => ({
+}
+
+function projectApiaryBlocks(
+  state: FarmState,
+  weatherView: ReturnType<typeof projectWeatherView>,
+): readonly ApiaryObservation[] {
+  const { clock } = state;
+  const climateRegime = state.climate?.regime;
+  return state.apiary.map((entry) => ({
     colonyId: entry.colony.id,
     healthPct: entry.colony.healthPct,
     population: entry.colony.population,
@@ -1750,7 +1802,9 @@ export function buildObservationContext(
           ...(weatherView.smokeIndex === undefined
             ? {}
             : { smokeIndex: weatherView.smokeIndex }),
-          ...(climateRegime?.kind === 'drought' ? { droughtSeverity: 0.5 } : {}),
+          ...(climateRegime?.kind === 'drought'
+            ? { droughtSeverity: 0.5 }
+            : {}),
         }) * 1000,
       ) / 1000,
     bloomCalendar: APIARY_BLOOM_CALENDAR.map((window) => {
@@ -1790,6 +1844,48 @@ export function buildObservationContext(
           };
     })(),
   }));
+}
+
+export function buildObservationContext(
+  state: FarmState,
+  options: ObservationOptions,
+) {
+  const { clock } = state;
+  const externalities = projectExternalities(state);
+  const seedForWeather = options.seed;
+  let todayWeather: ReturnType<typeof dailyWeather> | undefined;
+  if (seedForWeather !== undefined) {
+    try {
+      todayWeather = dailyWeather(seedForWeather, clock.day);
+    } catch {
+      todayWeather = undefined;
+    }
+  }
+  const weatherView = projectWeatherView(state, seedForWeather, todayWeather);
+  const climateRegime = state.climate?.regime;
+  const climateView = {
+    ...(climateRegime === undefined
+      ? {}
+      : {
+          regime: {
+            regimeId: climateRegime.regimeId,
+            kind: climateRegime.kind,
+            severity: climateRegime.severity,
+            endsYearIndex: climateRegime.endsYearIndex,
+            endsDay: climateRegime.endsDay,
+          },
+        }),
+    enabledExtremePack: state.climate?.enabledExtremePack ?? [],
+  };
+  const infrastructureView = projectInfrastructureView(
+    state,
+    seedForWeather,
+    todayWeather,
+    weatherView,
+  );
+  const fields = projectFieldBlocks(state, seedForWeather, weatherView);
+  const herds = projectHerdBlocks(state, todayWeather, weatherView);
+  const apiary = projectApiaryBlocks(state, weatherView);
   const pendingInputs = state.scheduled
     .filter(
       (item) =>

@@ -10,12 +10,9 @@ import {
   resistanceFactorAfterSpray,
   weedPassChargeCents,
 } from './application-constraints.ts';
+import { activePollinationContractColonyIds, effectiveHives } from './bees.ts';
 import {
-  activePollinationContractColonyIds,
-  effectiveHives,
-} from './bees.ts';
-import {
-  beneficialSuppression,
+  type beneficialSuppression,
   cropRelevantBeneficialSuppression,
 } from './beneficials.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
@@ -48,6 +45,7 @@ import {
 import { zonedRotationPenaltyFactor } from './field-history.ts';
 import { greenhouseDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
+import { croppingAcresForLandEnterprise } from './land-enterprises.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
@@ -56,8 +54,8 @@ import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   advanceWeedSeedbank,
   applyNutrientFlux,
-  decayHerbicideCarryover,
   DENITRIFICATION_ONSET_WFPS,
+  decayHerbicideCarryover,
   erosionLossKgHaPerYear,
   fieldWaterFilledPoreSpace,
   isTrafficable,
@@ -329,9 +327,7 @@ export function weedCompletionCharges(
 
 export function fieldPestSuppression(
   field: FarmState['fields'][number],
-  cropIdOrClock:
-    | string
-    | Parameters<typeof beneficialSuppression>[2],
+  cropIdOrClock: string | Parameters<typeof beneficialSuppression>[2],
   clock?: Parameters<typeof beneficialSuppression>[2],
 ): number {
   const cropId =
@@ -604,6 +600,31 @@ function applyNightlyErosionLoss(
   );
 }
 
+/**
+ * Croppable share of a field after land-enterprise enrollment. A
+ * conservation easement removes only its committed acres from development;
+ * full enrollment suppresses crop development entirely.
+ */
+export function croppingFractionForField(
+  field: FarmState['fields'][number],
+): number {
+  if (!(field.acres > 0)) return 0;
+  return Math.max(
+    0,
+    Math.min(1, croppingAcresForLandEnterprise(field) / field.acres),
+  );
+}
+
+/** True when an enrolled field has no croppable acres left. */
+export function cropFullyCommittedForField(
+  field: FarmState['fields'][number],
+): boolean {
+  return (
+    field.enterpriseUse !== undefined &&
+    croppingAcresForLandEnterprise(field) <= 0
+  );
+}
+
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
 export function createAgronomySystem(
   baseTempC = 10,
@@ -652,11 +673,12 @@ export function createAgronomySystem(
         // settles, but no crop development or pest pressure is advanced.
         if (
           field.energyUse !== undefined ||
-          field.enterpriseUse !== undefined ||
+          cropFullyCommittedForField(field) ||
           pondFieldIds.has(field.id)
         ) {
           return field;
         }
+        const croppedAcreFraction = croppingFractionForField(field);
         const {
           microclimate,
           localWeather,
@@ -696,7 +718,7 @@ export function createAgronomySystem(
                 context.completedClock.day,
                 field.soil.temperatureC,
                 climate?.regime?.growingSeasonShiftDays ?? 0,
-              );
+              ) * croppedAcreFraction;
         const pollination =
           field.cropStand?.stage === 'flowering'
             ? canonicalPollinationFactor({
@@ -765,7 +787,10 @@ export function createAgronomySystem(
               field.drainage,
             ));
         const trafficable =
-          !floodActive && (soilTrafficable || field.trafficOverride === true);
+          !floodActive &&
+          (soilTrafficable ||
+            (field as unknown as { readonly trafficOverride?: boolean })
+              .trafficOverride === true);
         const weedControl = weededRecently(
           state.workOrders,
           field.id,
@@ -1113,7 +1138,14 @@ export function createAgronomySystem(
           if (guardedLastNight) {
             frostSurvivalFactor = Math.max(
               0,
-              Math.min(1, field.frostGuardSurvivalFactor ?? 1),
+              Math.min(
+                1,
+                (
+                  field as unknown as {
+                    readonly frostGuardSurvivalFactor?: number;
+                  }
+                ).frostGuardSurvivalFactor ?? 1,
+              ),
             );
           }
           const killFactor = frostKillGate({
@@ -1304,7 +1336,7 @@ export function createAgronomySystem(
         if (
           field.zones === undefined ||
           field.energyUse !== undefined ||
-          field.enterpriseUse !== undefined ||
+          cropFullyCommittedForField(field) ||
           pondFieldIds.has(field.id)
         ) {
           return field;
@@ -1324,7 +1356,7 @@ export function createAgronomySystem(
             phase: context.completedClock.phase,
             tMinC: localWeather.tMinC,
             tMaxC: localWeather.tMaxC,
-            gddScale: frost ? 0 : 0.25,
+            gddScale: frost ? 0 : 0.25 * croppingFractionForField(field),
           }),
         };
       });

@@ -44,6 +44,11 @@ describe('implementation implementation-gaps closure', () => {
   test('cover_mix and pumpkin are plantable', async () => {
     const run = await createRun({ seed: 'holes-cover-test' });
     const session = createSession(run);
+    await invokeTool(session, 'order_input', {
+      product: 'seed-cover_mix',
+      quantity: 3000,
+    });
+    await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
     const cover = await invokeTool(session, 'plant_field', {
@@ -66,6 +71,10 @@ describe('implementation implementation-gaps closure', () => {
         clock: { ...session.run.state.clock, day: 142 },
       },
     };
+    await invokeTool(session, 'order_input', {
+      product: 'seed-pumpkin',
+      quantity: 60,
+    });
     await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
@@ -243,6 +252,18 @@ describe('implementation implementation-gaps closure', () => {
   test('failed stands value at zero and need termination', async () => {
     const run = await createRun({ seed: 'holes-kill-test' });
     const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 121 },
+      },
+    };
+    await invokeTool(session, 'order_input', {
+      product: 'seed-corn',
+      quantity: 1_340_000,
+    });
+    await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
     const planted = await invokeTool(session, 'plant_field', {

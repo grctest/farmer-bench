@@ -9,6 +9,7 @@ import {
 import { enterpriseDailyOutput } from '../../../src/farmbench/engine/livestock-depth.ts';
 import {
   AUCTION_BASE_COMMISSION_BPS,
+  auctionBidsForState,
   auctionBidsFromPrice,
   auctionFeeSchedule,
   auctionSale,
@@ -17,6 +18,7 @@ import {
   layerFeedIndex,
   silageNeedAdjustment,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 // @lat: [[unit-engine#Engine unit tests#auction bid variation and fees]]
 describe('auction bid variation and fees', () => {
@@ -60,24 +62,29 @@ describe('auction bid variation and fees', () => {
     ).toThrow(RangeError);
   });
 
-  test('bid spread is controllable; zero spread posts a flat ladder', () => {
-    const flat = auctionBidsFromPrice({
+  test('bid spread is state-derived, never caller-controlled', () => {
+    const input = {
       head: 5,
       priceCentsPerHead: 100_000,
       seedDraws: [0, 0.5, 1],
-      spreadFraction: 0,
-    });
-    expect(flat.map((bid) => bid.priceCentsPerHead)).toEqual([
-      100_000, 100_000, 100_000,
-    ]);
-    const wide = auctionBidsFromPrice({
-      head: 5,
-      priceCentsPerHead: 100_000,
-      seedDraws: [0, 0.5, 1],
-      spreadFraction: 0.5,
-    });
-    expect(wide[2]?.priceCentsPerHead ?? 0).toBeGreaterThan(
-      wide[0]?.priceCentsPerHead ?? 0,
+    };
+    const catalog = auctionBidsFromPrice(input);
+    expect(catalog[2]?.priceCentsPerHead ?? 0).toBeGreaterThan(
+      catalog[0]?.priceCentsPerHead ?? 0,
+    );
+    const withStanding = (standing: number) =>
+      ({
+        extendedSystems: {
+          marketSalePaths: {
+            counterpartyStanding: { livestock_buyer: standing },
+          },
+        },
+      }) as unknown as FarmState;
+    const low = auctionBidsForState(withStanding(0), input);
+    const high = auctionBidsForState(withStanding(100), input);
+    expect(high.spreadFraction).toBeGreaterThan(low.spreadFraction);
+    expect(high.bids[2]?.priceCentsPerHead ?? 0).toBeGreaterThan(
+      high.bids[0]?.priceCentsPerHead ?? 0,
     );
   });
 });

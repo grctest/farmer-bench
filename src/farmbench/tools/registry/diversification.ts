@@ -278,16 +278,51 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
         'Collect one year of biogas contract revenue from an installed digester.',
       invoke: (state) => {
         const result = settleBiogasRevenue(state, state.clock);
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                revenueCents: result.revenueCents,
-                ...(result.data ?? {}),
-              },
-            }
-          : { state, code: result.code, data: { ...(result.data ?? {}) } };
+        if (!result.ok) {
+          return { state, code: result.code, data: { ...(result.data ?? {}) } };
+        }
+        const digestateValueCents = (next: typeof state): number =>
+          next.inventory
+            .filter((lot) => lot.productId === 'digestate')
+            .reduce((total, lot) => total + lot.valueCents, 0);
+        const coproductCents =
+          digestateValueCents(result.state) - digestateValueCents(state);
+        const ledger =
+          coproductCents > 0
+            ? postLedgerEntry(
+                result.state.ledger,
+                state.clock,
+                'Digestate coproduct cost basis',
+                [
+                  {
+                    accountId: 'other_income',
+                    direction: 'debit',
+                    amountCents: coproductCents,
+                  },
+                  {
+                    accountId: 'utilities',
+                    direction: 'credit',
+                    amountCents: coproductCents,
+                  },
+                ],
+              )
+            : result.state.ledger;
+        return {
+          state: {
+            ...result.state,
+            ledger,
+            finance: {
+              ...result.state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            revenueCents: result.revenueCents - coproductCents,
+            digestateCoproductCents: coproductCents,
+            ...(result.data ?? {}),
+          },
+        };
       },
     },
   },

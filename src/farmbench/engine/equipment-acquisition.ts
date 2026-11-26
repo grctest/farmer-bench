@@ -1,6 +1,7 @@
 // @intentional-unwired: acquisition helpers are consumed by machinery tools/tests, not by the tick loop.
 /** Handles machinery acquisition choices, including purchase and financed purchase. */
 import type { FarmState, MachineState } from './state/types.ts';
+import { recordPurchaseBasis } from './tax.ts';
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /**
@@ -25,17 +26,21 @@ export function buyMachine(
   ) {
     throw new RangeError('insufficient cash');
   }
-  return {
-    ...state,
-    machinery: { machines: [...state.machinery.machines, machine] },
-    finance:
-      options?.cashAlreadyPosted === true
-        ? state.finance
-        : {
-            ...state.finance,
-            cashCents: state.finance.cashCents - costCents,
-          },
-  };
+  return recordPurchaseBasis(
+    {
+      ...state,
+      machinery: { machines: [...state.machinery.machines, machine] },
+      finance:
+        options?.cashAlreadyPosted === true
+          ? state.finance
+          : {
+              ...state.finance,
+              cashCents: state.finance.cashCents - costCents,
+            },
+    },
+    machine.machineId,
+    costCents,
+  );
 }
 
 /** Removes a machine from farm assets and credits its resale proceeds. */

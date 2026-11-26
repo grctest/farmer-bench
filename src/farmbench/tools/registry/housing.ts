@@ -15,6 +15,8 @@ import {
 } from '../../engine/grazing.ts';
 import {
   checkHousingCapacity,
+  creditGrazedIntake,
+  establishPaddock,
   FENCE_DOWN,
   getHousingGuide,
   HOUSING_FULL,
@@ -25,6 +27,7 @@ import {
   isFenceDown,
   isHousingKind,
   validateHousingState,
+  validatePastureAssignment,
 } from '../../engine/housing.ts';
 import { auPerHeadForSpecies } from '../../engine/housing-grazing.ts';
 import {
@@ -432,6 +435,7 @@ function invokeRotatePasture(
     },
     { tMinC, waterHeated: waterHeatedOf(destination) },
   );
+  const credited = creditGrazedIntake(next, found.herd.id, graze.intakeKg);
   const grazed: HousingPaddockState = {
     ...destination,
     restDays: graze.paddock.restDays,
@@ -454,7 +458,7 @@ function invokeRotatePasture(
         : paddock,
     );
   return {
-    state: { ...next, paddocks: nextPaddocks },
+    state: { ...credited, paddocks: nextPaddocks },
     code: 'OK',
     data: {
       herdId,
@@ -548,7 +552,8 @@ function invokeGrazePaddock(
     },
     { tMinC, waterHeated: waterHeatedOf(paddock) },
   );
-  const paddocks = [...(state.paddocks ?? [])];
+  const credited = creditGrazedIntake(state, herdId, graze.intakeKg);
+  const paddocks = [...(credited.paddocks ?? [])];
   paddocks[paddockIndex] = {
     ...paddock,
     restDays: graze.paddock.restDays,
@@ -557,7 +562,7 @@ function invokeGrazePaddock(
     parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
   };
   return {
-    state: { ...state, paddocks },
+    state: { ...credited, paddocks },
     code: 'OK',
     data: {
       paddockId,
@@ -631,8 +636,19 @@ function invokeAssignPasture(
     'acres',
     numberArg(input, 'pastureAcres', numberArg(input, 'pasture_acres', 0)),
   );
-  if (!Number.isFinite(acres) || acres < 0 || acres > 100_000) {
-    return { state, code: 'VALIDATION_ERROR', data: { fieldId, acres } };
+  const assignment = validatePastureAssignment(state, fieldId, acres);
+  if (!assignment.ok) {
+    return {
+      state,
+      code: assignment.code,
+      data: {
+        fieldId,
+        acres,
+        ...(assignment.enablingTool === undefined
+          ? {}
+          : { enablingTool: assignment.enablingTool }),
+      },
+    };
   }
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) {
@@ -724,6 +740,47 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.',
       invoke: (state, args) => invokeCheckRotation(state, args),
+    },
+  },
+  {
+    order: 81.75,
+    tool: {
+      name: 'establish_paddock',
+      domain: 'livestock',
+      action: 'establish_paddock',
+      phase: 'M/A/E',
+      description:
+        'Establish a validated paddock (positive acres and forage, non-negative rest) so rotation and grazing tools resolve from a fresh run.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const paddocks = state.paddocks ?? [];
+        const id =
+          stringArgAny(input, 'paddockId', 'id') ||
+          `PADDOCK-${state.clock.yearIndex}-${paddocks.length + 1}`;
+        const acres = numberArg(input, 'acres', 0);
+        const forageKgHa = numberArg(input, 'forageKgHa', 1_200);
+        try {
+          const next = establishPaddock(state, {
+            id,
+            acres,
+            forageKgHa,
+            restDays: 0,
+            ...(numberArg(input, 'residualCm', -1) >= 0
+              ? { residualCm: numberArg(input, 'residualCm', 0) }
+              : {}),
+          });
+          return { state: next, code: 'OK', data: { paddockId: id } };
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              paddockId: id,
+              reason: error instanceof Error ? error.message : String(error),
+            },
+          };
+        }
+      },
     },
   },
   {

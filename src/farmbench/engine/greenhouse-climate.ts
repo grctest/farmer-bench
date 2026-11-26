@@ -139,6 +139,51 @@ export function greenhouseDiseaseFactor(climate: {
   );
 }
 
+/**
+ * Disease pressure from the humidity actually inside the cover blended with
+ * the day's live outside RH. The bare stored-humidity helper remains the
+ * published curve; this seam adds the weather input without mutating state.
+ */
+export function greenhouseDiseaseFactorForDay(
+  seed: string,
+  day: number,
+  climate: {
+    readonly humidityPct: number;
+    readonly mode: 'vent' | 'heat' | 'closed';
+    readonly beneficialReleases?: number | undefined;
+  },
+): number {
+  const weather = dailyWeather(seed, day);
+  const exchange = climate.mode === 'vent' ? 0.35 : 0.12;
+  const effectiveHumidityPct =
+    climate.humidityPct +
+    ((weather.relativeHumidityPct ?? 65) - climate.humidityPct) * exchange;
+  return greenhouseDiseaseFactor({
+    humidityPct: effectiveHumidityPct,
+    ...(climate.beneficialReleases === undefined
+      ? {}
+      : { beneficialReleases: climate.beneficialReleases }),
+  });
+}
+
+/** Weather-driven greenhouse energy multiplier for one night (heating demand). */
+export function greenhouseEnergyFactorForDay(
+  seed: string,
+  day: number,
+  climate: {
+    readonly mode: 'vent' | 'heat' | 'closed';
+    readonly setpointC: number;
+  },
+): number {
+  const weather = dailyWeather(seed, day);
+  const outside = (weather.tMinC + weather.tMaxC) / 2;
+  const heatingDemand =
+    climate.mode === 'heat' ? Math.max(0, climate.setpointC - outside) / 10 : 0;
+  const ventDemand =
+    climate.mode === 'vent' ? Math.max(0, outside - climate.setpointC) / 20 : 0;
+  return 1 + Math.min(1, heatingDemand + ventDemand);
+}
+
 /** Night pass: integrate outside weather, charge energy, drift humidity. */
 function chargeGreenhouseEnergy(
   state: FarmState,
@@ -197,7 +242,10 @@ export function advanceGreenhouseNight(
       next,
       clock,
       `Greenhouse energy: ${field.id}`,
-      CLIMATE_ENERGY_CENTS[climate.mode],
+      Math.round(
+        CLIMATE_ENERGY_CENTS[climate.mode] *
+          greenhouseEnergyFactorForDay(seed, clock.day, climate),
+      ),
     );
     next = withClimate(next, field.id, {
       ...climate,

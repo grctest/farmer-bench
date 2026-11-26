@@ -28,7 +28,7 @@ export function applyHaulWorkOrder(
   completedClock: SimClock,
 ): FarmState {
   const lotIndex = state.inventory.findIndex(
-    (lot) => lot.id === effectData.lotId,
+    (candidateLot) => candidateLot.id === effectData.lotId,
   );
   const lot = state.inventory[lotIndex];
   if (lot === undefined || lot.quantity < effectData.bushels - 1e-9) {

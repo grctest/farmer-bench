@@ -104,7 +104,9 @@ export function installRegisteredToolNames(
 }
 
 /** Names installed by the live registry, or undefined before it is built. */
-export function installedRegisteredToolNames(): ReadonlySet<string> | undefined {
+export function installedRegisteredToolNames():
+  | ReadonlySet<string>
+  | undefined {
   return installedToolNames;
 }
 

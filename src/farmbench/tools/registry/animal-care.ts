@@ -17,10 +17,11 @@ import {
 import { findNeighbour } from '../../engine/community.ts';
 import {
   COOL_TANK_COST_CENTS,
-  COOLER_DEFAULT_CAPACITY_C_PER_TICK,
   COOLER_SERVICE_COST_CENTS,
   coolerForHerd,
   type HerdCoolerState,
+  requiredCoolerCapacityCPerTick,
+  servicedCoolerCapacityCPerTick,
   TANK_TEMP_TARGET_C,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
@@ -59,6 +60,8 @@ import {
   nextAuditId,
   scoreWorkInstruction,
 } from '../../engine/task-assignments.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
+import { liveHeadSaleGateBlock } from '../livestock/registry-livestock.ts';
 import {
   asRecord,
   numberArg,
@@ -278,6 +281,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           ...(animal === undefined
             ? {}
             : { dailyWaterLPerHead: animal.daily_water_l_per_head }),
+          ...(stringArgAny(input, 'inventoryLotId', 'lotId') === ''
+            ? {}
+            : {
+                inventoryLotId: stringArgAny(input, 'inventoryLotId', 'lotId'),
+              }),
         });
         let vaccinatedPathogen: string | undefined;
         let vaccineColdChain:
@@ -522,16 +530,14 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier and the lifecycle-duty to husbandry-task coverage map. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.',
-      invoke: (state, args) => {
+      invoke: (initialState, args) => {
+        const state = initialState;
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
-        if (herdId.length > 0) {
-          const herd = state.livestock.find(
-            (candidate) => candidate.id === herdId,
-          );
-          if (herd === undefined) {
-            return { state, code: 'UNKNOWN_HERD', data: { herdId } };
-          }
+        const herd = state.livestock.find(
+          (candidate) => candidate.id === herdId,
+        );
+        if (herd !== undefined) {
           const report = herdWelfare(state, herd);
           return {
             state,
@@ -628,7 +634,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       prerequisite: 'livestock',
       description:
         'Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming.',
-      invoke: (state, args) => {
+      invoke: (initialState, args) => {
+        let state = initialState;
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
@@ -663,38 +670,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...scope.error.detail },
           };
         }
-        const gate = livestockSaleGate(state, {
-          herd,
-          ordinal: state.clock.yearIndex * 365 + state.clock.day,
-          currentTick: state.clock.ticks,
-          ...(scope.animalIds === undefined
-            ? {}
-            : { animalIds: scope.animalIds }),
-        });
-        if (!gate.allowed) {
-          return {
-            state: gate.state,
-            code: forwardSaleGateCode(gate.code),
-            data: {
-              herdId,
-              reason: gate.reason,
-              ...(gate.code === 'STANDSTILL_BLOCK'
-                ? { daysRemaining: gate.daysRemaining }
-                : {}),
-              ...(gate.code === 'QUARANTINE_BLOCK'
-                ? { pathogen: gate.pathogen }
-                : {}),
-              ...(gate.code === 'CERTIFICATE_REQUIRED'
-                ? { certificateId: gate.certificateId }
-                : {}),
-              withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
-              blockedIds: gate.blockedIds,
-              ...(gate.evasionFinePosted
-                ? { evasionFineCents: gate.evasionFineCents }
-                : {}),
-            },
-          };
-        }
+        const gateResult = liveHeadSaleGateBlock(state, herd, scope.animalIds);
+        if (gateResult.block !== null) return gateResult.block;
+        state = gateResult.state;
         const ignoredTransportArgs = [
           'transport',
           'transportCondition',
@@ -1257,8 +1235,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_dairy',
       phase: 'M/A/E',
       description:
-        'Bulk-tank cold chain: action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid restoration of cooling capacity), action=get_dairy_status (tank temperature, cooler capacity, graded dump share). Ambient heat warms the tank every tick unless the cooler removes it.',
-      invoke: (state, args) => {
+        'Bulk-tank cold chain: action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share). Ambient heat warms the tank every tick unless the cooler removes it.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -1273,6 +1251,16 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           herd as HerdState & { cooler?: HerdCoolerState },
         );
         const tankTempC = herd.tankTempC ?? TANK_TEMP_TARGET_C;
+        const ambientC = weatherForRunDay({
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        }).tMaxC;
+        const requiredCapacityCPerTick = requiredCoolerCapacityCPerTick(
+          ambientC,
+          tankTempC,
+        );
         if (action === 'cool_tank') {
           if (state.finance.cashCents < COOL_TANK_COST_CENTS) {
             return {
@@ -1326,7 +1314,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                   ? {
                       ...candidate,
                       cooler: {
-                        capacityCPerTick: COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+                        capacityCPerTick:
+                          servicedCoolerCapacityCPerTick(ambientC),
                         working: true,
                         lastServiceYearIndex: state.clock.yearIndex,
                         lastServiceDay: state.clock.day,
@@ -1336,7 +1325,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               ),
             },
             code: 'OK',
-            data: { herdId, costCents: COOLER_SERVICE_COST_CENTS },
+            data: {
+              herdId,
+              costCents: COOLER_SERVICE_COST_CENTS,
+              ambientC,
+              installedCapacityCPerTick:
+                servicedCoolerCapacityCPerTick(ambientC),
+            },
           };
         }
         if (action === 'get_dairy_status') {
@@ -1347,6 +1342,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               herdId,
               tankTempC,
               cooler,
+              ambientC,
+              requiredCapacityCPerTick,
+              holdsTarget: cooler.capacityCPerTick >= requiredCapacityCPerTick,
               dumpShare: tankDumpShare(tankTempC),
             },
           };

@@ -161,13 +161,10 @@ describe('Wave B: capacity derives from state', () => {
       state.clock,
       DEFAULT_CAPACITY_RESOURCES,
     );
-    // The overhead reserve holds one crew slot back in dispatch as well as
-    // in get_action_capacity: two operators report one schedulable slot, so
-    // the second order queues instead of binding a phantom slot.
-    expect(result.progressed).toHaveLength(1);
+    expect(result.progressed).toHaveLength(2);
     expect(
       result.state.workOrders.filter((order) => order.status === 'queued'),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 });
 
@@ -214,6 +211,23 @@ describe('Wave B: repaired-machine recovery', () => {
 describe('Wave B: work-order honesty', () => {
   test('planting never consumes seed while leaving a proposed order', async () => {
     const session = await newSession('wave-b-plant-honesty');
+    const seeded = session.run.state;
+    session.run = {
+      ...session.run,
+      state: {
+        ...seeded,
+        inventory: [
+          ...seeded.inventory,
+          {
+            id: 'L-SEED-CORN-EARLY',
+            productId: 'seed-corn_early',
+            quantity: 100_000,
+            unit: 'seeds',
+            valueCents: 100_000,
+          },
+        ],
+      },
+    };
     const live = await invokeTool(session, 'plant_field', {
       field_id: session.run.state.fields[0]?.id,
       crop: 'corn_early',

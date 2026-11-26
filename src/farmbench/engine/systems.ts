@@ -192,7 +192,9 @@ export function createStandardSystems(
     createMachinerySystem(
       options.equipment === undefined ? {} : { equipment: options.equipment },
     ),
-    createLaborSystem(),
+    createLaborSystem({
+      ...(options.crops === undefined ? {} : { crops: options.crops }),
+    }),
     createMarketSystem(options.grainHandling),
   );
   if (options.supplyShocks !== undefined) {

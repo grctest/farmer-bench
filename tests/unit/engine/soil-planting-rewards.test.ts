@@ -630,8 +630,19 @@ describe('final planting, contracts, replant and malting', () => {
     const run = await createRun({ seed: 'chunk-a-replant' });
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
+    const needsSeed = 33500 * base.acres;
     const failed: FarmState = {
       ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-SEED-CORN',
+          productId: 'seed-corn',
+          quantity: needsSeed * 2,
+          unit: 'seeds',
+          valueCents: 100_000,
+        },
+      ],
       fields: [
         {
           ...base,

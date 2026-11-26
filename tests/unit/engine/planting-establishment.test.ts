@@ -358,8 +358,21 @@ describe('plate/meter and tender validation', () => {
     if (base === undefined) throw new Error('missing field');
     const need = Math.ceil(33500 * base.acres);
     const args = { fieldId: base.id, cropId: 'corn', seedUnits: need };
+    const seeded: FarmState = {
+      ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-SEED-CORN',
+          productId: 'seed-corn',
+          quantity: need * 2,
+          unit: 'seeds',
+          valueCents: 100_000,
+        },
+      ],
+    };
     const bad = createPlantingWorkOrder(
-      run.state,
+      seeded,
       {
         ...args,
         seedPlateId: 'soybean-plate-1200',
@@ -379,7 +392,7 @@ describe('plate/meter and tender validation', () => {
     expect(warnings).toContain('tender_not_cleaned:contamination_risk');
 
     const good = createPlantingWorkOrder(
-      run.state,
+      seeded,
       {
         ...args,
         seedPlateId: 'corn-plate-3600',
@@ -397,7 +410,7 @@ describe('plate/meter and tender validation', () => {
       ),
     ).toBe(false);
 
-    const unverified = createPlantingWorkOrder(run.state, args, {
+    const unverified = createPlantingWorkOrder(seeded, args, {
       catalog,
       seed: 'chunk-a-plate-warn',
     });

@@ -5,15 +5,19 @@
  * existing fox-raid and hygiene behavior exactly as before.
  */
 // @lat: [[livestock-systems#Predation and barn hygiene]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
+  pairedDisposalClear,
   recordCareTask,
+  recordDisposalCareTask,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
+import { guardianWalkReduction } from './species-husbandry.ts';
 import type {
   FarmState,
   HerdPredationState,
@@ -156,6 +160,22 @@ export function predationFor(herd: HerdState): HerdPredationState | undefined {
   return herd.predation;
 }
 
+/**
+ * Deaths that still lack a later disposal task. One disposal clears one
+ * carcass, so the paired helper prevents a single record from erasing several
+ * deaths; the count feeds both raid attractance and disease introduction.
+ */
+export function uncollectedCarcassCount(herd: HerdState): number {
+  const deathOrdinals = (herd.movements ?? [])
+    .filter((movement) => movement.kind === 'death')
+    .map((movement) => movement.yearIndex * 365 + movement.day);
+  const disposeOrdinals = (herd.care?.recentTasks ?? [])
+    .filter((task) => task.task === 'dispose')
+    .map((task) => task.yearIndex * 365 + task.day);
+  return pairedDisposalClear(deathOrdinals, disposeOrdinals).remainingDeaths
+    .length;
+}
+
 /** Replaces one herd's predation seam. */
 function withPredation(
   state: FarmState,
@@ -272,17 +292,25 @@ export function predationRisk(
       chosen = predatorId;
     }
   }
-  const controls = herd.predation?.controls ?? [];
+  // The guardian dog is governed by the freshness-backed walk helper rather
+  // than by install age alone: an unwalked or stale dog does not keep its full
+  // published deterrence. Other controls keep their existing decay curve.
+  const controls = (herd.predation?.controls ?? []).filter(
+    (control) => control.controlId !== 'guardian_dog',
+  );
   let reduction = 0;
   for (const control of controls) {
     reduction = 1 - (1 - reduction) * (1 - controlEfficacy(control, clock));
   }
+  const guardian = Math.max(0, Math.min(1, guardianWalkReduction(herd, clock)));
+  reduction = 1 - (1 - reduction) * (1 - guardian);
   const method = herd.predation?.disposalMethod;
   const carcasses =
     method === undefined ? 1 : DISPOSAL_METHODS[method].predationFactor;
+  const attractant = 1 + Math.min(0.5, uncollectedCarcassCount(herd) * 0.1);
   return {
     predatorId: chosen,
-    probability: Math.min(0.2, risk * (1 - reduction) * carcasses),
+    probability: Math.min(0.2, risk * (1 - reduction) * carcasses * attractant),
   };
 }
 
@@ -297,6 +325,8 @@ export interface PredationRiskView {
     readonly controlId: string;
     readonly efficacyPct: number;
   }[];
+  readonly guardianWalkEfficacyPct: number;
+  readonly uncollectedCarcasses: number;
 }
 
 /** Publishes the previously internal-only risk band to tools and observation. */
@@ -317,8 +347,16 @@ export function predationRiskView(
         daysToPeak: profile.peakDay - state.clock.day,
         controls: (herd.predation?.controls ?? []).map((control) => ({
           controlId: control.controlId,
-          efficacyPct: Math.round(controlEfficacy(control, state.clock) * 100),
+          efficacyPct: Math.round(
+            (control.controlId === 'guardian_dog'
+              ? guardianWalkReduction(herd, state.clock)
+              : controlEfficacy(control, state.clock)) * 100,
+          ),
         })),
+        guardianWalkEfficacyPct: Math.round(
+          guardianWalkReduction(herd, state.clock) * 100,
+        ),
+        uncollectedCarcasses: uncollectedCarcassCount(herd),
       };
     });
 }
@@ -396,9 +434,15 @@ export function chooseDisposalMethod(
     `Dead-stock disposal: ${method}`,
     'veterinary',
   );
+  // Recording the duty stops the disposal-compounding clock: paying the fee
+  // alone leaves every death stale and keeps the nightly charge accruing.
+  const recorded = recordDisposalCareTask(paid, herdId, state.clock);
   return {
     ok: true,
-    state: withPredation(paid, herdId, { ...current, disposalMethod: method }),
+    state: withPredation(recorded, herdId, {
+      ...current,
+      disposalMethod: method,
+    }),
     data: { id: method, costCents: profile.costCents },
   };
 }
@@ -545,7 +589,7 @@ export function advancePredationNight(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-PREDATION-${event.id}`,
+          id: uniqueNoticeId(`NOTICE-PREDATION-${event.id}`, next.notices),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
@@ -567,9 +611,15 @@ export function predationIntroductionMultiplier(herd: HerdState): number {
   const method = current.disposalMethod;
   const carcass =
     method === undefined ? 1 : DISPOSAL_METHODS[method].diseaseFactor;
+  const uncollected = uncollectedCarcassCount(herd);
   return (
     Math.round(
-      (1 + Math.max(0, 90 - bedding) / 300 + pests * 0.01) * carcass * 1000,
+      (1 +
+        Math.max(0, 90 - bedding) / 300 +
+        pests * 0.01 +
+        uncollected * 0.02) *
+        carcass *
+        1000,
     ) / 1000
   );
 }

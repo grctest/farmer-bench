@@ -112,7 +112,9 @@ describe('compliance Night sweeper', () => {
     });
     const finesBefore = accountBalanceCents(filed.state.ledger, 'fines');
     const next = nightTick(filed.state, 200);
-    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore + 7_500);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(
+      finesBefore + 14_500,
+    );
     expect(
       next.notices.some((notice) => notice.code === 'COMPLIANCE_PENALTY'),
     ).toBe(true);
@@ -124,7 +126,7 @@ describe('compliance Night sweeper', () => {
     // Exactly once.
     const again = nightTick(next, 201);
     expect(accountBalanceCents(again.ledger, 'fines')).toBe(
-      finesBefore + 7_500,
+      finesBefore + 14_500,
     );
   });
 
@@ -133,7 +135,7 @@ describe('compliance Night sweeper', () => {
     const finesBefore = accountBalanceCents(run.state.ledger, 'fines');
     const next = nightTick(run.state, 300);
     expect(accountBalanceCents(next.ledger, 'fines')).toBe(
-      finesBefore + 75_000,
+      finesBefore + 82_000,
     );
     expect(
       next.notices.some(
@@ -149,7 +151,7 @@ describe('compliance Night sweeper', () => {
     );
     const again = nightTick(next, 301);
     expect(accountBalanceCents(again.ledger, 'fines')).toBe(
-      finesBefore + 75_000,
+      finesBefore + 82_000,
     );
     expect(
       again.notices.filter(
@@ -171,7 +173,7 @@ describe('compliance Night sweeper', () => {
     };
     const finesBefore = accountBalanceCents(forced.ledger, 'fines');
     const next = nightTick(forced, 200);
-    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore + 7_000);
     expect(
       next.notices.some((notice) => notice.code === 'COMPLIANCE_WAIVED'),
     ).toBe(true);

@@ -1,16 +1,15 @@
 /** Tools for post-harvest lines, protected cultivation, VRI/fertigation and animal enterprises. */
 
 import {
-  advanceAquacultureNight,
   buildFishPond,
   careForFishPond,
   createFishHarvestWorkOrder,
   FINGERLING_COST_CENTS,
-  FISH_CENTS_PER_LB,
   FISH_FEED_CENTS_PER_FINGERLING,
   FISH_GROWTH_DAYS,
   FISH_LB_PER_FINGERLING,
   fishPondStatus,
+  fishProvisionalPrice,
   harvestFishPond,
   MAX_FINGERLINGS_PER_ACRE,
   POND_CAPITAL_CENTS_PER_ACRE,
@@ -433,7 +432,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'harvest_fish_pond',
         phase: 'M/A/E',
         description:
-          'Harvest a mature pond into a saleable fish lot. Books a harvest work order when none is supplied.',
+          'Harvest a mature pond into a saleable fish lot against an active harvest work order. Books a proposed order when none is supplied; activate it before completing.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const pondId = stringArgAny(input, 'pondId');
@@ -457,6 +456,15 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             }
             booked = created.state;
             workOrderId = created.workOrderId ?? '';
+            return {
+              state: booked,
+              code: 'QUEUED',
+              data: {
+                workOrderId,
+                workOrderStatus: 'proposed',
+                enablingTool: 'activate_work_order',
+              },
+            };
           }
           if (state.labour !== undefined && state.labour.workers.length === 0) {
             return {
@@ -551,7 +559,8 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               feedCentsPerFingerling: FISH_FEED_CENTS_PER_FINGERLING,
               growthDays: FISH_GROWTH_DAYS,
               lbPerFingerling: FISH_LB_PER_FINGERLING,
-              centsPerLb: FISH_CENTS_PER_LB,
+              ...fishProvisionalPrice(),
+              centsPerLb: fishProvisionalPrice().centsPerLb,
               maxFingerlingsPerAcre: MAX_FINGERLINGS_PER_ACRE,
             },
           },
@@ -589,17 +598,31 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         name: 'advance_aquaculture_night',
         domain: 'livestock',
         action: 'advance_aquaculture_night',
-        phase: 'N',
+        phase: '*',
+        readOnly: true,
         description:
-          'Advance pond growth, survival and health one night. Pond-free farms are unchanged.',
-        invoke: (state, _args, context) => ({
-          state: advanceAquacultureNight(
-            state,
-            state.clock,
-            typeof context?.seed === 'string' ? context.seed : 'farmbench',
-          ),
+          'Read-only preview of tomorrow pond growth. The canonical aquaculture tick is the sole advance; this tool never mutates state.',
+        invoke: (state) => ({
+          state,
           code: 'OK',
-          data: {},
+          data: {
+            previewOnly: true,
+            ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+              (pond) => {
+                const status = fishPondStatus(pond, state.clock);
+                return {
+                  id: pond.id,
+                  growthDays: status.growthDays,
+                  projectedGrowthDays: Math.min(
+                    FISH_GROWTH_DAYS,
+                    status.growthDays + 1,
+                  ),
+                  daysRemaining: status.daysRemaining,
+                  harvestReady: status.harvestReady,
+                };
+              },
+            ),
+          },
         }),
       },
     },
@@ -672,6 +695,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             fieldId,
             batchId,
             state.clock,
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
           );
           if (!used.ok) return { state, code: used.code, data: { batchId } };
           return {

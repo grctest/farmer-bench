@@ -1,26 +1,33 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
 
 import { errorMessage } from '../../core/errors.ts';
+import {
+  buyerStandingBlock,
+  recordBuyerSale,
+} from '../../engine/buyer-standing.ts';
 import { contractorRate } from '../../engine/commercial-helpers.ts';
 import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import {
-  finishedGoodSaleBlock,
+  apiarySaleBlocked,
   matchingWithdrawalActive,
-  traceabilityComplete,
+  residueTestAcrossLots,
+  withPersistedResidueResults,
 } from '../../engine/food-safety.ts';
 import { commodityReferenceMovePct } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
-  DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
+  processorCapacityForState,
   processorDeliveryAcceptance,
   processorDeliverySlots,
   processorTransportSettlement,
+  processorWeightBounds,
 } from '../../engine/livestock-processing.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
+import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
   welfarePremiumMultiplier,
@@ -45,7 +52,10 @@ import {
   spotSaleFrictionCents,
   transactionRoundTripLossCents,
 } from '../../engine/transaction-friction.ts';
-import { finishedGoodPriceCentsPerKg } from '../../engine/value-added-processing.ts';
+import {
+  finishedGoodPriceCentsPerKg,
+  finishedGoodSaleGate,
+} from '../../engine/value-added-processing.ts';
 import { sellLivestockProduct } from '../livestock/registry-livestock.ts';
 import { manageProcessorQueue } from '../livestock/registry-livestock-depth.ts';
 import {
@@ -96,6 +106,8 @@ function sellFinishedGoodLot(
   if (!Number.isFinite(quantity) || quantity <= 0) {
     return { ok: false, code: 'INVALID_SALE' };
   }
+  const standingBlock = buyerStandingBlock(state, 'elevator');
+  if (standingBlock !== null) return { ok: false, code: standingBlock.code };
   const lot = state.inventory.find(
     (candidate) => candidate.productId === product && candidate.quantity > 0,
   );
@@ -133,20 +145,12 @@ function sellFinishedGoodLot(
   ) {
     return { ok: false, code: 'UNKNOWN_LOT' };
   }
-  const block = finishedGoodSaleBlock({
-    productId: product,
-    withdrawalActive: matchingWithdrawalActive(
-      state.livestock,
-      product,
-      state.clock.ticks,
-    ),
-    traceable: traceabilityComplete(lot),
-  });
-  if (block !== null) {
+  const saleBlock = finishedGoodSaleGate(state, lot, state.clock);
+  if (saleBlock !== null) {
     return {
       ok: false,
       code:
-        block === 'WITHDRAWAL_ACTIVE'
+        saleBlock === 'WITHDRAWAL_ACTIVE'
           ? 'WITHDRAWAL_ACTIVE'
           : 'RESIDUE_REJECTED',
     };
@@ -162,13 +166,18 @@ function sellFinishedGoodLot(
     quantity,
     memo,
   );
-  const ledger = sale.state.ledger;
+  const settledState = recordBuyerSale(
+    sale.state,
+    'elevator',
+    sale.revenueCents,
+  );
+  const ledger = settledState.ledger;
   return {
     ok: true,
     state: {
-      ...sale.state,
+      ...settledState,
       finance: {
-        ...sale.state.finance,
+        ...settledState.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
@@ -236,7 +245,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'place_limit',
       phase: 'M/A/E',
       description:
-        'Park a limit order as a dated notice. No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory.',
+        'Park a limit order as a dated resting order. There is no intraday price path: the order is evaluated only at the Night close and fills at the engine quote when the close crosses the limit. Lots failing lien, specialty-identity, finished-good or severe-moisture gates are rejected before settlement; unfilled orders expire on their due day. Placing the order moves no cash or inventory.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const parkedProductId =
@@ -262,11 +271,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         };
         return {
           state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'NOT_SIMULATED',
+          code: 'OK',
           data: {
             ...item,
             status: 'resting',
             fillSimulated: false,
+            fillsAt: 'night_close',
             cashEffectCents: 0,
           },
         };
@@ -600,6 +610,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           }
           return { state, code: 'VALIDATION_ERROR', data: redirect };
         }
+        if (apiarySaleBlocked(state, product)) {
+          return {
+            state,
+            code: 'HONEY_WITHDRAWAL_ACTIVE',
+            data: { product, enablingTool: 'extract_honey' },
+          };
+        }
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
           product,
@@ -611,10 +628,28 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { product, reason: lien.reason },
           };
         }
+        // Persist the seeded outcome once on the saleable lots so a replayed
+        // gate reads the same result instead of re-rolling the draw.
+        const residueLots = state.inventory.filter(
+          (candidate) =>
+            candidate.productId === product && candidate.quantity > 0,
+        );
+        const residueOutcome = residueTestAcrossLots({
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          productId: product,
+          clock: state.clock,
+          withdrawalActive: matchingWithdrawalActive(
+            state.livestock,
+            product,
+            state.clock.ticks,
+          ),
+          lots: residueLots,
+        });
+        const residueState = withPersistedResidueResults(state, residueOutcome);
         // sellLivestockProduct reads `product` only; normalize the aliases
         // accepted by this tool before handing arguments to the handler.
         const sold = sellLivestockProduct(
-          state,
+          residueState,
           { ...input, product },
           context,
         );
@@ -900,6 +935,14 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         'Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass pickupDay to time the delivery around a forecast; the day is validated against processor slot capacity.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const buyerBlock = buyerStandingBlock(state, 'processor');
+        if (buyerBlock !== null) {
+          return {
+            state,
+            code: buyerBlock.code,
+            data: { enablingTool: buyerBlock.enablingTool },
+          };
+        }
         const species = stringArg(input, 'species');
         const headCount = numberArg(input, 'headCount', 0);
         if (!Number.isSafeInteger(headCount) || headCount <= 0) {
@@ -979,9 +1022,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
-        const usedToday =
-          state.extendedSystems?.processorDeliveryUsage?.[usageKey] ?? 0;
-        const dailyCapacityHead = DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD;
+        const capacity = processorCapacityForState(state);
+        const usedToday = capacity.usedToday;
+        const dailyCapacityHead = capacity.dailyCapacityHead;
         const slotPlan = processorDeliverySlots({
           entries: [
             {
@@ -1015,15 +1058,16 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         const priceFor = (id: string): number =>
           products.find((candidate) => candidate.id === id)?.base_price
             .amount_cents ?? 0;
-        const avgWeightKg =
-          herd.avgWeightKg ??
-          (species === 'feedlot'
-            ? 500
-            : species === 'swine'
-              ? 100
-              : species === 'broiler'
-                ? 2
-                : 0);
+        const animalSpec = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        ) as
+          | {
+              readonly weight_kg?: number;
+              readonly min_weight_kg?: number;
+              readonly max_weight_kg?: number;
+            }
+          | undefined;
+        const avgWeightKg = herd.avgWeightKg ?? animalSpec?.weight_kg ?? 0;
         const weightLb = avgWeightKg * 2.20462;
         let payoutPerHead: number;
         let payoutBasis: string;
@@ -1054,27 +1098,21 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'transportCondition',
           'transportHours',
           'hours',
+          'capacityBu',
+          'capacityHead',
+          'dailyCapacityHead',
+          'avgWeightKg',
+          'weightKg',
+          'minWeightKg',
+          'maxWeightKg',
         ].filter((key) => input[key] !== undefined);
         const welfare = herdWelfare(state, herd);
-        const animalSpec = context?.catalog?.animals.animals.find(
-          (candidate) => candidate.id === herd.speciesId,
-        ) as
-          | {
-              readonly weight_kg?: number;
-              readonly min_weight_kg?: number;
-              readonly max_weight_kg?: number;
-            }
-          | undefined;
-        const catalogWeight = animalSpec?.weight_kg;
+        const weightBounds = processorWeightBounds(animalSpec, avgWeightKg);
         const deliveryAcceptance = processorDeliveryAcceptance({
           head: headCount,
           avgWeightKg,
-          minWeightKg:
-            animalSpec?.min_weight_kg ??
-            (catalogWeight === undefined ? avgWeightKg : catalogWeight * 0.6),
-          maxWeightKg:
-            animalSpec?.max_weight_kg ??
-            (catalogWeight === undefined ? avgWeightKg : catalogWeight * 1.4),
+          minWeightKg: weightBounds.minWeightKg,
+          maxWeightKg: weightBounds.maxWeightKg,
           welfareScore: welfare.score,
           slotDay: slot.slotDay,
           day: state.clock.day,
@@ -1129,12 +1167,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount, payoutCents },
           };
         }
+        const removal = removeHeadAndValue(herd, headCount);
         const livestock = [...state.livestock];
-        const remainingHead = herd.head - headCount;
-        if (remainingHead <= 0) {
+        if (removal.herd.head <= 0) {
           livestock.splice(herdIndex, 1);
         } else {
-          livestock[herdIndex] = { ...herd, head: remainingHead };
+          livestock[herdIndex] = removal.herd;
         }
         const dueDay = slot.slotDay;
         const item = {
@@ -1188,6 +1226,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             dueDay: item.dueDay,
             dueYearIndex: item.dueYearIndex,
             usedToday,
+            capacityBasis: capacity.basis,
+            totalHerdHead: capacity.totalHerdHead,
+            removedValueCents: removal.valueRemovedCents,
             remainingToday: Math.max(
               0,
               dailyCapacityHead - usedToday - headCount,

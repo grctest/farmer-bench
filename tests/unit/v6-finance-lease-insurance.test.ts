@@ -2,9 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { commercialDenialOnRecord } from '../../src/farmbench/engine/credit.ts';
-import { repayOperatingLine } from '../../src/farmbench/engine/finance.ts';
 import { payrollPenaltyNight } from '../../src/farmbench/engine/finance/payroll-night.ts';
+import { repayOperatingLine } from '../../src/farmbench/engine/finance.ts';
 import { settleDueCropShare } from '../../src/farmbench/engine/lease-engine.ts';
+import { postLedgerEntry } from '../../src/farmbench/engine/ledger.ts';
 import {
   acreageReportKey,
   fsaDocumentClosureReady,
@@ -13,12 +14,9 @@ import {
 } from '../../src/farmbench/engine/programs.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
-  postLedgerEntry,
-} from '../../src/farmbench/engine/ledger.ts';
-import {
   postTaxDepreciationNight,
-  recordPurchaseBasis,
   recordedPurchaseBasisCents,
+  recordPurchaseBasis,
   TAX_BASIS_PREFIX,
   TAX_DEPRECIATION_PREFIX,
 } from '../../src/farmbench/engine/tax.ts';
@@ -95,9 +93,9 @@ describe('v6 finance/lease/insurance guards', () => {
     expect(item?.quantity).toBe(40);
 
     const settled = settleDueCropShare(scheduled.state, scheduled.state.clock);
-    expect(
-      settled.inventory.find((lot) => lot.id === 'LOT-V6')?.quantity,
-    ).toBe(60);
+    expect(settled.inventory.find((lot) => lot.id === 'LOT-V6')?.quantity).toBe(
+      60,
+    );
     const sale = settled.ledger.postings.filter((posting) =>
       posting.memo.startsWith('Crop-share delivery'),
     );
@@ -123,9 +121,9 @@ describe('v6 finance/lease/insurance guards', () => {
     expect(data['filedDay']).toBe(300);
     expect(data['timely']).toBe(false);
     expect(data['ignoredArgs']).toContain('filedDay');
-    expect(
-      result.state.programsState?.applications,
-    ).toContain('lease_notice:LEASE-V6:300');
+    expect(result.state.programsState?.applications).toContain(
+      'lease_notice:LEASE-V6:300',
+    );
   });
 
   test('crop-loss documents are derived from state filings', () => {
@@ -136,10 +134,15 @@ describe('v6 finance/lease/insurance guards', () => {
     });
     expect(enrolled.code).toBe('OK');
     const policyId = (enrolled.data as Record<string, unknown>)['policyId'];
-    const report = { policyId, lossDay: 80, reportedDay: 82, documentsComplete: true };
-    expect(requireTool('report_crop_loss').invoke(enrolled.state, report).code).toBe(
-      'MISSING_DOCUMENT',
-    );
+    const report = {
+      policyId,
+      lossDay: 80,
+      reportedDay: 82,
+      documentsComplete: true,
+    };
+    expect(
+      requireTool('report_crop_loss').invoke(enrolled.state, report).code,
+    ).toBe('MISSING_DOCUMENT');
     const filed = {
       ...enrolled.state,
       programsState: {
@@ -160,9 +163,9 @@ describe('v6 finance/lease/insurance guards', () => {
     expect(
       (accepted.data as Record<string, unknown>)['documentsComplete'],
     ).toBe(true);
-    expect(
-      (accepted.data as Record<string, unknown>)['ignoredArgs'],
-    ).toContain('documentsComplete');
+    expect((accepted.data as Record<string, unknown>)['ignoredArgs']).toContain(
+      'documentsComplete',
+    );
   });
 
   test('FSA closure and CRP stacking are enforced from state', () => {
@@ -188,7 +191,10 @@ describe('v6 finance/lease/insurance guards', () => {
           ],
         },
         programsState: {
-          applications: ['crp:F-OTHER', ...(base.programsState?.applications ?? [])],
+          applications: [
+            'crp:F-OTHER',
+            ...(base.programsState?.applications ?? []),
+          ],
           funds: base.programsState?.funds ?? {},
         },
       },
@@ -201,6 +207,7 @@ describe('v6 finance/lease/insurance guards', () => {
     const base = buildStartingState(catalog);
     const state = {
       ...base,
+      clock: { ...base.clock, yearIndex: 2 },
       programs: {
         ...base.programs,
         aph: { ...base.programs.aph, corn: 180 },
@@ -288,24 +295,39 @@ describe('v6 finance/lease/insurance guards', () => {
       finance: { ...base.finance, cashCents: 100, debtCents: 1_000 },
     };
     const repaid = repayOperatingLine(state, 1_000);
-    expect(repaid.finance.cashCents).toBe(0);
+    expect(repaid.finance.cashCents).toBe(base.finance.cashCents - 100);
     expect(repaid.finance.debtCents).toBe(900);
   });
 
   test('tax basis, depreciation and financial report tools are live', () => {
     const base = buildStartingState(catalog);
-    const withBasis = recordPurchaseBasis(base, 'M-V6', 500_000);
+    const withBasis = recordPurchaseBasis(base, 'M-V6', 150_000_000);
     expect(withBasis.programsState?.funds[`${TAX_BASIS_PREFIX}M-V6`]).toBe(
+      150_000_000,
+    );
+    expect(recordedPurchaseBasisCents(withBasis)).toBeGreaterThanOrEqual(
       500_000,
     );
-    expect(recordedPurchaseBasisCents(withBasis)).toBeGreaterThanOrEqual(500_000);
 
     const purchased = {
       ...base,
-      ledger: postLedgerEntry(base.ledger, base.clock, 'Equipment purchase M-V6', [
-        { accountId: 'equipment', direction: 'debit' as const, amountCents: 500_000 },
-        { accountId: 'cash', direction: 'credit' as const, amountCents: 500_000 },
-      ]),
+      ledger: postLedgerEntry(
+        base.ledger,
+        base.clock,
+        'Equipment purchase M-V6',
+        [
+          {
+            accountId: 'equipment',
+            direction: 'debit' as const,
+            amountCents: 150_000_000,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit' as const,
+            amountCents: 150_000_000,
+          },
+        ],
+      ),
     };
     const depreciated = postTaxDepreciationNight(purchased, base.clock);
     expect(
@@ -324,14 +346,17 @@ describe('v6 finance/lease/insurance guards', () => {
       'ALREADY_CLOSED',
     );
     expect(requireTool('get_balance_sheet').invoke(base, {}).code).toBe('OK');
-    expect(
-      requireTool('get_cash_flow_statement').invoke(base, {}).code,
-    ).toBe('OK');
+    expect(requireTool('get_cash_flow_statement').invoke(base, {}).code).toBe(
+      'OK',
+    );
   });
 
   test('never-filed labour obligations charge once with an actionable notice', () => {
     const base = buildStartingState(catalog);
-    const state = { ...base, clock: { ...base.clock, day: 61, phase: 'night' as const } };
+    const state = {
+      ...base,
+      clock: { ...base.clock, day: 61, phase: 'night' as const },
+    };
     const ctx = {
       clock: state.clock,
       seed: 'v6-payroll',

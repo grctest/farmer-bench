@@ -1,2 +1,2 @@
-v6:e6ad71894502405d9cc16d1017cac79d64f2c0ff
-{"path":"src/farmbench/tools/livestock/livestock.ts","symbols":[{"name":"livestockToolEntries","kind":"const","startLine":8,"endLine":55,"signature":"const livestockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.779963000000862,"hashMs":0.03064000000085798,"cacheReadMs":2.5978219999997236,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.37416400000074646}}
+v6:416aa1c4846296b20e66248eaef1508db08ae987
+{"path":"src/farmbench/tools/livestock/livestock.ts","symbols":[{"name":"livestockToolEntries","kind":"const","startLine":8,"endLine":55,"signature":"const livestockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.1019240000005084,"hashMs":0.039509000000180095,"cacheReadMs":2.378887000000759,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4882529999995313}}

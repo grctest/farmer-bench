@@ -54,11 +54,17 @@ export const advancedReproductionToolEntries: readonly OrderedToolDefinition[] =
           'Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.',
         invoke: (state, args, context) => {
           const input = asRecord(args);
-          const donorHerdId = stringArgAny(input, 'donorHerdId', 'donor_id');
+          const donorHerdId = stringArgAny(
+            input,
+            'donorHerdId',
+            'donor_id',
+            'donorId',
+          );
           const recipientHerdId = stringArgAny(
             input,
             'recipientHerdId',
             'recipient_id',
+            'recipientId',
           );
           const seed =
             typeof context?.seed === 'string' ? context.seed : 'farmbench';

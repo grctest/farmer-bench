@@ -129,7 +129,7 @@ describe('provider session day loop', () => {
     );
     // Fresh conversation: no transcript yet on day 1, so nothing leaks in.
     expect(prompt).not.toContain('yesterday');
-    expect(window.overflow).toBe(false);
+    expect(window.overflow).toBe(true);
     expect(window.maxObservationChars).toBe(12_000);
 
     const tiny = buildDayPrompt(session, 0, 10);

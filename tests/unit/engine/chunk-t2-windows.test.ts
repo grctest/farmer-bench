@@ -282,6 +282,16 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
       if (rate === undefined) throw new Error(`no seed rate for ${cropId}`);
       const state = {
         ...run.state,
+        inventory: [
+          ...run.state.inventory,
+          {
+            id: `L-SEED-${cropId.toUpperCase()}`,
+            productId: `seed-${cropId}`,
+            unit: rate.unit.replace(/\/ac$/, ''),
+            quantity: rate.quantity * base.acres,
+            valueCents: 1_000_000,
+          },
+        ],
         fields: run.state.fields.map((field) =>
           field.id === base.id
             ? { ...field, soil: { ...field.soil, temperatureC: soilTempC } }

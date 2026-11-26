@@ -19,7 +19,7 @@ function acceptedContractState(): FarmState {
   const established = manageBees(initial, { action: 'establish' }, { catalog });
   const accepted = manageApiaryContracts(
     established.state,
-    { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
+    { action: 'accept_contract', offerId: 'POLL-1-60-240', hiveCount: 1 },
     { catalog },
   );
   if (accepted.code !== 'OK') throw new Error('contract was not accepted');
@@ -30,14 +30,16 @@ function settle(
   state: FarmState,
   day: number,
   phase: 'morning' | 'night' = 'night',
+  yearIndex = 0,
 ): FarmState {
   const apiarySystem = createApiarySystem(catalog.apiary);
   return apiarySystem.run(state, {
     completedClock: {
-      yearIndex: 0,
+      yearIndex,
       day,
       phase,
-      ticks: (day - 1) * PHASES.length + PHASES.indexOf(phase),
+      ticks:
+        (yearIndex * 365 + day - 1) * PHASES.length + PHASES.indexOf(phase),
     },
     seed: 'w1-honey-pollination',
   });
@@ -116,7 +118,7 @@ describe('W1 honey pollination settlement invariants', () => {
     const contract = state.apiaryContracts?.[0];
     if (contract === undefined) throw new Error('missing accepted contract');
 
-    const settled = settle(state, 240);
+    const settled = settle(state, 240, 'night', 1);
     const settledContract = settled.apiaryContracts?.[0];
     expect(settledContract).toMatchObject({
       status: 'settled',

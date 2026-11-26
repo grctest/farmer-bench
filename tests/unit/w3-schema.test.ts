@@ -30,7 +30,6 @@ const TOUCHED_TOOL_ARGS: Readonly<Record<string, readonly string[]>> = {
     'epds',
     'ancestors',
     'maxPairs',
-    'skill',
     'deficiencyFlags',
     'clearDeficiencies',
     'certificateId',
@@ -98,6 +97,11 @@ describe('v4 schema-arg cluster parity', () => {
         );
       }
     }
+  });
+
+  test('manage_livestock fallback keys exclude the caller skill override', () => {
+    expect(fallbackArgKeysFor('manage_livestock')).not.toContain('skill');
+    expect(fallbackArgKeysFor('get_herd_health_status')).toContain('skill');
   });
 
   test('structured and scalar args carry typed schema fragments', () => {

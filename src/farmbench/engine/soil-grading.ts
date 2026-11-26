@@ -245,12 +245,10 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
   const clockOrdinal = input.clockYearIndex * 365 + input.clockDay;
   const daysSinceApplication = Math.max(0, clockOrdinal - appliedOrdinal);
   const usesThreeSeasonRule = input.staleAfterDays === LIME_STALE_DAYS;
-  const staleAfterDays =
-    input.staleAfterDays ?? LIME_STALE_DAYS_WITHIN_HORIZON;
+  const staleAfterDays = input.staleAfterDays ?? LIME_STALE_DAYS_WITHIN_HORIZON;
   const pastWindow =
     daysSinceApplication >= staleAfterDays ||
-    (usesThreeSeasonRule &&
-      seasonsSinceApplication >= LIME_STALE_SEASONS);
+    (usesThreeSeasonRule && seasonsSinceApplication >= LIME_STALE_SEASONS);
   const paybackBeyondHorizon =
     usesThreeSeasonRule &&
     daysSinceApplication < LIME_AUDIT_HORIZON_DAYS &&
@@ -258,7 +256,10 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
   const disclosure = paybackBeyondHorizon
     ? 'PAYBACK_BEYOND_HORIZON: three-season lime staleness cannot mature within the 365-day audit horizon'
     : undefined;
-  const extra = { paybackBeyondHorizon, ...(disclosure === undefined ? {} : { disclosure }) };
+  const extra = {
+    paybackBeyondHorizon,
+    ...(disclosure === undefined ? {} : { disclosure }),
+  };
   const hasRetest =
     input.lastSoilTestYearIndex !== undefined &&
     input.lastSoilTestDay !== undefined &&
@@ -286,15 +287,15 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
       ...extra,
     };
   }
-    return {
-      stale: true,
-      ceilingDragRetained: true,
-      seasonsSinceApplication,
-      reason: usesThreeSeasonRule
-        ? 'lime_applied_three_seasons_ago_without_retest'
-        : 'lime_stale_within_horizon_without_retest',
-      ...extra,
-    };
+  return {
+    stale: true,
+    ceilingDragRetained: true,
+    seasonsSinceApplication,
+    reason: usesThreeSeasonRule
+      ? 'lime_applied_three_seasons_ago_without_retest'
+      : 'lime_stale_within_horizon_without_retest',
+    ...extra,
+  };
 }
 
 /** Yield drag retained when stale lime's pH correction is no longer trusted. */

@@ -1180,41 +1180,41 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
       plantedAcres: evidence.acres,
       tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
     });
-      if (!spotCheck.passed) {
-        next = {
-          ...next,
-          notices: [
-            ...next.notices,
-            {
-              id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
-              day: clock.day,
-              yearIndex: clock.yearIndex,
-              phase: clock.phase,
-              code: FSA_SPOT_CHECK_CODE,
-              message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
-            },
-          ],
-        };
-        continue;
-      }
-      if (!fsaDocumentClosureReady(apps, crop)) {
-        next = {
-          ...next,
-          notices: [
-            ...next.notices,
-            {
-              id: `NOTICE-FSA-DOCS-${crop}-${clock.yearIndex}`,
-              day: clock.day,
-              yearIndex: clock.yearIndex,
-              phase: clock.phase,
-              code: 'FSA_DOCUMENTS_INCOMPLETE',
-              message: `FSA payment withheld for ${crop}: required programme documents are not closed (use close_program_documents)`,
-            },
-          ],
-        };
-        continue;
-      }
-      const market = next.market ?? createMarketState();
+    if (!spotCheck.passed) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: FSA_SPOT_CHECK_CODE,
+            message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
+          },
+        ],
+      };
+      continue;
+    }
+    if (!fsaDocumentClosureReady(apps, crop)) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-FSA-DOCS-${crop}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'FSA_DOCUMENTS_INCOMPLETE',
+            message: `FSA payment withheld for ${crop}: required programme documents are not closed (use close_program_documents)`,
+          },
+        ],
+      };
+      continue;
+    }
+    const market = next.market ?? createMarketState();
     const spot = marketPrice(market, marketCrop(crop)) ?? 0;
     const aph = next.programs.aph[crop] ?? 0;
     let paymentCents = 0;

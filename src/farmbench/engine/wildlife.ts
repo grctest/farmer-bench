@@ -287,6 +287,32 @@ export function wildlifeTreatmentDecision(
   };
 }
 
+/**
+ * One suppression authority for installed controls: only a control that is
+ * still working (positive efficacy) for the target species reduces damage.
+ * Expired or non-target controls leave the species loss untouched.
+ */
+export function wildlifeControlSuppressionForSpecies(
+  field: FieldState,
+  speciesId: string,
+  clock: SimClock,
+): number {
+  let suppression = 1;
+  for (const control of field.wildlife?.controls ?? []) {
+    const profile = WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
+    if (
+      profile === undefined ||
+      !(profile.targetIds as readonly string[]).includes(speciesId)
+    ) {
+      continue;
+    }
+    const efficacy = controlEfficacy(control, clock);
+    if (efficacy <= 0) continue;
+    suppression = Math.min(suppression, 1 - efficacy);
+  }
+  return Math.max(0, Math.min(1, suppression));
+}
+
 /** Whole-field yield multiplier from vertebrate damage (1 when unmodelled). */
 export function wildlifeFieldFactor(
   field: FieldState,
@@ -327,21 +353,11 @@ export function wildlifeFieldFactor(
     }
     const speciesPressure = pressure[id] ?? 0;
     if (speciesPressure < pressureFloor) continue;
-    let bestSuppression = 1;
-    for (const control of wildlife.controls) {
-      const controlProfile =
-        WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
-      if (
-        controlProfile === undefined ||
-        !(controlProfile.targetIds as readonly string[]).includes(id)
-      ) {
-        continue;
-      }
-      bestSuppression = Math.min(
-        bestSuppression,
-        1 - controlEfficacy(control, clock),
-      );
-    }
+    const bestSuppression = wildlifeControlSuppressionForSpecies(
+      field,
+      id,
+      clock,
+    );
     damage += speciesPressure * profile.damagePerAnimalDay * bestSuppression;
   }
   const capped = Math.min(MAX_WILDLIFE_DAMAGE_SHARE, damage);

@@ -143,7 +143,7 @@ describe('contract capacity and quality specs', () => {
     });
   });
 
-  test('lots wetter than the contract spec are skipped into shortfall', async () => {
+  test('lots wetter than the contract spec are excused without shortfall', async () => {
     const run = await createRun({ seed: 'contract-quality' });
     const signed = signForwardContract(run.state, {
       cropId: 'corn',
@@ -178,8 +178,12 @@ describe('contract capacity and quality specs', () => {
     const settled = next.market?.contracts?.find(
       (candidate) => candidate.id === contract.id,
     );
-    expect(settled?.status).toBe('defaulted');
-    expect(settled?.shortfallQuantity).toBe(100);
+    expect(settled?.status).toBe('settled');
+    expect(settled?.shortfallQuantity).toBe(0);
+    expect(
+      (settled as { moistureRejectedQuantity?: number } | undefined)
+        ?.moistureRejectedQuantity,
+    ).toBe(100);
   });
 
   test('invalid spec values are validation errors', async () => {

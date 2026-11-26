@@ -78,9 +78,7 @@ describe('spot sale risk reads real storage temperature', () => {
             valueCents: 50_000,
             moisturePct: 16,
             wetHoldingHours: 60,
-            ...(binTemperatureC === undefined
-              ? {}
-              : { binTemperatureC }),
+            ...(binTemperatureC === undefined ? {} : { binTemperatureC }),
           },
         ],
       },

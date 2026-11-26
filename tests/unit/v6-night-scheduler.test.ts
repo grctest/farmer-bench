@@ -2,10 +2,16 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { createLaborSystem } from '../../src/farmbench/engine/labor-system.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import {
+  crewHoursAfterReserves,
+  crewSlotsAfterReserves,
+  DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
+} from '../../src/farmbench/engine/scheduler/capacity.ts';
 import { createSchedulerSystem } from '../../src/farmbench/engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../../src/farmbench/engine/scheduler/machine-capability.ts';
 import type { WorkOrderState } from '../../src/farmbench/engine/scheduler/work-orders.ts';
-import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
 const catalog = await loadCatalogBundle();
@@ -61,11 +67,13 @@ describe('v6 night scheduler regressions', () => {
     const system = createSchedulerSystem({
       resources: { crew: 1, machines: 1, trucks: 1 },
     });
-    const result = system.run(
-      seeded,
-      { seed: 'v6-night', completedClock: seeded.clock },
+    const result = system.run(seeded, {
+      seed: 'v6-night',
+      completedClock: seeded.clock,
+    });
+    const order = result.workOrders.find(
+      (entry) => entry.id === 'WO-V6-SETTLE',
     );
-    const order = result.workOrders.find((entry) => entry.id === 'WO-V6-SETTLE');
     expect(order?.status).toBe('complete');
     expect(order?.settlementFailedReason).toBeString();
     expect(
@@ -145,12 +153,21 @@ describe('v6 night scheduler regressions', () => {
         (notice) => notice.code === 'CONTRACTOR_BOOKING_SETTLED',
       ),
     ).toBe(true);
-    expect(
-      result.notices.some((notice) => notice.code === 'PAYROLL_NOW'),
-    ).toBe(true);
-    const litter = result.livestock
-      .find((herd) => herd.id === 'H-V6')
+    expect(result.notices.some((notice) => notice.code === 'PAYROLL_NOW')).toBe(
+      true,
+    );
+    const litter = result.livestock.find((herd) => herd.id === 'H-V6')
       ?.speciesDetail?.litterConditionPct;
     expect(litter).toBeLessThan(60);
+  });
+
+  test('rostered reserve cuts crew hours without consuming a slot', () => {
+    const state = baseState();
+    const capacity = phaseCapacity(state.clock, DEFAULT_CAPACITY_RESOURCES);
+    const reserved: FarmState = { ...state, labourReserve: { onCallHead: 2 } };
+    const plainHours = crewHoursAfterReserves(state, capacity, 0);
+    const reservedHours = crewHoursAfterReserves(reserved, capacity, 0);
+    expect(reservedHours).toBeLessThan(plainHours);
+    expect(crewSlotsAfterReserves(reserved, capacity, 2, 0).slots).toBe(2);
   });
 });

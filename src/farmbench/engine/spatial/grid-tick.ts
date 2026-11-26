@@ -55,11 +55,7 @@ import {
 import { qDayRollup } from '../spatial-nutrients-spray-health.ts';
 import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
-import {
-  fieldWeather,
-  fieldWeatherProfileForField,
-  weatherForRunDay,
-} from '../weather.ts';
+import { fieldWeatherProfileForField, weatherForField } from '../weather.ts';
 import {
   cellsOfChunk,
   chunkCellRange,
@@ -818,12 +814,6 @@ export function applyGridTickToState(
 ): FarmState {
   if (!gridTickEnabled(state)) return state;
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
-  const regional = weatherForRunDay({
-    seed,
-    climate: state.climate,
-    yearIndex: clock.yearIndex,
-    day: clock.day,
-  });
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
   const qualityFields: Record<string, GridQualityField> = {
@@ -857,13 +847,14 @@ export function applyGridTickToState(
         });
       }
     }
-    const local = fieldWeather(
-      regional,
+    const local = weatherForField({
       seed,
-      field.id,
-      clock.day,
-      fieldWeatherProfileForField(field),
-    );
+      ...(state.climate === undefined ? {} : { climate: state.climate }),
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+      fieldId: field.id,
+      profile: fieldWeatherProfileForField(field),
+    });
     const dirtyBefore = entry.dirty.dirtyCount;
     if (clock.phase === 'night') {
       if (isCroppedField(field)) {

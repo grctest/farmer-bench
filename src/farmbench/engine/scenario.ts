@@ -27,6 +27,7 @@ import type {
   MachineState,
   StructureState,
 } from './state/types.ts';
+import { microclimateForIdentity } from './weather.ts';
 
 declare module './state/land-state.ts' {
   interface MachineState {
@@ -443,6 +444,7 @@ export function buildStartingState(
       soil.texture,
       uniform('farmbench', 'scenario', 0, 'stone-load:F-001', 0),
     ),
+    microclimate: microclimateForIdentity('F-001', lease.id),
   };
   // Standard emits no zones key (implicit 1-zone mapping preserved).
   // Realism attaches explicit 1-zone truth + gridRef + zoneSoils.

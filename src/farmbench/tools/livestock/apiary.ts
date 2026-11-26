@@ -5,8 +5,8 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
-import { honeyTradeBlocked } from './registry-apiary-harvest.ts';
 import { manageApiaryContracts } from './registry-apiary-contracts.ts';
+import { honeyTradeBlocked } from './registry-apiary-harvest.ts';
 import { manageBees } from './registry-livestock.ts';
 
 /** Dispatches a request to the apiary tool handler and returns its result. */
@@ -47,7 +47,7 @@ export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, or list and accept seasonal pollination offers.',
+        'Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list and accept seasonal pollination offers.',
       invoke: invokeApiaryTool,
     },
   },

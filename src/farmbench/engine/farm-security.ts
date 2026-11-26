@@ -341,6 +341,43 @@ export function investigateSecurityAlarm(
   };
 }
 
+/** One status-facing control projection with coverage and remaining days. */
+function securityControlView(
+  control: SecurityControlRecord,
+  state: FarmState,
+): {
+  readonly id: string;
+  readonly siteId: string;
+  readonly controlId: SecurityControlId;
+  readonly label: string;
+  readonly coverage: number;
+  readonly powerRequired: boolean;
+  readonly powered: boolean;
+  readonly persistenceDays: number;
+  readonly daysRemaining: number;
+  readonly conditionPct: number;
+} {
+  const profile = SECURITY_CONTROLS[control.controlId];
+  const installedOrdinal =
+    control.installedYearIndex * 365 + control.installedDay;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  return {
+    id: control.id,
+    siteId: control.siteId,
+    controlId: control.controlId,
+    label: profile?.label ?? control.controlId,
+    coverage: profile?.coverage ?? 0,
+    powerRequired: profile?.powerRequired ?? false,
+    powered: profile?.powerRequired !== true || powerAvailable(state),
+    persistenceDays: profile?.persistenceDays ?? 0,
+    daysRemaining:
+      profile === undefined
+        ? 0
+        : Math.max(0, profile.persistenceDays - (now - installedOrdinal)),
+    conditionPct: control.conditionPct,
+  };
+}
+
 /** Multiplicative realized-loss share from cameras, controls and patrols. */
 export function theftDeterrenceFactor(state: FarmState): number {
   let factor = installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE : 1;
@@ -372,6 +409,47 @@ export function theftDeterrenceFactor(state: FarmState): number {
     if (sincePatrol >= 0 && sincePatrol <= 7) factor *= 0.9;
   }
   return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
+}
+
+/** Status-facing view of installed controls, camera wear and patrol cover. */
+export function securityStatusView(state: FarmState): {
+  readonly controls: readonly ReturnType<typeof securityControlView>[];
+  readonly alarms: readonly SecurityAlarmRecord[];
+  readonly openAlarms: number;
+  readonly theftDeterrenceFactor: number;
+  readonly powered: boolean;
+  readonly patrolDaysRemaining: number;
+  readonly securityCameras: readonly {
+    readonly id: string;
+    readonly conditionPct: number;
+    readonly powered: boolean;
+  }[];
+} {
+  const security = state.extendedSystems?.security;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const patrolStamp =
+    security?.lastPatrolYearIndex !== undefined &&
+    security.lastPatrolDay !== undefined
+      ? security.lastPatrolYearIndex * 365 + security.lastPatrolDay
+      : undefined;
+  return {
+    controls: (security?.controls ?? []).map((control) =>
+      securityControlView(control, state),
+    ),
+    alarms: security?.alarms ?? [],
+    openAlarms: securityAlerts(state).length,
+    theftDeterrenceFactor: theftDeterrenceFactor(state),
+    powered: powerAvailable(state),
+    patrolDaysRemaining:
+      patrolStamp === undefined ? 0 : Math.max(0, 7 - (now - patrolStamp)),
+    securityCameras: (state.extendedSystems?.automationAssets?.assets ?? [])
+      .filter((asset) => asset.kind === 'security_camera')
+      .map((asset) => ({
+        id: asset.id,
+        conditionPct: asset.conditionPct,
+        powered: powerAvailable(state),
+      })),
+  };
 }
 
 /** Uninvestigated alarms needing attention. */

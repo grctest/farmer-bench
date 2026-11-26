@@ -25,7 +25,6 @@ import {
   apiaryWinterSurvivors,
   CALIBRATED_APIARY,
   calibratedPollinationFeeCentsPerHive,
-  calibratedWinterRationKg,
   winterLossFraction,
 } from './calibrated-livestock.ts';
 import {
@@ -66,6 +65,23 @@ export const COLONY_WATER_DEFAULT_L = 4;
 export const COLONY_WATER_STRESS_HEALTH_PER_TICK = 0.5;
 /** Nectar multiplier on a dehydrated colony. */
 export const COLONY_WATER_STRESS_NECTAR_FACTOR = 0.5;
+/** Catalog winter feed target used when a catalog has no colony rules. */
+export const DEFAULT_WINTER_FEED_TARGET_KG = 15;
+/**
+ * One winter-ration basis for the apiary tick, feed tool and feed ETA. The
+ * catalog's `winter_feed_target_kg` is authoritative; a missing or invalid
+ * value falls back to the published default rather than a second calibrated
+ * basis.
+ */
+export function winterFeedRationKg(targetKg: number | undefined): number {
+  return typeof targetKg === 'number' &&
+    Number.isFinite(targetKg) &&
+    targetKg > 0
+    ? targetKg
+    : DEFAULT_WINTER_FEED_TARGET_KG;
+}
+/** Share of accumulated smoke taint removed by one clean-store action. */
+export const SMOKE_TAINT_MITIGATION_PCT = 25;
 /** Structured colony state exchanged between bees callers. */
 export interface ColonyState {
   readonly id: string;
@@ -186,6 +202,8 @@ export interface ApiaryState {
   readonly driftExposureFactor?: number;
   /** Cumulative smoke taint (percent) acquired on smoke-restricted days. */
   readonly smokeTaintPct?: number;
+  /** One-shot taint removed by a clean-store/ventilation action. */
+  readonly smokeTaintMitigationPct?: number | undefined;
   /** Rolling storage conditions accumulated from weather each tick. */
   readonly storageTempC?: number;
   readonly storageHumidityPct?: number;
@@ -782,7 +800,10 @@ export function createApiarySystem(
         (isEventActive(state.events, 'wildfire_smoke', completedClock.ticks)
           ? 80
           : 0);
-      const calibratedRationKg = calibratedWinterRationKg();
+      const calibratedRationKg = winterFeedRationKg(
+        rules.winter_feed_target_kg,
+      );
+      const feedDeficitAtLoss = new Map<string, number>();
       let beekeeperHit = 0;
       let herdHazardPerTick = 0;
       let hiveHazardNotices: typeof state.notices = [];
@@ -1102,6 +1123,10 @@ export function createApiarySystem(
           feedExpenseCents += syrupValueConsumedCents;
           winterFeedDeficitKg += rationKg - honeyConsumedKg - syrupConsumedKg;
         }
+        // The winter-loss draw must see the deficit that survives feeding;
+        // the winter settlement below consumes and clears it for the colony
+        // record. Snapshot it here so extra syrup genuinely saves lives.
+        feedDeficitAtLoss.set(entry.colony.id, winterFeedDeficitKg);
 
         const {
           colony: settledColony,
@@ -1134,6 +1159,7 @@ export function createApiarySystem(
           starvationGraceTicks: WINTER_STARVATION_GRACE_TICKS,
           starvationHealthPerTick: WINTER_STARVATION_HEALTH_PER_TICK,
           smokeTaintOnsetIndex: SMOKE_TAINT_ONSET_INDEX,
+          smokeTaintMitigationPct: entry.smokeTaintMitigationPct ?? 0,
         });
         colony = settledColony;
         winterFeedDeficitKg = settledDeficitKg;
@@ -1157,6 +1183,9 @@ export function createApiarySystem(
           sitingHazardFactor: sitingHazard,
           driftExposureFactor: siting?.driftExposureFactor ?? 0,
           smokeTaintPct,
+          ...(entry.smokeTaintMitigationPct === undefined
+            ? {}
+            : { smokeTaintMitigationPct: undefined }),
           storageTempC,
           storageHumidityPct,
           storageDays,
@@ -1211,7 +1240,10 @@ export function createApiarySystem(
         const expectedSurvivors = apiaryWinterSurvivors(beforeCount);
         const survivors = apiary.filter((entry) => {
           const loss = winterLossFraction({
-            feedDeficitKg: entry.winterFeedDeficitKg ?? 0,
+            feedDeficitKg:
+              feedDeficitAtLoss.get(entry.colony.id) ??
+              entry.winterFeedDeficitKg ??
+              0,
             rationKg: calibratedRationKg,
             miteLevel: entry.colony.miteLevel,
             ...(entry.queenStatus === undefined

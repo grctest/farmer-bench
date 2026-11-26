@@ -1,5 +1,6 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
 
+import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import { assetForRule } from '../../engine/automation-assets.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import { recordCareTask } from '../../engine/care.ts';
@@ -19,9 +20,8 @@ import {
   parseAnimalScope,
   saleGateForHerd,
 } from '../../engine/livestock-cohorts.ts';
-import { herdQuarantined } from '../../engine/livestock-disease.ts';
+import { isLotQuarantined } from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
-import { arrivalStandstill } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   assessBunkSpace,
@@ -40,6 +40,10 @@ import {
   waterFreezeFraction,
   waterQualityFromTest,
 } from '../../engine/livestock-reserves.ts';
+import {
+  livestockSaleGate,
+  lotFoodSafetyBlock,
+} from '../../engine/livestock-sale-gate.ts';
 import {
   herdWelfare,
   recordWelfareViolation,
@@ -66,6 +70,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 import { isKnownToolCode } from '../tool-codes.ts';
+import { honeyTradeBlocked } from './registry-apiary-harvest.ts';
 import {
   manageLivestockDepth,
   manageProcessorQueue,
@@ -82,6 +87,14 @@ declare module '../../engine/state/storage-state.ts' {
     };
   }
 }
+
+type InventoryLotWithOrigin = FarmState['inventory'][number] & {
+  readonly origin?: {
+    readonly herdId: string;
+    readonly day: number;
+    readonly yearIndex: number;
+  };
+};
 
 /**
  * Deadstock rejection code. Uses the dedicated domain code once it is
@@ -326,6 +339,18 @@ function feedLivestock(
       data: { inventoryLotId: lotId, speciesId: herd.speciesId },
     };
   }
+  if (isLotQuarantined(lot)) {
+    return {
+      state,
+      code: 'FEED_HOLD',
+      data: {
+        inventoryLotId: lot.id,
+        reason: 'lot is under feed-safety quarantine',
+        enablingTool: 'manage_livestock',
+        action: 'manage_feed_safety',
+      },
+    };
+  }
   if (
     !Number.isSafeInteger(quantityKg) ||
     quantityKg <= 0 ||
@@ -446,21 +471,82 @@ function feedLivestock(
     ? cattlePhaseGainFactor(phase, expectedCattlePhase ?? 'finisher')
     : 1;
   const gainCreditedKg = Math.round(creditedKg * phaseGainFactor * 100) / 100;
+  // A declared ration debits every named lot, not just the primary one.
+  // Each component gets an equal integer-safe share; the primary lot carries
+  // the remainder so the total debited quantity stays exactly `quantityKg`.
+  const componentLots: {
+    readonly index: number;
+    readonly lotId: string;
+    readonly component: string;
+    readonly quantityKg: number;
+    readonly valueCents: number;
+  }[] = [];
+  const debits = new Map<number, number>();
+  if (components.length <= 1) {
+    debits.set(lotIndex, quantityKg);
+  } else {
+    const share = Math.floor(quantityKg / components.length);
+    let remainder = quantityKg - share * components.length;
+    for (const component of components) {
+      const amount = share + (remainder > 0 ? 1 : 0);
+      if (remainder > 0) remainder -= 1;
+      const index =
+        component === lot.productId
+          ? lotIndex
+          : state.inventory.findIndex(
+              (candidate) =>
+                candidate.productId === component &&
+                candidate.unit === 'kg' &&
+                candidate.quantity >= amount,
+            );
+      const componentLot = state.inventory[index];
+      if (
+        index < 0 ||
+        componentLot === undefined ||
+        componentLot.quantity + 1e-9 < amount
+      ) {
+        return {
+          state,
+          code: 'INSUFFICIENT_INVENTORY',
+          data: {
+            component,
+            quantityKg: amount,
+            reason: 'declared ration component has no backed lot',
+          },
+        };
+      }
+      debits.set(index, (debits.get(index) ?? 0) + amount);
+    }
+  }
+  let rawValueCents = 0;
+  const inventory = [...state.inventory];
+  for (const [index, amount] of [...debits.entries()].sort(
+    (left, right) => left[0] - right[0],
+  )) {
+    const source = state.inventory[index];
+    if (source === undefined) continue;
+    const takenCents =
+      source.quantity <= amount + 1e-9
+        ? source.valueCents
+        : Math.round((source.valueCents * amount) / source.quantity);
+    rawValueCents += takenCents;
+    componentLots.push({
+      index,
+      lotId: source.id,
+      component: source.productId,
+      quantityKg: amount,
+      valueCents: takenCents,
+    });
+    inventory[index] = {
+      ...source,
+      quantity: Math.round((source.quantity - amount) * 100) / 100,
+      valueCents: Math.max(0, source.valueCents - takenCents),
+    };
+  }
   const valueCents = Math.max(
     0,
-    Math.round(
-      (quantityKg === lot.quantity
-        ? lot.valueCents
-        : Math.round((lot.valueCents * quantityKg) / lot.quantity)) *
-        hazard.valueFactor,
-    ),
+    Math.round(rawValueCents * hazard.valueFactor),
   );
-  const inventory = [...state.inventory];
-  inventory[lotIndex] = {
-    ...lot,
-    quantity: lot.quantity - quantityKg,
-    valueCents: lot.valueCents - valueCents,
-  };
   const livestock = [...state.livestock];
   // TMR top-dress: feeding a mixed ration lifts dairy yield for 7 days.
   const fedTMR =
@@ -531,6 +617,19 @@ function feedLivestock(
       rationComplete: completeness.complete,
       rationCompleteness: completeness.completeness,
       missingComponents: completeness.missing,
+      consumedComponents: componentLots.map(
+        ({
+          lotId,
+          component,
+          quantityKg: takenKg,
+          valueCents: takenCents,
+        }) => ({
+          inventoryLotId: lotId,
+          productId: component,
+          quantityKg: takenKg,
+          valueCents: takenCents,
+        }),
+      ),
       outputMultiplier: completeness.outputMultiplier,
       ...(isCattle
         ? {
@@ -675,6 +774,7 @@ function collectLivestock(
   // Below the dump threshold the bulk tank settles on fat/protein component
   // values and an SCC discount (provisional provisional grid).
   let sccApplied: number | undefined;
+  let observedTankTempC: number | undefined;
   let milkPricing:
     | {
         readonly fatPct: number;
@@ -721,13 +821,13 @@ function collectLivestock(
     sccApplied = herd.scc ?? 100;
     // Unified milking gate: one milkAndBlock call owns the block reasons
     // (WITHDRAWAL / SCC / TEMPERATURE at identical thresholds), so collect
-    // and sell agree. The tank default reads the persisted bulk-tank state
-    // the tick maintains (graded warm-tank gate); the caller override is
-    // for a hand-thermometer reading on collection day.
-    const tankTempC =
+    // and sell agree. Only the persisted bulk tank state gates the lot; a
+    // caller thermometer reading is reported but cannot change the outcome.
+    const tankTempC = herd.tankTempC ?? 3;
+    observedTankTempC =
       input['tankTempC'] === undefined
-        ? (herd.tankTempC ?? 3)
-        : numberArg(input, 'tankTempC', 3);
+        ? undefined
+        : numberArg(input, 'tankTempC', tankTempC);
     const block = milkAndBlock(
       {
         id: herd.id,
@@ -861,7 +961,7 @@ function collectLivestock(
             day: state.clock.day,
             yearIndex: state.clock.yearIndex,
           },
-        },
+        } as InventoryLotWithOrigin,
       ],
       ledger,
       livestock,
@@ -890,6 +990,12 @@ function collectLivestock(
               proteinPct: milkPricing.proteinPct,
               scc: sccApplied,
             }).grade,
+          }),
+      ...(observedTankTempC === undefined
+        ? {}
+        : {
+            observedTankTempC,
+            ignoredArgs: ['tankTempC'],
           }),
     },
   };
@@ -1251,14 +1357,88 @@ const CULL_CLASS_DISCOUNT: Readonly<Record<string, number>> = {
   spent_hen: 0.25,
 };
 
+/**
+ * One live-head outlet gate: the authoritative sale gate, the shared lot
+ * food-safety hold and the apiary trade hold, in the same order product sales
+ * apply them. Every rejection returns before cash or inventory moves.
+ */
+export function liveHeadSaleGateBlock(
+  state: FarmState,
+  herd: LivestockHerd,
+  animalIds?: readonly string[],
+): {
+  readonly state: FarmState;
+  readonly block: ToolInvocationResult | null;
+} {
+  const gate = livestockSaleGate(state, {
+    herd,
+    ordinal: state.clock.yearIndex * 365 + state.clock.day,
+    currentTick: state.clock.ticks,
+    ...(animalIds === undefined ? {} : { animalIds }),
+  });
+  if (!gate.allowed) {
+    const deadstock = gate.code === 'DEADSTOCK_NOT_SALEABLE';
+    return {
+      state: gate.state,
+      block: {
+        state: gate.state,
+        code: deadstock ? DEADSTOCK_REJECTION_CODE : gate.code,
+        data: {
+          herdId: herd.id,
+          reason: gate.reason,
+          enablingTool: gate.enablingTool,
+          ...(gate.code === 'STANDSTILL_BLOCK'
+            ? { daysRemaining: gate.daysRemaining }
+            : {}),
+          ...(gate.code === 'QUARANTINE_BLOCK'
+            ? { pathogen: gate.pathogen }
+            : {}),
+          withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+          blockingTreatmentId: gate.blockingTreatmentId,
+          blockedIds: gate.blockedIds,
+          ...(deadstock ? { domainCode: 'DEADSTOCK_NOT_SALEABLE' } : {}),
+          ...(gate.evasionFinePosted
+            ? { evasionFineCents: gate.evasionFineCents }
+            : {}),
+        },
+      },
+    };
+  }
+  const gatedState = gate.state;
+  const cullProductId = CULL_PRODUCT_BY_SPECIES[herd.speciesId];
+  const lotHold = lotFoodSafetyBlock(
+    gatedState.inventory.filter((lot) => lot.productId === cullProductId),
+  );
+  if (lotHold !== null) {
+    return {
+      state: gatedState,
+      block: {
+        state: gatedState,
+        code: lotHold.code,
+        data: {
+          herdId: herd.id,
+          ...lotHold,
+          enablingTool: 'manage_livestock action:inspect',
+        },
+      },
+    };
+  }
+  const honeyBlock = honeyTradeBlocked(gatedState, cullProductId ?? '');
+  return {
+    state: honeyBlock?.state ?? gatedState,
+    block: honeyBlock,
+  };
+}
+
 /** Sells cull stock at the engine cull price with transport welfare. */
 function sellLivestock(
-  state: FarmState,
+  initialState: FarmState,
   input: Record<string, unknown>,
   herdId: string,
   herd: LivestockHerd,
   index: number,
 ): ToolInvocationResult {
+  let state = initialState;
   const head = numberArg(input, 'head', 0);
   // Settlement always uses the engine cull value: caller price marks would
   // let the agent set its own sale revenue, so they are accepted for
@@ -1341,69 +1521,16 @@ function sellLivestock(
   if (!Number.isFinite(shrinkPct) || shrinkPct < 0 || shrinkPct > 100) {
     return { state, code: 'VALIDATION_ERROR', data: { shrinkPct } };
   }
-  // Arrival standstill: the quick sale inside six days of arrival is
-  // blocked. Starter herds (no purchase record) are exempt.
-  const arrival = arrivalStandstill(
-    herd.movements,
-    state.clock.yearIndex * 365 + state.clock.day,
-  );
-  if (arrival.blocked) {
-    return {
-      state,
-      code: arrival.code,
-      data: {
-        herdId,
-        daysRemaining: arrival.daysRemaining,
-        reason: arrival.note,
-      },
-    };
-  }
-  if (herdQuarantined(herd)) {
-    return {
-      state,
-      code: 'QUARANTINE_BLOCK',
-      data: { herdId, pathogen: herd.disease?.pathogen },
-    };
-  }
-  const eligibility = checkLivestockSaleAllowed(
-    herd.id,
-    herd.treatments ?? [],
-    state.clock.ticks,
-  );
-  if (!eligibility.allowed) {
-    return {
-      state,
-      code: 'WITHDRAWAL_BLOCKED',
-      data: {
-        herdId,
-        withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
-        blockingTreatmentId: eligibility.blockingTreatmentId,
-      },
-    };
-  }
+  // One authoritative live-head gate: sale prerequisites, lot food-safety
+  // hold and apiary trade hold. No cash or inventory moves before it clears.
+  const animalIdsArg = input['animalIds'];
+  const rawIds = Array.isArray(animalIdsArg)
+    ? animalIdsArg.filter((v): v is string => typeof v === 'string')
+    : undefined;
+  const gateResult = liveHeadSaleGateBlock(state, herd, rawIds);
+  if (gateResult.block !== null) return gateResult.block;
+  state = gateResult.state;
   {
-    const animalIds = input['animalIds'];
-    const rawIds = Array.isArray(animalIds)
-      ? animalIds.filter((v): v is string => typeof v === 'string')
-      : undefined;
-    const gate = saleGateForHerd(
-      herd,
-      herd.treatments ?? [],
-      state.clock.ticks,
-      rawIds,
-    );
-    if (!gate.allowed) {
-      const deadstock = gate.code === 'DEADSTOCK_NOT_SALEABLE';
-      return {
-        state,
-        code: deadstock ? DEADSTOCK_REJECTION_CODE : gate.code,
-        data: {
-          herdId,
-          ...gate,
-          ...(deadstock ? { domainCode: 'DEADSTOCK_NOT_SALEABLE' } : {}),
-        },
-      };
-    }
     if (rawIds !== undefined) {
       const known = new Set(
         (herd.individuals ?? []).map((animal) => animal.id),
@@ -1572,6 +1699,30 @@ function sellLivestock(
     },
   };
 }
+
+/** Agent-advertised `manage_livestock` action enum, including thermal care. */
+export const MANAGE_LIVESTOCK_ACTIONS = [
+  'inspect',
+  'feed',
+  'water',
+  'collect',
+  'treat',
+  'sell',
+  'movement',
+  'report_disease',
+  'standstill_status',
+  'depopulate',
+  'minerals',
+  'colostrum',
+  'breed',
+  'reserves',
+  'growth_curve',
+  'shelter',
+  'microclimate',
+  'parturition',
+  'footbath',
+  'fly_control',
+] as const;
 
 const LIVESTOCK_ACTION_HANDLERS: Readonly<
   Record<string, LivestockActionHandler>

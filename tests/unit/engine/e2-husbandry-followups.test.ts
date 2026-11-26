@@ -340,7 +340,7 @@ describe('E2-02 reportable orders, minerals and colostrum', () => {
     assertStateInvariants(supplemented.state);
   });
 
-  test('vet-assessed mineral deficiencies persist until supplemented away', () => {
+  test('mineral deficiencies are derived from state and cleared by supplementing', () => {
     const initial = buildStartingState(catalog);
     const recorded = manageLivestock(
       initial,
@@ -354,38 +354,51 @@ describe('E2-02 reportable orders, minerals and colostrum', () => {
     expect(recorded.code).toBe('OK');
     expect(recorded.data).toMatchObject({
       herdId: 'H-001',
-      deficiencyFlags: ['copper', 'selenium'],
+      source: 'state-derived',
+      ignoredArgs: ['deficiencyFlags'],
+      deficiencyFlags: ['minerals low'],
     });
     const herd = recorded.state.livestock[0];
-    expect(herd?.minerals?.deficiencyFlags).toEqual(['copper', 'selenium']);
+    expect(herd?.minerals?.deficiencyFlags).toEqual(['minerals low']);
     expect(mineralStatus(herd as HerdState, initial.clock).deficient).toBe(
       true,
     );
-    // Flags cap at 16 and dedupe.
-    const capped = manageLivestock(
+    const callerFlags = Array.from(
+      { length: 20 },
+      (_, flagIndex) => `flag-${flagIndex}`,
+    );
+    const ignored = manageLivestock(
       recorded.state,
       {
         action: 'set_mineral_deficiencies',
         herdId: 'H-001',
-        deficiencyFlags: Array.from(
-          { length: 20 },
-          (_, flagIndex) => `flag-${flagIndex}`,
-        ),
+        deficiencyFlags: callerFlags,
       },
       { catalog },
     );
-    expect(capped.code).toBe('OK');
-    expect(capped.state.livestock[0]?.minerals?.deficiencyFlags?.length).toBe(
-      16,
-    );
-    // Invalid flag lists are refused.
-    const refused = manageLivestock(
-      recorded.state,
-      { action: 'set_mineral_deficiencies', herdId: 'H-001' },
+    expect(ignored.code).toBe('OK');
+    expect(ignored.state.livestock[0]?.minerals?.deficiencyFlags).toEqual([
+      'minerals low',
+    ]);
+    expect(
+      ignored.state.livestock[0]?.minerals?.deficiencyFlags?.length,
+    ).toBeLessThanOrEqual(16);
+    const supplemented = manageLivestock(
+      withInventory(initial, 'mineral-mix', 10, 'kg', 2_000),
+      {
+        action: 'minerals',
+        herdId: 'H-001',
+        inventoryLotId: 'E2-mineral-mix',
+        quantityKg: 4,
+        clearDeficiencies: ['all'],
+      },
       { catalog },
     );
-    expect(refused.code).toBe('VALIDATION_ERROR');
-    assertStateInvariants(capped.state);
+    expect(supplemented.code).toBe('OK');
+    expect(supplemented.state.livestock[0]?.minerals?.deficiencyFlags).toEqual(
+      [],
+    );
+    assertStateInvariants(supplemented.state);
   });
 
   test('colostrum is only fed inside the newborn window and records misses', () => {
@@ -445,6 +458,21 @@ describe('E2-03 apiary extraction labour and persisted standing', () => {
     const state = {
       ...established.state,
       clock: { ...established.state.clock, phase: 'evening' as const },
+      extendedSystems: {
+        ...established.state.extendedSystems,
+        operationsLog: [
+          ...(established.state.extendedSystems?.operationsLog ?? []),
+          {
+            id: 'OP-E2-HARVEST',
+            yearIndex: established.state.clock.yearIndex,
+            day: established.state.clock.day,
+            phase: 'evening' as const,
+            actor: 'W-owner',
+            action: 'manage_bees',
+            filedByAgent: true,
+          },
+        ],
+      },
       apiary: established.state.apiary.map((entry) => ({
         ...entry,
         colony: { ...entry.colony, honeyKg: 12 },

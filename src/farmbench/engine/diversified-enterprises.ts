@@ -11,8 +11,14 @@ import { canonicalHash } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
+import { isSeedProductId } from './input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { creditPowerExportMeter, powerAvailable } from './power-system.ts';
+import {
+  creditPowerExportMeter,
+  POWER_BUY_CENTS_PER_KWH,
+  type PowerPriceCatalog,
+  powerAvailable,
+} from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -92,8 +98,8 @@ export const ENERGY_METER_PROFILES: Readonly<
   wind: { capacityKwPerAcre: 6, performanceRatio: 0.35 },
 };
 
-/** Energy price and contracted floor used at metered settlement. */
-const ENERGY_REVENUE_CENTS_PER_KWH = 8;
+/** Buy price comes from the shared published/catalog power tariff. */
+const ENERGY_REVENUE_CENTS_PER_KWH = POWER_BUY_CENTS_PER_KWH;
 const ENERGY_CONTRACTED_FLOOR_SHARE = 0.4;
 
 /** Converts a solar day (MJ/m2) into metered AC kWh for an installation. */
@@ -271,6 +277,39 @@ export const DIGESTER_ANNUAL_REVENUE_CENTS = 1_000_000;
 export const DIGESTATE_PRODUCT_ID = 'digestate';
 export const DIGESTATE_KG_PER_HEAD_PER_SEASON = 10;
 export const DIGESTATE_VALUE_CENTS_PER_KG = 2;
+
+/**
+ * Declared product decision: the annual biogas payment is a flat contracted
+ * amount, not a per-head feedstock tariff. Feedstock still scales the digestate
+ * coproduct; the flat cash leg is published here rather than implied.
+ */
+export const BIOGAS_REVENUE_IS_FLAT = true;
+
+/** Gate for seed and coproduct lots that have no honest sale path. */
+export function byproductSaleGate(productId: string): {
+  readonly code: 'OK' | 'NOT_SELLABLE';
+  readonly sellable: boolean;
+  readonly reason: string;
+  readonly enablingTool?: string;
+} {
+  if (isSeedProductId(productId)) {
+    return {
+      code: 'NOT_SELLABLE',
+      sellable: false,
+      reason: 'seed is an input lot, not a marketable harvest lot',
+      enablingTool: 'order_input',
+    };
+  }
+  if (productId === DIGESTATE_PRODUCT_ID) {
+    return {
+      code: 'NOT_SELLABLE',
+      sellable: false,
+      reason: 'digestate is applied to fields rather than sold',
+      enablingTool: 'apply_digestate',
+    };
+  }
+  return { code: 'OK', sellable: true, reason: '' };
+}
 
 /** Extended-systems augmentation (additive and optional). */
 declare module './state/types.ts' {
@@ -690,6 +729,7 @@ export function settleEnergyContracts(
   clock: SimClock,
   solarMjSeasonTotalOrWeather?: number | EnergySettlementWeather,
   windMultiplier?: number,
+  prices?: PowerPriceCatalog,
 ): EnterpriseResult {
   const current = collection(state);
   const due = current.energySites.filter(
@@ -731,9 +771,13 @@ export function settleEnergyContracts(
         ? capacityKw * performanceRatio * 8760 * seasonWindMultiplier
         : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio);
     const kwhGenerated = Math.round(resourceKwh * conditionFactor);
-    const meteredCents = Math.round(
-      kwhGenerated * ENERGY_REVENUE_CENTS_PER_KWH,
-    );
+    const buyCentsPerKwh =
+      typeof prices?.buyCentsPerKwh === 'number' &&
+      Number.isFinite(prices.buyCentsPerKwh) &&
+      prices.buyCentsPerKwh >= 0
+        ? prices.buyCentsPerKwh
+        : ENERGY_REVENUE_CENTS_PER_KWH;
+    const meteredCents = Math.round(kwhGenerated * buyCentsPerKwh);
     const floorCents = Math.round(
       site.annualRevenueCents * ENERGY_CONTRACTED_FLOOR_SHARE,
     );
@@ -981,6 +1025,13 @@ export function settleBiogasRevenue(
   return {
     ok: true,
     revenueCents: digester.annualRevenueCents + digestateValueCents,
+    data: {
+      flatRevenue: BIOGAS_REVENUE_IS_FLAT,
+      annualRevenueCents: digester.annualRevenueCents,
+      feedstockHead: head,
+      digestateKg,
+      digestateValueCents,
+    },
     state: {
       ...state,
       inventory: [

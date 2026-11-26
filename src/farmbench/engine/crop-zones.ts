@@ -54,13 +54,14 @@ import {
   hasReplantTriggerForCrop,
   plantingDateYieldFactor,
   populationYieldFactor,
-  REPLANT_TRIGGERS,
+  type REPLANT_TRIGGERS,
   replantEconomics,
   replantTargetForCrop,
   replantTriggered,
   soilTemperatureGate,
   timingSlopeForCrop,
 } from './timing-curves.ts';
+import type { VriZoneSettlement } from './variable-irrigation.ts';
 import {
   type DailyWeather,
   type FieldWeatherProfile,
@@ -1030,7 +1031,14 @@ export function settledIrrigationMmForZone(
   field: FarmState['fields'][number],
   zoneId: string,
 ): number | null {
-  const entry = field.vriSettlement?.find((zone) => zone.zoneId === zoneId);
+  const settlement = (
+    field as unknown as {
+      readonly vriSettlement?: readonly VriZoneSettlement[];
+    }
+  ).vriSettlement;
+  const entry = settlement?.find(
+    (zone: VriZoneSettlement) => zone.zoneId === zoneId,
+  );
   return entry === undefined ? null : entry.effectiveMm;
 }
 
@@ -1274,8 +1282,7 @@ export function cropWeatherStress(input: {
     stand !== undefined &&
     (stand.stage === 'planted' || stand.stage === 'emergence');
   const priorRain48hMm = stand?.crustRain48hMm ?? 0;
-  const newCrustEvent =
-    preEmergence && crustRain48hMm > priorRain48hMm + 0.5;
+  const newCrustEvent = preEmergence && crustRain48hMm > priorRain48hMm + 0.5;
   const crustLossFraction = newCrustEvent
     ? crustingEmergenceLossFraction(crustRain48hMm, field.soil.texture)
     : 0;

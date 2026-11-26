@@ -55,6 +55,12 @@ function buySpecies(
   return bought.state;
 }
 
+/** Clears arrival records so a purchased herd can be sold immediately. */
+function localHerd(herd: HerdState, extra: Partial<HerdState> = {}): HerdState {
+  const { purchaseOnFile: _purchase, ...rest } = herd;
+  return { ...rest, movements: [], ...extra } as HerdState;
+}
+
 /** Herd by species. */
 function herdBySpecies(state: FarmState, speciesId: string): HerdState {
   const herd = state.livestock.find((herd) => herd.speciesId === speciesId);
@@ -162,7 +168,7 @@ describe('dystocia and the jack-vs-vet-vs-section ladder', () => {
         sireId: 'S-HEAVY',
         sireBirthWeightKg: 60,
       },
-      { catalog, seed: SEED },
+      { catalog, seed: 'natural-ok' },
     );
     expect(bred.code).toBe('OK');
     const due: FarmState = {
@@ -532,9 +538,7 @@ describe('movement, culls and disposal', () => {
     const settled: FarmState = {
       ...state,
       livestock: state.livestock.map((candidateHerd) =>
-        candidateHerd.id === herd.id
-          ? { ...candidateHerd, movements: [] }
-          : candidateHerd,
+        candidateHerd.id === herd.id ? localHerd(candidateHerd) : candidateHerd,
       ),
     };
     const prime = manageLivestock(
@@ -758,7 +762,7 @@ describe('breeding readiness gates the breed action', () => {
     const bred = manageLivestock(
       state,
       { action: 'breed', herdId: herd.id, gestationDays: 283 },
-      { catalog, seed: SEED },
+      { catalog, seed: 'natural-ok' },
     );
     expect(bred.code).toBe('OK');
   });
@@ -809,12 +813,7 @@ describe('cull value defaults the cull/sale price', () => {
       ...state,
       livestock: state.livestock.map((candidateHerd) =>
         candidateHerd.id === herd.id
-          ? {
-              ...candidateHerd,
-              movements: [],
-              avgWeightKg: 80,
-              conditionScore: 4,
-            }
+          ? localHerd(candidateHerd, { avgWeightKg: 80, conditionScore: 4 })
           : candidateHerd,
       ),
     };
@@ -861,12 +860,7 @@ describe('cull value defaults the cull/sale price', () => {
       ...state,
       livestock: state.livestock.map((candidateHerd) =>
         candidateHerd.id === herd.id
-          ? {
-              ...candidateHerd,
-              movements: [],
-              avgWeightKg: 80,
-              conditionScore: 4,
-            }
+          ? localHerd(candidateHerd, { avgWeightKg: 80, conditionScore: 4 })
           : candidateHerd,
       ),
     };

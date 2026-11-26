@@ -37,6 +37,7 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { scoreFarmRun } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { frostKillFactor } from '../../../src/farmbench/engine/timing-curves.ts';
 import {
   setVariableIrrigation,
@@ -54,6 +55,33 @@ function failureCode(result: {
   readonly code?: string;
 }): string | undefined {
   return result.ok ? undefined : result.code;
+}
+
+/** Fish ponds require owned ground, so convert the starting leased parcel. */
+function ownedParcels<T extends FarmState>(state: T): T {
+  return {
+    ...state,
+    land: {
+      ...state.land,
+      parcels: state.land.parcels.map((parcel) => ({
+        ...parcel,
+        tenure: 'owned' as const,
+        marketValueCents: parcel.marketValueCents ?? 1_000_000,
+      })),
+    },
+  };
+}
+
+/** Harvest work orders must be active before a pond can be harvested. */
+function activeOrder<T extends FarmState>(state: T, workOrderId: string): T {
+  return {
+    ...state,
+    workOrders: state.workOrders.map((order) =>
+      order.id === workOrderId
+        ? { ...order, status: 'active' as const }
+        : order,
+    ),
+  };
 }
 
 // @lat: [[unit-engine#Engine unit tests#crop and animal expansion]]
@@ -364,10 +392,10 @@ describe('crop and animal expansion', () => {
 
   test('fish ponds reach a saleable harvest after the growth window', () => {
     const base = buildStartingState(catalog);
-    const rich = {
+    const rich = ownedParcels({
       ...base,
       finance: { ...base.finance, cashCents: 50_000_000 },
-    };
+    });
     const fieldId = rich.fields[0]?.id ?? 'F-001';
     const built = buildFishPond(rich, fieldId, 2, rich.clock);
     expect(built.ok).toBe(true);
@@ -384,15 +412,16 @@ describe('crop and animal expansion', () => {
     );
     expect(booked.ok).toBe(true);
     if (!booked.ok) throw new TypeError('work order failed');
+    const ready = activeOrder(booked.state, booked.workOrderId ?? '');
     const early = harvestFishPond(
-      booked.state,
+      ready,
       pondId,
       rich.clock,
       booked.workOrderId,
     );
     expect(early.ok).toBe(false);
     const mature = harvestFishPond(
-      booked.state,
+      ready,
       pondId,
       matureClock,
       booked.workOrderId,
@@ -409,22 +438,22 @@ describe('crop and animal expansion', () => {
   test('a pond build holds capital at cost instead of a 50% haircut', () => {
     const base = buildStartingState(catalog);
     const fieldId = base.fields[0]?.id ?? 'F-001';
-    const built = buildFishPond(base, fieldId, 1, base.clock);
+    const built = buildFishPond(ownedParcels(base), fieldId, 1, base.clock);
     expect(built.ok).toBe(true);
     if (!built.ok) throw new TypeError('pond failed');
     const structure = built.state.structures.find(
       (entry) => entry.id === built.pondId,
     );
     expect(structure?.resaleValueCents).toBe(POND_CAPITAL_CENTS_PER_ACRE);
-    expect(scoreFarmRun(base, built.state).profitCents).toBe(0);
+    expect(scoreFarmRun(ownedParcels(base), built.state).profitCents).toBe(0);
   });
 
   test('pond builds require a free field and stocking respects the per-acre cap', () => {
     const base = buildStartingState(catalog);
-    const rich = {
+    const rich = ownedParcels({
       ...base,
       finance: { ...base.finance, cashCents: 50_000_000 },
-    };
+    });
     const missing = buildFishPond(rich, 'NO-SUCH-FIELD', 1, rich.clock);
     expect(failureCode(missing)).toBe('UNKNOWN_FIELD');
     const fieldId = rich.fields[0]?.id ?? 'F-001';
@@ -458,10 +487,10 @@ describe('crop and animal expansion', () => {
 
   test('nightly aquaculture lifecycle grows, stresses and notifies deterministically', () => {
     const base = buildStartingState(catalog);
-    const rich = {
+    const rich = ownedParcels({
       ...base,
       finance: { ...base.finance, cashCents: 50_000_000 },
-    };
+    });
     const built = buildFishPond(
       rich,
       rich.fields[0]?.id ?? 'F-001',
@@ -495,10 +524,10 @@ describe('crop and animal expansion', () => {
 
   test('harvest needs a work order and repeat cycles mint distinct lot ids', () => {
     const base = buildStartingState(catalog);
-    const rich = {
+    const rich = ownedParcels({
       ...base,
       finance: { ...base.finance, cashCents: 50_000_000 },
-    };
+    });
     const built = buildFishPond(
       rich,
       rich.fields[0]?.id ?? 'F-001',
@@ -513,7 +542,7 @@ describe('crop and animal expansion', () => {
     const unbooked = harvestFishPond(stocked.state, pondId, matureClock);
     expect(failureCode(unbooked)).toBe('WORK_ORDER_REQUIRED');
     expect((unbooked as { enablingTool?: string }).enablingTool).toBe(
-      'start_fish_harvest_work_order',
+      'harvest_fish_pond',
     );
 
     const firstOrder = createFishHarvestWorkOrder(
@@ -523,7 +552,7 @@ describe('crop and animal expansion', () => {
     );
     if (!firstOrder.ok) throw new TypeError('first order failed');
     const first = harvestFishPond(
-      firstOrder.state,
+      activeOrder(firstOrder.state, firstOrder.workOrderId ?? ''),
       pondId,
       matureClock,
       firstOrder.workOrderId,
@@ -543,7 +572,7 @@ describe('crop and animal expansion', () => {
     );
     if (!secondOrder.ok) throw new TypeError('second order failed');
     const second = harvestFishPond(
-      secondOrder.state,
+      activeOrder(secondOrder.state, secondOrder.workOrderId ?? ''),
       pondId,
       laterClock,
       secondOrder.workOrderId,
@@ -574,6 +603,7 @@ describe('crop and animal expansion', () => {
       ...session.run,
       state: {
         ...base,
+        land: ownedParcels(base).land,
         ledger: fundedLedger,
         finance: { ...base.finance, cashCents: 50_000_000 },
       },
@@ -604,8 +634,16 @@ describe('crop and animal expansion', () => {
         clock: { ...session.run.state.clock, yearIndex: 1, day: 30 },
       },
     };
+    const queued = await invokeTool(session, 'harvest_fish_pond', { pondId });
+    expect(queued.code).toBe('QUEUED');
+    const workOrderId = (queued.data as { workOrderId: string }).workOrderId;
+    session.run = {
+      ...session.run,
+      state: activeOrder(session.run.state, workOrderId),
+    };
     const harvested = await invokeTool(session, 'harvest_fish_pond', {
       pondId,
+      workOrderId,
     });
     expect(harvested.code).toBe('OK');
     expect(
@@ -624,10 +662,10 @@ describe('crop and animal expansion', () => {
     ).toContain('build_fish_pond');
 
     const base = buildStartingState(catalog);
-    const rich = {
+    const rich = ownedParcels({
       ...base,
       finance: { ...base.finance, cashCents: 50_000_000 },
-    };
+    });
     expect(hasDomain(rich, 'aquaculture')).toBe(false);
     const built = buildFishPond(
       rich,

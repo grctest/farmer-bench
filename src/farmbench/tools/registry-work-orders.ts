@@ -5,7 +5,7 @@ import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
-import { cornNitrogenRecommendation } from '../engine/nutrient-recommendations.ts';
+import { authoritativeCreditedNRecommendation } from '../engine/nutrient-recommendations.ts';
 import {
   isFertilizerProductExpired,
   isSplitNStage,
@@ -66,6 +66,7 @@ import {
 import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
 import {
   fallNitrogenOrderCheck,
+  pricedSprayStandingMultiplier,
   recordFertilizerSpill,
   splitNStagingNotes,
   sprayLegalContextWithBuffer,
@@ -619,6 +620,9 @@ export function createFertilizerWorkOrder(
   // Corn-on-corn uplift at order time: warn when the second corn is budgeted
   // at the corn-after-soy rate.
   const cornWarnings: string[] = [];
+  let creditedNRecommendation:
+    | ReturnType<typeof authoritativeCreditedNRecommendation>
+    | undefined;
   const currentCropId = field.cropStand?.cropId;
   const lastCropId = field.fieldHistory?.at(-1)?.cropId;
   if (
@@ -626,15 +630,13 @@ export function createFertilizerWorkOrder(
     lastCropId === 'corn' &&
     productId === 'fertilizer-n'
   ) {
-    const recommendation = cornNitrogenRecommendation({
+    const recommendation = authoritativeCreditedNRecommendation({
       previousCropId: 'corn',
     });
-    if (
-      recommendation !== null &&
-      rateValue < recommendation.bandMinimumLbNPerAcre
-    ) {
+    creditedNRecommendation = recommendation;
+    if (rateValue < recommendation.rateLbNPerAcre) {
       cornWarnings.push(
-        `corn_on_corn_underfed:rate_${rateValue}_below_band_min_${recommendation.bandMinimumLbNPerAcre}`,
+        `corn_on_corn_underfed:rate_${rateValue}_below_credited_rate_${recommendation.rateLbNPerAcre}`,
       );
     }
   }
@@ -850,6 +852,9 @@ export function createFertilizerWorkOrder(
       ...asRecord(booked.data),
       rateSource: typeof requestedRate === 'number' ? 'manual' : 'prescription',
       effectiveRateLbPerAcre: rateValue,
+      ...(creditedNRecommendation === undefined
+        ? {}
+        : { creditedNRecommendation }),
       ...(fallNitrogen === null ? {} : { fallNitrogen }),
       ...(prescriptionIds.length === 0 ? {} : { prescriptionIds }),
       ...(growthStageAtApplication === undefined
@@ -1177,6 +1182,7 @@ export function createSprayWorkOrder(
     data: {
       ...asRecord(booked.data),
       ...(warnings.length > 0 ? { warnings } : {}),
+      standingMultiplier: pricedSprayStandingMultiplier(state),
       pollinatorNoticeActive: pollinatorNoticeActive(
         state,
         fieldId,

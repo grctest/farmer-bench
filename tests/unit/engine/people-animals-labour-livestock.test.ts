@@ -231,10 +231,14 @@ describe('— people and animals', () => {
     expect(hired.code).toBe('OK');
     const worker = hired.state.labour?.workers[0];
     if (worker === undefined) throw new Error('worker missing');
-    const trained = requireTool('train_worker').invoke(hired.state, {
-      workerId: worker.id,
-      certification: 'equipment_training',
-    });
+    const trained = requireTool('train_worker').invoke(
+      hired.state,
+      {
+        workerId: worker.id,
+        certification: 'equipment_training',
+      },
+      { seed: run.seed },
+    );
     expect(trained.code).toBe('OK');
     const after = trained.state.labour?.workers[0];
     expect(after?.skill).toBeGreaterThan(worker.skill);

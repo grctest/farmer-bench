@@ -103,9 +103,9 @@ export function rootOccupancyCwt(
 }
 
 /**
- * Resolves storage air from caller overrides, then the real daily weather,
- * then the documented neutral fallback. Weather access is defensive so a
- * session without a climate seam keeps the legacy neutral values.
+ * Resolves storage air only from the seeded daily weather, with a documented
+ * neutral fallback. Caller temperature/humidity overrides are ignored so a
+ * what-if argument cannot mask heating or wet-storage risk.
  */
 export function storageAirForDay(
   overrides: {
@@ -128,23 +128,14 @@ export function storageAirForDay(
     weather !== undefined && Number.isFinite(weather.relativeHumidityPct)
       ? weather.relativeHumidityPct
       : undefined;
-  const callerTemp = overrides.airTemperatureC;
-  const callerRh = overrides.relativeHumidityPct;
+  void overrides;
   return {
-    airTemperatureC:
-      typeof callerTemp === 'number' && Number.isFinite(callerTemp)
-        ? callerTemp
-        : (weatherTemp ?? 20),
-    relativeHumidityPct:
-      typeof callerRh === 'number' && Number.isFinite(callerRh)
-        ? callerRh
-        : (weatherRh ?? NEUTRAL_STORAGE_HUMIDITY_PCT),
+    airTemperatureC: weatherTemp ?? 20,
+    relativeHumidityPct: weatherRh ?? NEUTRAL_STORAGE_HUMIDITY_PCT,
     source:
-      callerTemp !== undefined || callerRh !== undefined
-        ? 'caller'
-        : weatherTemp !== undefined && weatherRh !== undefined
-          ? 'weather'
-          : 'default',
+      weatherTemp !== undefined && weatherRh !== undefined
+        ? 'weather'
+        : 'default',
   };
 }
 

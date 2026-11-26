@@ -45,6 +45,17 @@ export interface InventoryLotState {
   harvestReport?: import('../harvest.ts').CropHarvestReport;
   /** Crop-specific quality and storage state retained with the lot. */
   storageQuality?: InventoryStorageQualityState;
+  readonly sourceHerdId?: string;
+  readonly headAlreadyRemoved?: number;
+  readonly quarantined?: boolean;
+  readonly origin?: {
+    readonly herdId: string;
+    readonly day: number;
+    readonly yearIndex: number;
+  };
+  readonly processedFromLotId?: string;
+  readonly testedRfv?: number;
+  readonly lotHoldUntilTick?: number | undefined;
 }
 
 /** Crop-specific handling and storage state for an inventory lot. */

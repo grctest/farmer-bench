@@ -16,6 +16,9 @@ import {
   FOX_RAID_TAKE_SHARE,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
+import { failedInfrastructureKinds } from './infrastructure-assets.ts';
+import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Housing systems covered by the Phase 2 §G guide matrix. */
 export type HousingKind =
@@ -379,6 +382,85 @@ export function validatePaddockState(paddock: PaddockState): void {
   if (paddock.fenceOk !== undefined && typeof paddock.fenceOk !== 'boolean') {
     throw new TypeError(`paddock ${paddock.id} fenceOk is invalid`);
   }
+}
+
+/** Establishes one validated paddock from a fresh or existing farm. */
+export function establishPaddock(
+  state: FarmState,
+  paddock: PaddockState,
+): FarmState {
+  validatePaddockState(paddock);
+  const paddocks = state.paddocks ?? [];
+  if (paddocks.some((entry) => entry.id === paddock.id)) {
+    throw new TypeError(`duplicate paddock id ${paddock.id}`);
+  }
+  if (paddocks.length >= 64) {
+    throw new TypeError('paddocks must be a bounded array (<=64)');
+  }
+  return { ...state, paddocks: [...paddocks, paddock] };
+}
+
+/**
+ * One shared validator for every pasture-assignment entry point. Caller acres
+ * are bounded by the field's own acres; failed infrastructure, standing crops
+ * and energy sites block assignment just as they block field work.
+ */
+export function validatePastureAssignment(
+  state: FarmState,
+  fieldId: string,
+  acres: number,
+): {
+  readonly ok: boolean;
+  readonly code: string;
+  readonly enablingTool?: string;
+} {
+  if (!Number.isFinite(acres) || acres < 0 || acres > 100_000) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (acres > field.acres) {
+    return { ok: false, code: 'CAPACITY_EXCEEDED' };
+  }
+  const failed = failedInfrastructureKinds(state, fieldId);
+  if (failed.length > 0) {
+    return {
+      ok: false,
+      code: 'PASTURE_ASSET_FAILED',
+      enablingTool: 'repair_infrastructure',
+    };
+  }
+  if (field.cropStand !== undefined) {
+    return { ok: false, code: 'FIELD_HAS_CROP' };
+  }
+  if (field.energyUse !== undefined) {
+    return { ok: false, code: 'FIELD_ENERGY_USE' };
+  }
+  return { ok: true, code: 'OK' };
+}
+
+/** Credits grazed forage into one herd's feed reserve at the published value. */
+export function creditGrazedIntake(
+  state: FarmState,
+  herdId: string,
+  intakeKg: number,
+): FarmState {
+  if (!Number.isFinite(intakeKg) || intakeKg <= 0) return state;
+  const index = state.livestock.findIndex((herd) => herd.id === herdId);
+  if (index < 0) return state;
+  const herd = state.livestock[index];
+  if (herd === undefined) return state;
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...herd,
+    feedReserveKg:
+      Math.round(((herd.feedReserveKg ?? 0) + intakeKg) * 100) / 100,
+    feedReserveValueCents: Math.round(
+      (herd.feedReserveValueCents ?? 0) +
+        intakeKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+    ),
+  };
+  return { ...state, livestock };
 }
 
 /** Minimal herd view needed for occupancy accounting. */

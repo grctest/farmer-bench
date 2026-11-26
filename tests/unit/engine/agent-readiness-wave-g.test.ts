@@ -136,9 +136,19 @@ describe('cattle and species plumbing (F3, SP-2, SP-14, F6)', () => {
     const herd = state.livestock.find(
       (item) => item.speciesId === 'beef_cow_calf',
     );
-    expect(herd?.daysSinceBirth).toBe(600);
-    expect(herd?.breeding?.status).toBe('bred');
-    expect(herd?.breeding?.daysBred).toBe(40);
+    const purchaseData = bought.data as {
+      ageDays: number | null;
+      bred: boolean;
+      parturitionId: string;
+    };
+    expect(purchaseData.ageDays).toBeNull();
+    expect(purchaseData.bred).toBe(false);
+    expect(purchaseData.parturitionId).toBeDefined();
+    expect(herd?.daysSinceBirth).toBeUndefined();
+    expect(herd?.breeding?.status ?? 'open').toBe('open');
+    expect(
+      state.scheduled.some((item) => item.id === purchaseData.parturitionId),
+    ).toBe(true);
     expect(state.finance.cashCents).toBe(
       accountBalanceCents(state.ledger, 'cash'),
     );
@@ -300,36 +310,42 @@ describe('processor slots (CF-16, SP-15)', () => {
     const base = buildStartingState(catalog);
     const herd = base.livestock[0];
     if (herd === undefined) return;
+    const stocked = {
+      ...base,
+      livestock: [herd, { ...herd, id: 'H-SECOND' }],
+    };
     const first = manageLivestock(
-      base,
+      stocked,
       {
         action: 'processor_delivery',
         herdId: herd.id,
-        headCount: 10,
+        headCount: 60,
         dailyCapacityHead: 12,
       },
       context,
     );
     expect(first.code).toBe('OK');
+    expect(
+      (first.data as { ignoredArgs: readonly string[] }).ignoredArgs,
+    ).toContain('dailyCapacityHead');
     const second = manageLivestock(
       first.state,
       {
         action: 'processor_delivery',
-        herdId: herd.id,
+        herdId: 'H-SECOND',
         headCount: 10,
-        dailyCapacityHead: 12,
       },
       context,
     );
     expect(second.code).toBe('NO_DELIVERY_SLOT');
     const queue = manageLivestock(
       second.state,
-      { action: 'processor_queue', dailyCapacityHead: 12 },
+      { action: 'processor_queue' },
       context,
     );
     expect(
       (queue.data as { usedToday: number }).usedToday,
-    ).toBeGreaterThanOrEqual(10);
+    ).toBeGreaterThanOrEqual(60);
   });
 });
 

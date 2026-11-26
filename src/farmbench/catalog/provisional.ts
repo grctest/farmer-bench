@@ -834,6 +834,15 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'scope token',
     'Whole-enterprise scope is additive; standard behavior is bit-identical.',
   ),
+  provisional(
+    'fish-cents-per-lb',
+    '180',
+    'animal-enterprises',
+    'fish-price-unverified',
+    15,
+    'cents/lb',
+    'Published provisional aquaculture price; the catalog is the single price authority and the engine fallback is no longer needed.',
+  ),
 ];
 
 /** Validates one register row before it is accepted. */

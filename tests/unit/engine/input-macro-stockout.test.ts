@@ -115,13 +115,24 @@ describe('order-level stock-outs beyond caps', () => {
 
   test('explicit supplier stock caps the order', async () => {
     const base = eveningSession(await createRun({ seed: 'input-stock' }));
-    const funded = createSession({
-      ...base.run,
-      state: {
-        ...base.run.state,
-        finance: { ...base.run.state.finance, cashCents: 10_000_000 },
-      },
-    });
+    const withStock = (stock: number) =>
+      createSession({
+        ...base.run,
+        state: {
+          ...base.run.state,
+          finance: { ...base.run.state.finance, cashCents: 10_000_000 },
+          extendedSystems: {
+            ...base.run.state.extendedSystems,
+            inputMarket: {
+              reputation:
+                base.run.state.extendedSystems?.inputMarket?.reputation ?? 0,
+              ...(base.run.state.extendedSystems?.inputMarket ?? {}),
+              stock,
+            },
+          },
+        },
+      });
+    const funded = withStock(40);
     const partial = await invokeTool(funded, 'order_input', {
       product: 'fertilizer-n',
       quantity: 100,
@@ -131,7 +142,7 @@ describe('order-level stock-outs beyond caps', () => {
     expect((partial.data as Record<string, unknown>)['fulfilledQuantity']).toBe(
       40,
     );
-    const out = await invokeTool(funded, 'order_input', {
+    const out = await invokeTool(withStock(0), 'order_input', {
       product: 'fertilizer-n',
       quantity: 100,
       supplierStockUnits: 0,

@@ -764,6 +764,18 @@ describe('run-dry idles diesel work until delivery', () => {
     });
     expect(fill.code).toBe('OK');
     expect(machineById(session, machineId)?.fuelTankL).toBe(70);
+    const today = session.run.state.extendedSystems?.workWindow?.today;
+    if (today === undefined) throw new Error('missing work window');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          workWindow: { today: { ...today, smokeIndex: 0 } },
+        },
+      },
+    };
     const resumed = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId,

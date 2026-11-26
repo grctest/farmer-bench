@@ -153,8 +153,10 @@ describe('Wave A: finished-good sale and raw kg producer loop', () => {
       priceCentsPerUnit: number;
       ignoredArgs: string[];
     };
-    const expectedPrice = finishedGoodPriceCentsPerKg('processed_cheese') ?? 0;
-    expect(expectedPrice).toBeGreaterThan(0);
+    const finishedPrice = finishedGoodPriceCentsPerKg('processed_cheese') ?? 0;
+    const expectedPrice = Math.round(finished.valueCents / finished.quantity);
+    expect(finishedPrice).toBeGreaterThan(0);
+    expect(expectedPrice).toBeLessThan(finishedPrice);
     expect(saleData.ignoredArgs).toEqual(
       expect.arrayContaining(['priceCents', 'priceCentsPerKg']),
     );

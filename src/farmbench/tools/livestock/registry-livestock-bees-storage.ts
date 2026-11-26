@@ -36,11 +36,9 @@ export function manageBeesStorage(
     honeyEntry?.storageHumidityPct ?? 55,
   );
   const days = numberArg(input, 'days', honeyEntry?.storageDays ?? 180);
-  const smokeTaintPct = numberArg(
-    input,
-    'smokeTaintPct',
-    honeyEntry?.smokeTaintPct ?? 0,
-  );
+  const smokeTaintPct = honeyEntry?.smokeTaintPct ?? 0;
+  const rejectedSmokeTaintArg =
+    input['smokeTaintPct'] === undefined ? false : true;
   const suitability = dryStorageSuitability({
     moisturePct,
     tempC,
@@ -123,6 +121,8 @@ export function manageBeesStorage(
       storageLossPct: stored.lossPct,
       revaluedLots,
       ...economics,
+      smokeTaintPct,
+      ...(rejectedSmokeTaintArg ? { ignoredArgs: ['smokeTaintPct'] } : {}),
       ...(storageCostCents > 0 ? { storageCostCents } : {}),
     },
   };
