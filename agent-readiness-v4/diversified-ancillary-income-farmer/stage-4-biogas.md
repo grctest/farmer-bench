@@ -1,5 +1,0 @@
-# Stage 4 — Biogas
-
-**Current state: works; economics fixed, herd gate remains.**
-
-`build_digester` gates on `DIGESTER_MIN_HEAD = 100`, returning `SCALE_NOT_MET` with `requiredHead`/`currentHead`/`navDeltaCents`/`enablingTool: 'buy_livestock'` (`src/farmbench/engine/diversified-enterprises.ts:250,841-848`). The power precondition now names the **restoring** tools `buy_automation` + `refuel_generator` (`:853-861`) — v3 NEW-1 FIXED. Economics were rebalanced: `DIGESTER_CAPITAL_CENTS = 2,000,000`, `DIGESTER_ANNUAL_REVENUE_CENTS = 1,000,000`, 60% resale, so `digesterNavDeltaCents() = +200,000¢` (`:267-268,824-833`) — v3 DA-7 FIXED. `settle_biogas_revenue` is once-per-year, and `apply_digestate` now **consumes** the digestate inventory lot through `consumeInventoryQuantity` (`src/farmbench/engine/diversified-enterprises.ts:1061-1065,1114-1115`) while returning N/residue through `applyNutrients` — a newly landed improvement over the earlier credit-only seam. Source-verified, runtime not re-probed.

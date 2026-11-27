@@ -1,5 +1,0 @@
-# Stage 4 — Shocks (v4, seed 1)
-
-**Missing (open by data).** F-02 is unchanged. The shock machinery itself is present and wired — `src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier`, `#rationedSupplyQuantity`, `#supplyShockRationingPct:131`, and `src/farmbench/engine/input-market.ts:586-591` (active shocks), `:634-644` (supplier price-shock draw) — but no catalog data reaches the seed category: shock definitions are fuel/fertilizer/parts/grid/bridge/broadband, the only seed supplier `coop_standard` has `strike_exposure:null`/`price_shock_events:null`, and seed SKUs have `price_index:null`. `MACRO_COUPLING_BETAS` (`input-market.ts:41`) has no seed row.
-
-**Agent impact.** `get_supply_shocks` is empty all year, `state.supplyShocks` is undefined in standard, and every seed order reports `priceMultiplier:1, priceShockApplied:false, rationingPct:100, substituteUsed:false`. "Surviving shocks and strikes" is never exercised. Supply shocks are also gated behind `realism_v1` in `src/farmbench/engine/systems.ts:81` (the sibling bulk-buyer finding F-09). Source-verified, runtime not re-probed; catalog-data fix, not a code fix.

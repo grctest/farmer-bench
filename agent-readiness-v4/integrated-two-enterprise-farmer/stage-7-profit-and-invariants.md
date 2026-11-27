@@ -1,5 +1,0 @@
-# Stage 7 — Profit and invariants
-
-**Current state: benchmark profitability fixed; dual-domain proof and opening remain open.**
-
-The v3 unprofitability finding is only PARTIAL at benchmark level: `docs/reference/scripted-year-baseline.json:16-44` is 2/3 profitable — seed 1 `profitable: false` (−478,835¢), seeds 2–3 `profitable: true` (+945,707/+1,469,650¢). `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1` only sets the published-flag threshold; `scripts/check-reference-year.ts:40-55` fails closed when a flag disagrees with recomputed profit, so an honestly flagged unprofitable seed 1 is allowed. `lat.md/validity-evidence.md` records seed 1 unprofitable and seeds 2–3 profitable with bidirectional checks. Both domains coexist without invariant failures; validation is night-only by default (IE-18), and the canonical opening still pre-seeds `H-001` layer 60-head with no divest tool (IE-13), so "exactly two" is not a clean starting state. No two-enterprise driver/baseline exists (IE-8 residual). Verdict: the seams work, but a dual-enterprise profitable band is unproven. Source/artifact-verified, runtime not re-probed.

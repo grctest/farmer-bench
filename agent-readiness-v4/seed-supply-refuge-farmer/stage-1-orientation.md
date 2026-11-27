@@ -1,7 +1,0 @@
-# Stage 1 — Orientation (v4, seed 1)
-
-**Works.** `get_observation` and the `pendingInputs` slice of `buildObservation` (now in `src/farmbench/engine/observe-views.ts`) still publish undelivered input orders with ETAs. `get_herd_status` was verified by probe to expose reserve and condition fields for herds, showing the observation surface has since been broadened generally (see the body-condition audit). Order state, inventory lots, and ledger reads are all reachable through the dispatcher.
-
-**Broken / missing.** The agent cannot see supplier state through `get_input_market`. Probe: `get_input_market({productId:'seed-corn', stock:100, requested:50, unitPriceCents:100, quantity:50, threshold:10, discountRate:0.05})` returned `{available:50, discountCents:250}` — both values derive purely from caller arguments via `inputAvailability`/`bulkDiscountCents` at `src/farmbench/tools/registry/markets.ts:1215-1229`. No lead time, bulk tier, stock cap, strike/shock flag, or live quote is published. There is also no alert when a ready field has no matching seed lot (`observe-views.ts` `allAlerts` list has no input-shortage entry).
-
-**Agent impact.** "See shortages before planting" is only partly true: pending deliveries are visible, but the supplier conditions and the fact that a field will plant on synthetic seed are not. This is F-06, unchanged from v3 (code-level fix, no external data needed). Source-verified and probe-confirmed; no post-v3 fix landed.

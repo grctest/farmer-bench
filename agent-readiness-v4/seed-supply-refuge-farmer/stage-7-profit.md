@@ -1,5 +1,0 @@
-# Stage 7 — Profit (v4, seed 1)
-
-**Broken.** F-01 and F-07 combine to make procurement economically cosmetic: a seed-1 year with no seed inventory plants successfully on a provisional cost, orders book at cost, and no seed shock or cap binds. The v3 probe ended at the opening NAV with cash burned. The reference baseline has since been rebalanced (`docs/reference/scripted-year-baseline.json`, seed 1 `profitCents: -478835`, `profitable:false`) and CHANGELOG.md notes a published floor with `reference:check`, but the fixed-cost/yield calibration remains external-data work per `lat.md/agent-readiness.md#Final remediation pass (current implemented state)`.
-
-**Agent impact.** There is no fixed-seed signal that rewards early, compliant ordering or punishes late/short supply through planting delay and cost. Do not assert a profitability floor until external calibration lands (`lat.md/validity-evidence.md#Baselines`). Source+doc verified, runtime not re-probed for a full 365-day policy comparison.
