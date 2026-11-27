@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/greenhouse.md`, `lat.md/protected-cultivation.md` — the field seam, climate state, night advance, disease, IPM and protected structures.
+- `lat.md/crops.md#Greenhouse climate and IPM`, `lat.md/crop-operations.md#Specialty post-harvest and protected cultivation` — the field seam, climate state, night advance, disease, IPM and protected structures.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — transplants, high-value crops and their grade and harvest.
 - `lat.md/weather.md` — ambient temperature, solar, cold and storm that drive heating load and climate failure.
 - `lat.md/land-water.md`, `lat.md/finance.md` — irrigation, energy, fuel, labour and the cost of controlled environment.
-- `lat.md/infrastructure.md`, `lat.md/scenario.md` — protected-cultivation structures, condition, storm damage and resale.
+- `lat.md/land-water.md#Farm utilities` — protected-cultivation structures, condition, storm damage and resale.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md` — postharvest and direct channels for high-value greenhouse produce.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — greenhouse chores, scouting and beneficial-release work orders.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed greenhouse tools, schemas, fallbacks and work-order variants.
@@ -43,7 +43,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these greenhouse-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, catalog and acquisition.** The greenhouse is a field seam carried on `field.greenhouseClimate`, not a structure asset; separate protected-cultivation structures live in their own asset model. Verify `enableGreenhouseClimate` is the reachable way to instantiate the seam, that `tools/registry/greenhouse.ts#greenhouseToolEntries` exposes the manage actions exactly once in the correct domain with provider-visible schemas, and that there is no shadow registration that presents the seam as a buyable machine. Check that enabling the climate writes real persisted state, that a second enable cannot mint a duplicate seam or reset a running crop, and that protected-cultivation structures resolve to distinct IDs.
+1. **Identity, catalog and acquisition.** The greenhouse is a field seam carried on `field.greenhouseClimate`, not a structure asset; separate protected-cultivation structures live in their own asset model. Verify `enableGreenhouseClimate` is the reachable way to instantiate the seam, that `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` exposes the manage actions exactly once in the correct domain with provider-visible schemas, and that there is no shadow registration that presents the seam as a buyable machine. Check that enabling the climate writes real persisted state, that a second enable cannot mint a duplicate seam or reset a running crop, and that protected-cultivation structures resolve to distinct IDs.
 
 2. **Capability and compatibility.** The seam supports climate control, scouting and IPM; the protected-cultivation assets support physical shelter. Verify `setGreenhouseClimate` only accepts setpoints the seam supports, that `releaseGreenhouseBeneficials` only releases species valid for an active crop, and that a crop cannot be grown in a climate-less field under the greenhouse label. Check the tool schemas admit every action the handler supports, that a caller cannot forge a climate state, and that `buildObservation` distinguishes the seam from a structure asset.
 
@@ -51,11 +51,11 @@ Walk every one of these greenhouse-specific stages and decide whether the descri
 
 4. **Settings and calibration.** Setpoints are the core control: temperature, humidity, ventilation, irrigation and lighting/energy. Verify `setGreenhouseClimate` writes to `field.greenhouseClimate` and that the stored values, not a caller label, drive `advanceGreenhouseNight` and `greenhouseDiseaseFactor`. Check that out-of-range or missing setpoints fail safely, that the agent can observe the current settings and their cost, and that a caller cannot declare a perfect climate while paying nothing for energy.
 
-5. **Operation and capacity.** Bench space, transplant numbers, energy, water and labour set greenhouse throughput. Verify scouting and beneficial releases bind work orders or owner hours and are idempotent, that each night advances every active crop without duplicating growth, and that energy and water consumption are debited through the ledger and `engine/water.ts#waterSystemStatus`. Check that a rejected action rolls back and that capacity limits refuse a transplant count the seam cannot hold.
+5. **Operation and capacity.** Bench space, transplant numbers, energy, water and labour set greenhouse throughput. Verify scouting and beneficial releases bind work orders or owner hours and are idempotent, that each night advances every active crop without duplicating growth, and that energy and water consumption are debited through the ledger and `src/farmbench/engine/water-operations.ts#waterSystemStatus`. Check that a rejected action rolls back and that capacity limits refuse a transplant count the seam cannot hold.
 
 6. **Wear, service and breakdown.** Heaters, vents, pumps and sensors can fail, turning a good setpoint into a bad climate. Verify a failure path removes the affected control from `setGreenhouseClimate`, that `advanceGreenhouseNight` then drives the climate off-target and `greenhouseDiseaseFactor` upward, and that `buildObservation` reports the fault with a specific code. Check that service is a reachable work order with cost and time and that a broken controller cannot still report ideal conditions.
 
-7. **Repair and parts.** Restore failed climate equipment and protected structures through real repair. Verify `tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the protected-cultivation structures with matching schemas, that repair restores condition and clears storm damage only at full condition, and that parts and labour post once. Check the availability predicate: a faulted greenhouse must be able to reach repair, the repair must be observable, and a second claim in the same tick cannot mint condition or erase a fault twice.
+7. **Repair and parts.** Restore failed climate equipment and protected structures through real repair. Verify `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the protected-cultivation structures with matching schemas, that repair restores condition and clears storm damage only at full condition, and that parts and labour post once. Check the availability predicate: a faulted greenhouse must be able to reach repair, the repair must be observable, and a second claim in the same tick cannot mint condition or erase a fault twice.
 
 8. **Winter, cold and storm exposure.** Winter heating load and storms are the defining exposures. Verify cold nights raise energy use and that `advanceGreenhouseNight` can freeze a crop when heat fails, that `applyStructureWeatherDamage` and `protectAssetsFromFlood` reach separate protected-cultivation structures through live callers, and that a storm or flood is observable with a recoverable path (protect, repair, reheat). Check that a winter cycle is not silently treated as a summer cycle by the climate math.
 
@@ -73,15 +73,15 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `engine/greenhouse-climate.ts#enableGreenhouseClimate`, `engine/greenhouse-climate.ts#advanceGreenhouseNight` — that the field seam is created from persisted state and that nightly climate progression is a live scheduler/Night caller.
-- `engine/greenhouse-climate.ts#greenhouseDiseaseFactor` — that humidity/temperature/wetness drive a real yield or quality penalty rather than a cosmetic factor.
-- `tools/registry/greenhouse.ts#greenhouseToolEntries` — that `manage_greenhouse`, setpoint, scout and beneficial-release actions are exposed exactly once with correct provider-visible schemas and no shadow registration.
-- `engine/storage-logistics.ts#storageCapacityAvailable`, `engine/drying.ts#binEntryAllowed` — that greenhouse produce sent to storage is gated rather than credited unconditionally.
-- `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach separate protected-cultivation structures through live callers.
-- `tools/registry/machinery-repair.ts#repairStructureToolEntries` — that protected-structure repair is provider-visible with a matching schema and clears storm damage only at full condition.
-- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that protected structures resale/auction at condition-driven truth once and are removed from inventory.
-- `engine/water.ts#waterSystemStatus` — that greenhouse irrigation draws from real persisted water and that a frozen or failed supply is observable.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that the climate seam, its crops, its energy ledger entries and its receivables survive the next tick and the year boundary.
+- `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate`, `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` — that the field seam is created from persisted state and that nightly climate progression is a live scheduler/Night caller.
+- `src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor` — that humidity/temperature/wetness drive a real yield or quality penalty rather than a cosmetic factor.
+- `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` — that `manage_greenhouse`, setpoint, scout and beneficial-release actions are exposed exactly once with correct provider-visible schemas and no shadow registration.
+- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/drying.ts#binEntryAllowed` — that greenhouse produce sent to storage is gated rather than credited unconditionally.
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach separate protected-cultivation structures through live callers.
+- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` — that protected-structure repair is provider-visible with a matching schema and clears storm damage only at full condition.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — that protected structures resale/auction at condition-driven truth once and are removed from inventory.
+- `src/farmbench/engine/water-operations.ts#waterSystemStatus` — that greenhouse irrigation draws from real persisted water and that a frozen or failed supply is observable.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the climate seam, its crops, its energy ledger entries and its receivables survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

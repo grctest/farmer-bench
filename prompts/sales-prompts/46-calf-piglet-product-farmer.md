@@ -21,7 +21,7 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — does `buildObservation` surface saleable young-stock animals and their catalog product ids?
-2. **Catalog lookup** — compare `beef-calf` and any piglet row in `catalog/data/products/livestock.json`; is a product id available for each species?
+2. **Catalog lookup** — compare `beef-calf` and any piglet row in `src/farmbench/catalog/data/products/livestock.json`; is a product id available for each species?
 3. **Species mapping** — trace `speciesForLivestockProduct`; does an unmapped piglet id resolve, fall back to beef-calf, or silently no-op?
 4. **Grade outcome** — `gradeMultiplier`: does young-stock grade change the quote, and does it reach settlement?
 5. **Sale call** — call `sellLivestockProduct` through the dispatcher; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.

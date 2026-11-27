@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/consultation.md`, `lat.md/experts.md` — specialist catalog, topic scope, conflict flag, brief quality, reliability stream, suggestion set and reply lag.
-- `lat.md/information-sources.md`, `lat.md/scouting.md` — `crop_consultant` as a paid information source, advisory bias and what it recommends.
+- `lat.md/information-programs.md#Professional consultations` — specialist catalog, topic scope, conflict flag, brief quality, reliability stream, suggestion set and reply lag.
+- `lat.md/information-programs.md`, `lat.md/precision-agronomy.md#Scouting` — `crop_consultant` as a paid information source, advisory bias and what it recommends.
 - `lat.md/crop-operations.md`, `lat.md/nutrient-herd-detail.md` — scouting, spraying, fertilizer changes and the actions a suggestion can trigger.
 - `lat.md/crops.md`, `lat.md/weather.md` — crop stage, pest/disease windows and the timing a 3-day lag must respect.
-- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/reputation.md` — `professional_fees`, cash settlement, NAV and counterparty standing.
+- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/community-welfare.md#Counterparty reputation` — `professional_fees`, cash settlement, NAV and counterparty standing.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `request_consultation`, `spray_field`, `apply_fertilizer`, schemas and fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete agronomist consultation cycle is supposed to be able to do.

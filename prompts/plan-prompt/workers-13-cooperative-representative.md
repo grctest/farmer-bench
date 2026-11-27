@@ -8,10 +8,10 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/community.md` — Neighbour catalog, `neighbour-coop` kind coop, standing bands and co-op tools.
+- `lat.md/community-welfare.md#Community standing` — Neighbour catalog, `neighbour-coop` kind coop, standing bands and co-op tools.
 - `lat.md/marketing-channels.md` — `coop_contract` channel, premiums, delivery obligations and off-take.
-- `lat.md/cooperatives.md`, `lat.md/finance.md` — Equity, capital calls, patronage and cash settlement.
-- `lat.md/reputation.md`, `lat.md/negotiation.md` — Buyer standing, counterparty keys and contract terms.
+- `lat.md/community-welfare.md#Cooperatives`, `lat.md/finance.md` — Equity, capital calls, patronage and cash settlement.
+- `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/enterprise-economics.md#Options and negotiation` — Buyer standing, counterparty keys and contract terms.
 - `lat.md/events-markets.md` — Capital-call events, patronage distributions and default events.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Co-op and community tools, schemas, fallbacks and deadlines.
 

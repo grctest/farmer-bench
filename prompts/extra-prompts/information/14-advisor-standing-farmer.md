@@ -32,8 +32,8 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `advisorAdvice` has no non-test caller while `standingRating` is only displayed, so advice weighting never changes. Specifically verify:
 
-- `src/farmbench/engine/advisories.ts#advisorAdvice` — find its live callers; is it only re-exported by `public/engine.ts` and never used to weight advice?
-- `src/farmbench/engine/advisories.ts#standingRating` — trace its live caller into `tools/registry/observe.ts` (`get_standing`); is the band display-only?
+- `src/farmbench/engine/advisories.ts#advisorAdvice` — find its live callers; is it only re-exported by `src/farmbench/public/engine.ts` and never used to weight advice?
+- `src/farmbench/engine/advisories.ts#standingRating` — trace its live caller into `src/farmbench/tools/registry/observe.ts` (`get_standing`); is the band display-only?
 - `src/farmbench/tools/registry/observe.ts` — does `get_advice`/`get_info_network` call `advisorAdvice` so standing changes the advice the agent receives?
 - `src/farmbench/engine/info-network.ts#adviceObservation` — published advice must omit hidden `truth`; confirm no standing path leaks it.
 - `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` — is the counterparty trust band a live settlement signal, not a label?

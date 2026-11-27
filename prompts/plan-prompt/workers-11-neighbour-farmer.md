@@ -8,9 +8,9 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/community.md` — Neighbour catalog, neighbour state, standing bands, complaints, drift, lend/borrow and donations.
-- `lat.md/reputation.md`, `lat.md/negotiation.md` — Counterparties, relationship weight and buyer/neighbour terms.
-- `lat.md/marketing-channels.md`, `lat.md/elevators.md` — Spot and contract channels, shared elevator slots and contested capacity.
+- `lat.md/community-welfare.md#Community standing` — Neighbour catalog, neighbour state, standing bands, complaints, drift, lend/borrow and donations.
+- `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/enterprise-economics.md#Options and negotiation` — Counterparties, relationship weight and buyer/neighbour terms.
+- `lat.md/marketing-channels.md#Elevator and freight` — Spot and contract channels, shared elevator slots and contested capacity.
 - `lat.md/events-markets.md`, `lat.md/finance.md` — NPC farm behaviour, trade settlement, receivables and NAV.
 - `lat.md/crop-operations.md` — Drift-generating spray decisions and buffer/notification duties toward a neighbour.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — `get_community`, `get_reputation`, `trade_with_neighbour`, complaint and donation tools, schemas and fallbacks.

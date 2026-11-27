@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/scheduler.md`, `lat.md/simulation.md` — work orders, `bale_straw`, resource binding and Night activation.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — hay curing, swathing, moisture at baling and forage quality.
 - `lat.md/land-water.md`, `lat.md/weather.md` — rainfall, humidity, drying conditions and wet-baling spoilage risk.
-- `lat.md/animals.md`, `lat.md/livestock-nutrition.md` — stored feed, FCR and the farmer's responsibility for feed quality.
+- `lat.md/livestock.md`, `lat.md/livestock-systems.md#Nutrition and growth` — stored feed, FCR and the farmer's responsibility for feed quality.
 - `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — the 8-week quotes, `contractor_expense`, cash settlement and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, schemas and fallbacks.
 

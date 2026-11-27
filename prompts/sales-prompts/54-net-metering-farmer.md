@@ -23,7 +23,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 1. **Orientation** — does `buildObservation` surface power state, outage flags and any export/credit term before decisions?
 2. **Power availability** — `powerAvailable`: does it gate real operations or only emit a status notice?
 3. **Outage handling** — `reportGridOutage` and `advancePowerNight`: do they mutate state with economic consequences?
-4. **Purchased input** — inspect `catalog/data/products/utility.json` electricity row; confirm it is buy-only.
+4. **Purchased input** — inspect `src/farmbench/catalog/data/products/utility.json` electricity row; confirm it is buy-only.
 5. **Energy cost** — `irrigationEnergyCostCents`: does power consumption debit cash as a real cost?
 6. **Export path** — search the dispatcher for any grid-export or power-sale tool; record its absence or notice-only behavior.
 7. **Caller price** — if any power-sale tool exists, confirm a caller-supplied price is rejected and the engine-derived quote is used.

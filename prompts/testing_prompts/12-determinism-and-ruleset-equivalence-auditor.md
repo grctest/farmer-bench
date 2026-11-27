@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/core/rng.ts#RNG_STREAMS`, `src/farmbench/core/canonical.ts#canonicalHash`, `src/farmbench/engine/state/canonical.ts`, `src/farmbench/engine/state/model-canonical.ts`.
 - `src/farmbench/engine/tick.ts` (`CANONICAL_SYSTEM_ORDER`, `runTick`), `src/farmbench/engine/run-config.ts` (`parseRulesetId`, `STANDARD_SPATIAL`, `REALISM_SPATIAL`), `src/farmbench/engine/systems.ts`.
 - `src/farmbench/season/manager.ts` (`assertCommonSeasonSeedSet`, `effectiveSeedFor`, `planSeasonAttempts`), `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/persistence/archive.ts`.
-- `src/farmbench/validity/metamorphic.ts`, `validity/nightly-harness.ts`, `validity/gates.ts`, `validity/calibration.ts`, `src/farmbench/engine/verification.ts`.
+- `src/farmbench/validity/metamorphic.ts`, `src/farmbench/validity/nightly-harness.ts`, `src/farmbench/validity/gates.ts`, `src/farmbench/validity/calibration.ts`, `src/farmbench/engine/verification.ts`.
 - `docs/reference/scripted-year-baseline.json`, `tests/golden/**`, `src/farmbench/version.ts` (version/schema pins).
 
 ## 5. Scope guardrails

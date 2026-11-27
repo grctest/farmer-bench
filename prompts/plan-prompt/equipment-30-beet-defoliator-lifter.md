@@ -11,9 +11,9 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — machinery classes, crop scope, work-order binding, operator skill, crew hours and contractor fallback.
 - `lat.md/scheduler.md` — 42-day lead times, work orders, queues, activation paths and the Night tick that executes queued work.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — sugar-beet lifting windows, defoliation, harvest damage and field history.
-- `lat.md/crop-quality.md`, `lat.md/harvest.md` — sugar percentage, tare, grade bands and settlement quality.
+- `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crops.md#Yield and harvest` — sugar percentage, tare, grade bands and settlement quality.
 - `lat.md/marketing-channels.md` — co-op contract-only marketing and delivery windows.
-- `lat.md/storage-logistics.md`, `lat.md/weather.md` — clamp holding, frost protection, storage capacity, rain, mud and the daily wear multiplier.
+- `lat.md/crop-operations.md#Hauling and storage`, `lat.md/weather.md` — clamp holding, frost protection, storage capacity, rain, mud and the daily wear multiplier.
 - `lat.md/finance.md`, `lat.md/events-markets.md` — cash, credit, receivables, NAV, depreciation and auctions.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed tool surface, schemas, fallbacks and work-order variants.
 

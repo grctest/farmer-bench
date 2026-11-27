@@ -32,9 +32,9 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a translated call targets the wrong tool or field, silently changing the compared run. Specifically verify:
 
-- `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` — trace its live caller chain (in `providers/prompt.ts#buildDayPrompt`); does it touch prompt text only?
+- `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` — trace its live caller chain (in `src/farmbench/providers/prompt.ts#buildDayPrompt`); does it touch prompt text only?
 - `src/farmbench/runner/perturbation.ts#perturbedToolList` — find its live callers; is the rename map consistent and reversible against the canonical registry?
-- `src/farmbench/runner/perturbation.ts#translatePerturbedCall` — trace its live caller in `providers/session.ts#runProviderDay`; are tool name and argument fields restored exactly?
+- `src/farmbench/runner/perturbation.ts#translatePerturbedCall` — trace its live caller in `src/farmbench/providers/session.ts#runProviderDay`; are tool name and argument fields restored exactly?
 - `src/farmbench/validity/gates.ts#ValidityVerifiers` — does independent recomputation catch a canonical-state discrepancy between baseline and `renamed` profiles instead of trusting the label?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Probe `bun run src/farmbench/cli.ts run --seed 1 --perturbation renamed` against `--perturbation baseline` and diff canonical hashes; any renamed-only field name in state is a defect.

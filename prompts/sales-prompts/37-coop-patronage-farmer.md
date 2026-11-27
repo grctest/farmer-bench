@@ -26,7 +26,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 4. **Night posting** — does `patronageNight` actually post the distribution on the finance night path?
 5. **Capital calls** — does `settleDueCoopCapitalCalls` remove real cash on the due date?
 6. **Failure** — does `writeDownCoopFailure` wipe equity and reduce NAV, not just log a notice?
-7. **Tools** — do the `tools/registry/finance.ts` finance tools expose the co-op actions to the dispatcher?
+7. **Tools** — do the `src/farmbench/tools/registry/finance.ts` finance tools expose the co-op actions to the dispatcher?
 8. **Settlement and evidence** — does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
 ## 4. Verify reality against intent in the codebase

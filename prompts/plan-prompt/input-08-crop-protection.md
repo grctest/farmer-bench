@@ -1,6 +1,6 @@
 # Prompt: crop protection products (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: `crop protection SKUs` (Crop protection, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`catalog/data/products/crop_protection.json` supplies the SKUs), purchase and inventory, application mechanics (`applySpray` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory), best and worst use, enterprise effect, observation and economics.
+You are auditing FarmBench for agentic readiness under **one narrow entity: `crop protection SKUs` (Crop protection, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`src/farmbench/catalog/data/products/crop_protection.json` supplies the SKUs), purchase and inventory, application mechanics (`applySpray` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory), best and worst use, enterprise effect, observation and economics.
 
 ## 1. Read the design docs first, and only these
 
@@ -40,7 +40,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these input product-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and catalog.** The input is `crop protection SKUs` (Crop protection, catalog price). Verify `catalog/data/products/crop_protection.json` supplies the SKUs, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
+1. **Identity and catalog.** The input is `crop protection SKUs` (Crop protection, catalog price). Verify `src/farmbench/catalog/data/products/crop_protection.json` supplies the SKUs, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
 
 2. **Purchase and inventory.** Verify the purchase tool debits cash once, adds integer units to input inventory, enforces any lead time and that a rejected purchase posts nothing.
 

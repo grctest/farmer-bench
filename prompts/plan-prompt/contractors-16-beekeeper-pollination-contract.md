@@ -10,7 +10,7 @@ Focus especially on:
 
 - `lat.md/livestock.md`, `lat.md/livestock-systems.md` — apiary state, living colonies, hive value and on-farm contribution.
 - `lat.md/spatial-realism.md`, `lat.md/state-seams.md` — neighbour-apiary distance, apiary seams and colony placement onto a field.
-- `lat.md/crops.md`, `lat.md/pollination.md` (if present) — pollination sensitivity, bloom windows and hive-per-acre requirements.
+- `lat.md/crops.md` — pollination sensitivity, bloom windows and hive-per-acre requirements.
 - `lat.md/information-programs.md`, `lat.md/providers.md` — neighbour standing and whether the apiary is a provider or a contract counterparty.
 - `lat.md/marketing-channels.md`, `lat.md/finance-night.md` — settlement risk strings and Night settlement of contract fees.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — the apiary-contract tools, schemas, availability and fallbacks.

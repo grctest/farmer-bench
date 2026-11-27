@@ -11,7 +11,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — the custom-hire catalog, 50-crew-day pool, peak week 31, rate ceiling and the `haul` operation.
 - `lat.md/scheduler.md`, `lat.md/simulation.md` — work orders, haul operations, resource binding and Night activation.
 - `lat.md/marketing-channels.md`, `lat.md/crop-operations.md` — buyer channels, freight, bin drawdown and what an elevator delivery actually moves.
-- `lat.md/compliance-trade.md`, `lat.md/workers.md` — CDL versus the 150-mile farm exemption, axle limits and driver qualifications.
+- `lat.md/compliance-trade.md`, `lat.md/machinery-labor.md#Labor` — CDL versus the 150-mile farm exemption, axle limits and driver qualifications.
 - `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — the 8-week quotes, `contractor_expense`, cash settlement and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, schemas and fallbacks.
 

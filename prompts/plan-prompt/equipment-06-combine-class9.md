@@ -10,15 +10,15 @@ Focus especially on:
 
 - `lat.md/machinery-labor.md` — machine catalog, combine tier, engine hours, wear and service intervals.
 - `lat.md/catalog-domains.md`, `lat.md/catalog.md`, `lat.md/catalog-loaders.md` — `combine_class9` load, `EQUIPMENT_OPERATIONS` and `validateMachine`.
-- `lat.md/harvest.md`, `lat.md/crop-operations.md` — header matching, concave/fan/speed windows, rotor loss and cracked grain.
-- `lat.md/grain-handling.md`, `lat.md/storage-logistics.md` — 420 bu grain tank, unload, wet holding and storage capacity.
+- `lat.md/crops.md#Yield and harvest`, `lat.md/crop-operations.md` — header matching, concave/fan/speed windows, rotor loss and cracked grain.
+- `lat.md/crop-operations.md#Hauling and storage` — 420 bu grain tank, unload, wet holding and storage capacity.
 - `lat.md/weather.md`, `lat.md/land-water.md` — trafficability, mud water fraction, frost and cold-season wear multiplication.
 - `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md` — purchase, lease, maintenance, resale, NAV and scoring.
-- `lat.md/equipment-acquisition.md`, `lat.md/auctions.md` — buy/sell, used condition at mint, auction commission and lien release.
-- `lat.md/fuel.md`, `lat.md/drying.md` — diesel pricing, bulk discounts, yard tank, dryer capacity and heat damage.
+- `lat.md/machinery-labor.md#Acquisition and auctions` — buy/sell, used condition at mint, auction commission and lien release.
+- `lat.md/machinery-labor.md#Fuel and logistics`, `lat.md/crop-operations.md#Hauling and storage` — diesel pricing, bulk discounts, yard tank, dryer capacity and heat damage.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed machine, configure and calibration tools.
 - `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md` — machine state, out-of-service and persistence.
-- `lat.md/observe.md`, `lat.md/tick.md` — status disclosure and nightly settlement.
+- `lat.md/tools.md#Observations`, `lat.md/simulation.md#Tick ordering` — status disclosure and nightly settlement.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete class-9-combine harvest year is supposed to be able to do.
 
@@ -76,14 +76,14 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `catalog/equipment.ts#parseEquipmentCatalog`, `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `catalog/equipment.ts#validateMachine`, `catalog/grain-handling.ts#loadGrainHandlingCatalog` — that `combine_class9` loads once with `harvest`/`unload_grain`/`transport_machine`, a 420 bu tank and resolving receiving assets, and is absent from the starting fleet.
-- `engine/machinery.ts#checkMachineConfigure`, `engine/machinery.ts#headerCoversCrop`, `engine/machinery.ts#COMBINE_SETTING_WINDOWS`, `engine/machinery.ts#combineRotorLossPct`, `engine/machinery.ts#crackedGrainDockPct`, `engine/machinery-system.ts#applyCombineLoss` — that header scope, concave/fan/speed windows and loss math reach graded bushels.
-- `engine/machinery.ts#applyMachineWear`, `engine/machinery.ts#weatherWearMultiplier`, `engine/machinery.ts#breakdownHazard`, `engine/machinery.ts#machineGrounded`, `engine/machinery.ts#GROUNDED_CONDITION`, `engine/machinery.ts#machineFuelBurnL`, `engine/machinery.ts#machineHoursUntilService`, `engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, fuel, service and breakdown use the exact mechanics.
-- `engine/calibration.ts#CALIBRATION_KINDS`, `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS`, `engine/machinery-system.ts#applyCalibrationConsequences` — that the 365-day combine interval clears the 2% base rotor loss and is not a dead notice.
-- `engine/equipment-acquisition.ts#buyMachine`, `engine/equipment-acquisition.ts#leaseMachineCostCents`, `engine/equipment-acquisition.ts#sellMachine` — that the three prices, 35-day lead and used mint condition are enforced by the handler.
-- `engine/machinery.ts#repairDowntimeDays`, `engine/machinery.ts#repairQuoteCents`, `engine/machinery.ts#repairNetNavCents`, `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#realisticResaleValueCents`, `engine/machinery.ts#auctionRealisedGrossCents`, `engine/machinery.ts#auctionSettlement` — that repair and sale economics are persisted and caller-proof.
-- `engine/drying.ts#safeStorageMoisture`, `engine/storage-logistics.ts#storageCapacityAvailable`, `engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `tools/registry/machinery-logistics.ts#refuelToolEntry`, `tools/registry/machinery.ts#machineryToolEntries` — that unload, storage, refuel and status tools are exposed once with complete schemas.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that combine state, losses and NAV survive the tick and year boundary.
+- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `src/farmbench/catalog/equipment.ts#validateMachine`, `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` — that `combine_class9` loads once with `harvest`/`unload_grain`/`transport_machine`, a 420 bu tank and resolving receiving assets, and is absent from the starting fleet.
+- `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/machinery.ts#headerCoversCrop`, `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`, `src/farmbench/engine/machinery.ts#combineRotorLossPct`, `src/farmbench/engine/machinery.ts#crackedGrainDockPct`, `src/farmbench/engine/machinery-system.ts#applyCombineLoss` — that header scope, concave/fan/speed windows and loss math reach graded bushels.
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#machineGrounded`, `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION`, `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, fuel, service and breakdown use the exact mechanics.
+- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS`, `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` — that the 365-day combine interval clears the 2% base rotor loss and is not a dead notice.
+- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`, `src/farmbench/engine/equipment-acquisition.ts#sellMachine` — that the three prices, 35-day lead and used mint condition are enforced by the handler.
+- `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/engine/machinery.ts#repairNetNavCents`, `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `src/farmbench/engine/machinery.ts#auctionSettlement` — that repair and sale economics are persisted and caller-proof.
+- `src/farmbench/engine/drying.ts#safeStorageMoisture`, `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` — that unload, storage, refuel and status tools are exposed once with complete schemas.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that combine state, losses and NAV survive the tick and year boundary.
 
 ## 5. Scope guardrails
 

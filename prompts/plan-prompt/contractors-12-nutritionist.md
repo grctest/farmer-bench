@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/consultation.md`, `lat.md/experts.md` — specialist catalog, topic scope, conflict flag, brief quality, reliability stream, suggestion set and reply lag.
-- `lat.md/livestock-nutrition.md`, `lat.md/feed.md` — rations, FCR, phase feeds, mineral balancing and copper safety.
-- `lat.md/animals.md`, `lat.md/herd-health.md` — production response, toxicity and herd state that advice can change.
+- `lat.md/information-programs.md#Professional consultations` — specialist catalog, topic scope, conflict flag, brief quality, reliability stream, suggestion set and reply lag.
+- `lat.md/livestock-systems.md#Nutrition and growth` — rations, FCR, phase feeds, mineral balancing and copper safety.
+- `lat.md/livestock.md`, `lat.md/livestock-systems.md#Disease and health` — production response, toxicity and herd state that advice can change.
 - `lat.md/simulation.md`, `lat.md/scheduler.md` — feed changes as real work orders and Night activation.
-- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/reputation.md` — `professional_fees`, cash settlement, NAV and counterparty standing.
+- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/community-welfare.md#Counterparty reputation` — `professional_fees`, cash settlement, NAV and counterparty standing.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `request_consultation`, ration/feed tools, schemas and fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete nutritionist consultation cycle is supposed to be able to do.

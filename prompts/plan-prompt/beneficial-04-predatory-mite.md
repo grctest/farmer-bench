@@ -43,7 +43,7 @@ Walk every one of these beneficial release-specific stages and decide whether th
 
 2. **Release action and cost.** Verify the release tool charges 2,000¢ from a persisted input lot, writes a dated release with its target pest and 28-day window, enforces the six-release cap, and that a rejected release posts no cash or inventory.
 
-3. **Suppression math and the live seam.** Verify `beneficialSuppression` is defined in `engine/beneficials.ts` and is reached by `agronomy.ts#cropRelevantBeneficialSuppression` and `beneficialFieldFactor`, which do reach `fieldPestQuality`; do not repeat the stale claim that `beneficialFieldFactor` is only a read-only scouting helper. Check the release's provisional efficacy band from `BENEFICIAL_PROFILES` and require its provenance to be visible.
+3. **Suppression math and the live seam.** Verify `beneficialSuppression` is defined in `src/farmbench/engine/beneficials.ts` and is reached by `agronomy.ts#cropRelevantBeneficialSuppression` and `beneficialFieldFactor`, which do reach `fieldPestQuality`; do not repeat the stale claim that `beneficialFieldFactor` is only a read-only scouting helper. Check the release's provisional efficacy band from `BENEFICIAL_PROFILES` and require its provenance to be visible.
 
 4. **Pest interaction.** Verify a live release against gray_leaf_spot actually reduces the relevant pest pressure and improves the harvested quality or yield, and that the effect survives a second field with no release as a control.
 

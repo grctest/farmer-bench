@@ -10,15 +10,15 @@ Focus especially on:
 
 - `lat.md/machinery-labor.md` — machine catalog, truck tier, engine hours, wear and service intervals.
 - `lat.md/catalog-domains.md`, `lat.md/catalog.md`, `lat.md/catalog-loaders.md` — `grain_truck_25t` load, `EQUIPMENT_OPERATIONS` and `validateMachine`.
-- `lat.md/grain-handling.md`, `lat.md/storage-logistics.md` — payload, load queues, elevator unload, bins and silos.
-- `lat.md/marketing-channels.md`, `lat.md/elevator.md` — buyer queue wait, grade, freight and settlement.
+- `lat.md/crop-operations.md#Hauling and storage` — payload, load queues, elevator unload, bins and silos.
+- `lat.md/marketing-channels.md#Elevator and freight` — buyer queue wait, grade, freight and settlement.
 - `lat.md/compliance-trade.md` — CDL farm exemption of 150 miles, GVW 80,000 lb and axle limits.
 - `lat.md/weather.md`, `lat.md/land-water.md` — spring frost axle 15,000 lb Feb–Apr, trafficability and cold-season wear.
 - `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md` — purchase, lease, maintenance, resale, NAV and scoring.
-- `lat.md/equipment-acquisition.md`, `lat.md/auctions.md` — buy/sell, used condition at mint, auction commission and lien release.
-- `lat.md/fuel.md`, `lat.md/drying.md` — diesel pricing, bulk discounts, yard tank and dryer capacity.
+- `lat.md/machinery-labor.md#Acquisition and auctions` — buy/sell, used condition at mint, auction commission and lien release.
+- `lat.md/machinery-labor.md#Fuel and logistics`, `lat.md/crop-operations.md#Hauling and storage` — diesel pricing, bulk discounts, yard tank and dryer capacity.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed machine, haul and refuel tools.
-- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/observe.md`, `lat.md/tick.md` — state, observations and settlement.
+- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/tools.md#Observations`, `lat.md/simulation.md#Tick ordering` — state, observations and settlement.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete grain-truck hauling year is supposed to be able to do.
 
@@ -76,14 +76,14 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `catalog/equipment.ts#parseEquipmentCatalog`, `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `catalog/equipment.ts#validateMachine`, `catalog/grain-handling.ts#loadGrainHandlingCatalog` — that `grain_truck_25t` loads once with `haul`/`unload_grain`/`transport_machine` and resolves receiving elevators and bins.
-- `engine/machinery.ts#applyMachineWear`, `engine/machinery.ts#weatherWearMultiplier`, `engine/machinery.ts#breakdownHazard`, `engine/machinery.ts#machineGrounded`, `engine/machinery.ts#GROUNDED_CONDITION`, `engine/machinery.ts#machineFuelBurnL`, `engine/machinery.ts#machineHoursUntilService`, `engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, distance fuel, service and breakdown use the exact mechanics.
-- `engine/equipment-acquisition.ts#buyMachine`, `engine/equipment-acquisition.ts#leaseMachineCostCents`, `engine/equipment-acquisition.ts#sellMachine` — that the three prices, 7-day lead, used mint condition and starting fleet values are enforced by the handler.
-- `engine/machinery.ts#checkMachineConfigure`, `engine/machinery.ts#repairDowntimeDays`, `engine/machinery.ts#repairQuoteCents`, `engine/machinery.ts#repairNetNavCents`, `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#realisticResaleValueCents`, `engine/machinery.ts#auctionRealisedGrossCents`, `engine/machinery.ts#auctionSettlement` — that configure, repair and sale economics are persisted and caller-proof.
-- `engine/calibration.ts#CALIBRATION_KINDS`, `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS`, `engine/machinery.ts#coldStartFailureRisk`, `engine/machinery.ts#machineColdExposureLossPct` — that the tyre interval, cold starts and exposure gates are live.
-- `engine/machinery-system.ts#createMachinerySystem`, `engine/machinery-system.ts#applyMachineLayUp`, `engine/machinery-system.ts#runScheduledMaintenance`, `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` — that lay-up and scheduled service run at Night.
-- `engine/storage-logistics.ts#storageCapacityAvailable`, `engine/drying.ts#safeStorageMoisture`, `engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `tools/registry/machinery-logistics.ts#refuelToolEntry`, `tools/registry/machinery.ts#machineryToolEntries` — that storage, refuel and status tools are exposed once with complete schemas.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that truck state, freight and NAV survive the tick and year boundary.
+- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `src/farmbench/catalog/equipment.ts#validateMachine`, `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` — that `grain_truck_25t` loads once with `haul`/`unload_grain`/`transport_machine` and resolves receiving elevators and bins.
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#machineGrounded`, `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION`, `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, distance fuel, service and breakdown use the exact mechanics.
+- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`, `src/farmbench/engine/equipment-acquisition.ts#sellMachine` — that the three prices, 7-day lead, used mint condition and starting fleet values are enforced by the handler.
+- `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/engine/machinery.ts#repairNetNavCents`, `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `src/farmbench/engine/machinery.ts#auctionSettlement` — that configure, repair and sale economics are persisted and caller-proof.
+- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS`, `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` — that the tyre interval, cold starts and exposure gates are live.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`, `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` — that lay-up and scheduled service run at Night.
+- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/drying.ts#safeStorageMoisture`, `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` — that storage, refuel and status tools are exposed once with complete schemas.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that truck state, freight and NAV survive the tick and year boundary.
 
 ## 5. Scope guardrails
 

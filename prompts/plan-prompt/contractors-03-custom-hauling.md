@@ -10,9 +10,9 @@ Focus especially on:
 
 - `lat.md/machinery-labor.md` — the custom-hire catalog, 60-crew-day pool, peak week 31, rate ceiling and haul capacity.
 - `lat.md/scheduler.md`, `lat.md/simulation.md` — work orders, haul operations, resource binding and Night activation.
-- `lat.md/crop-operations.md`, `lat.md/storage-logistics.md` — hauling and storage, freight, bin drawdown and what an elevator delivery actually moves.
+- `lat.md/crop-operations.md#Hauling and storage` — hauling and storage, freight, bin drawdown and what an elevator delivery actually moves.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — buyer channels, the 8-week quotes, `contractor_expense`, freight and NAV.
-- `lat.md/reputation.md`, `lat.md/compliance-trade.md` — counterparty standing, CDL/farm-exemption distinctions and axle limits.
+- `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/compliance-trade.md` — counterparty standing, CDL/farm-exemption distinctions and axle limits.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, `sell_spot` scheduling, schemas and fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete custom-haul booking cycle is supposed to be able to do.

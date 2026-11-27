@@ -33,7 +33,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** an advertised info tool is uncallable in the current phase, or a callable tool is absent from discovery. Specifically verify:
 
-- `src/farmbench/tools/registry.ts#availableToolsForState` — trace its live caller in `runner/dispatcher.ts`; does its gating match what providers are shown?
+- `src/farmbench/tools/registry.ts#availableToolsForState` — trace its live caller in `src/farmbench/runner/dispatcher.ts`; does its gating match what providers are shown?
 - `src/farmbench/tools/registry.ts#providerVisibleTools` — find its live callers; does it hide only placeholders, never a usable info tool?
 - `src/farmbench/tools/tool-codes.ts#canonicalToolCode` — find its live callers; is it used in the discovery/dispatch path to map advertised names to canonical tools?
 - `src/farmbench/tools/registry/observe.ts#observeToolEntries` — info tools such as `get_info_network` are declared here; are they callable in every phase where they are advertised?

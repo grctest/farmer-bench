@@ -32,8 +32,8 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** the label leaks into state or fails to appear in the fairness bundle. Specifically verify:
 
-- `src/farmbench/runner/stance.ts#stancePromptLine` — trace its live caller chain (into `providers/prompt.ts#buildDayPrompt`); does the label reach only the model view?
-- `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` — find its live callers; is it only re-exported by `public/ops-runner.ts` and tested, never consumed by a fairness gate?
+- `src/farmbench/runner/stance.ts#stancePromptLine` — trace its live caller chain (into `src/farmbench/providers/prompt.ts#buildDayPrompt`); does the label reach only the model view?
+- `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` — find its live callers; is it only re-exported by `src/farmbench/public/ops-runner.ts` and tested, never consumed by a fairness gate?
 - `src/farmbench/runner/conduct.ts#SEPARABILITY_THRESHOLD_PCT` — is the 50% separability threshold enforced as a hard gate or merely computed?
 - `src/farmbench/runner/personas.ts#runPersona` — the harness that produces stance runs; do all stances share identical state transitions at `--seed 1`?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.

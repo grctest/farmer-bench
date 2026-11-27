@@ -9,7 +9,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 Focus especially on:
 
 - `lat.md/land-water.md` — Water rights; Irrigation timing; Irrigation hazards and frost; Water operations; Drainage; Farm utilities.
-- `lat.md/catalog-domains.md` — Water, sensors and contracts; `catalog/water.ts` source selection.
+- `lat.md/catalog-domains.md` — Water, sensors and contracts; `src/farmbench/catalog/water.ts` source selection.
 - `lat.md/weather.md`, `lat.md/crops.md` — Daily weather, drought severity, frost, crop stage weights and water stress.
 - `lat.md/information-programs.md`, `lat.md/scoring.md`, `lat.md/finance-night.md` — Sensor advice, Night posting and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Exposed water, irrigation and repair tools.

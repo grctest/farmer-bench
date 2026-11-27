@@ -11,7 +11,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — machinery classes, crop scope, work-order binding, operator skill, crew hours and custom-hire fallback.
 - `lat.md/scheduler.md` — 35-day lead times, work orders, queues, activation paths and the Night tick that executes queued work.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — potato lifting windows, bruising, stone damage, curing and field history.
-- `lat.md/harvest.md`, `lat.md/crop-quality.md` — potato grading, cure outcomes, disease and damage dockage.
+- `lat.md/crops.md#Yield and harvest`, `lat.md/crops.md#Crop quality and rotation memory` — potato grading, cure outcomes, disease and damage dockage.
 - `lat.md/land-water.md` — soil texture, stone class, trafficability, compaction and frost.
 - `lat.md/weather.md` — rainfall, mud, frost, temperature and the daily wear multiplier.
 - `lat.md/finance.md`, `lat.md/events-markets.md` — cash, credit, receivables, NAV, depreciation, auctions and custom-hire quotes.

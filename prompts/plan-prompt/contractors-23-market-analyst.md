@@ -10,7 +10,7 @@ Focus especially on:
 
 - `lat.md/information-programs.md` — advice sources, accuracy/bias, fee, lag, freshness and conflicts.
 - `lat.md/events-markets.md`, `lat.md/marketing-channels.md` — price spikes, supply shocks, basis, HTA/options and buyer channels.
-- `lat.md/providers.md`, `lat.md/negotiation.md` — counterparty kind and the no-conflict posture.
+- `lat.md/providers.md`, `lat.md/enterprise-economics.md#Options and negotiation` — counterparty kind and the no-conflict posture.
 - `lat.md/finance.md`, `lat.md/finance-night.md` — the 50,000¢ fee and settlement.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — advice tools, schemas, availability and fallbacks.
 - `lat.md/scheduler.md`, `lat.md/scoring.md` — the 1-day lag and what scoring counts.

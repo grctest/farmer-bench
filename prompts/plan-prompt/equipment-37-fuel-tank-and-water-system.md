@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — machine fuel burn, tank capacity, refuelling work orders and the 5 L reserve.
 - `lat.md/land-water.md`, `lat.md/livestock.md` — farmstead water supply, stock water, freezing, heated troughs and rotation refusal.
 - `lat.md/weather.md` — temperature, freeze, storm and flood events that freeze water or damage utilities.
-- `lat.md/infrastructure.md`, `lat.md/scenario.md` — fixed utility assets, condition, storm damage, flood exposure and failure.
+- `lat.md/land-water.md#Farm utilities` — fixed utility assets, condition, storm damage, flood exposure and failure.
 - `lat.md/scheduler.md` — next-morning fuel delivery and water-maintenance work-order binding.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed fuel/water tools, schemas, fallbacks and work-order variants.
 - `lat.md/marketing-channels.md` — how grain hauling fuel cost reaches delivered sale value.
@@ -55,7 +55,7 @@ Walk every one of these utility-specific stages and decide whether the described
 
 6. **Wear, service and breakdown.** Both utilities age and can fail: pumps, lines, tank seals and trough heaters. Verify condition decays from use and weather, that `applyStructureWeatherDamage` reaches the tank and water system through live callers, and that a failed water system actually stops stock water rather than only showing a status label. Check that service actions are reachable with cost and time and that a failed utility is observable with a specific code.
 
-7. **Repair and parts.** Restore a failed utility through real repair. Verify `tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the tank and water system with matching provider-visible schemas, that repair restores condition and clears damage for a real price and delay, and that parts and labour post to the ledger once. Check the availability predicate and that a second claim in the same tick cannot mint condition or erase damage twice.
+7. **Repair and parts.** Restore a failed utility through real repair. Verify `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the tank and water system with matching provider-visible schemas, that repair restores condition and clears damage for a real price and delay, and that parts and labour post to the ledger once. Check the availability predicate and that a second claim in the same tick cannot mint condition or erase damage twice.
 
 8. **Winter, cold and storm exposure.** Winter is the defining water hazard and storms/floods the defining tank hazard. Verify `waterFreezeFraction` rises from persisted cold so stock water freezes unless `waterSystemStatus` reflects a heated trough or a rotation that avoids refusal, that `protectAssetsFromFlood` is a reachable mitigation for a flooded tank or pump, and that storm damage changes condition. Check that the freeze event is observable and that the agent has a recoverable path before livestock are without water or fuel is lost.
 
@@ -73,15 +73,15 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `engine/machinery.ts#dieselQuoteCentsPerL` — that the 120¢/L base, 15¢/L delivery, 2%@500 L, 5%@1000 L and +20¢/L elevator premium are computed by a live quote path and not caller-controlled.
-- `engine/machinery-logistics.ts#scheduleFuelDelivery` — that a delivery queues for the next morning with a dated activation, respects the 2000 L tank, and cannot be double-claimed.
-- `engine/machinery.ts#machineFuelBurnL` — that fuel burn debits the persisted tank, honours the 5 L reserve, and actually gates field work.
-- `engine/water.ts#waterSystemStatus` — that the farmstead supply and freeze state are real persisted values with a live caller and that livestock refusal follows from them.
-- `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach the tank and water system through live callers.
-- `tools/registry/machinery-repair.ts#repairStructureToolEntries` — that repair of the tank and water system is provider-visible with matching schemas and restores condition once.
-- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that utility resale/auction pay condition-driven truth once and remove the assets from inventory.
-- `engine/scenario.ts#STRUCTURES`, `engine/state/storage-state.ts#StructureState` — that the fuel tank and water system have distinct, persisted state from other structures.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that fuel, water, prices and receivables survive the next tick and the year boundary.
+- `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` — that the 120¢/L base, 15¢/L delivery, 2%@500 L, 5%@1000 L and +20¢/L elevator premium are computed by a live quote path and not caller-controlled.
+- `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery` — that a delivery queues for the next morning with a dated activation, respects the 2000 L tank, and cannot be double-claimed.
+- `src/farmbench/engine/machinery.ts#machineFuelBurnL` — that fuel burn debits the persisted tank, honours the 5 L reserve, and actually gates field work.
+- `src/farmbench/engine/water-operations.ts#waterSystemStatus` — that the farmstead supply and freeze state are real persisted values with a live caller and that livestock refusal follows from them.
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach the tank and water system through live callers.
+- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` — that repair of the tank and water system is provider-visible with matching schemas and restores condition once.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — that utility resale/auction pay condition-driven truth once and remove the assets from inventory.
+- `src/farmbench/engine/scenario.ts#STRUCTURES`, `src/farmbench/engine/state/storage-state.ts#StructureState` — that the fuel tank and water system have distinct, persisted state from other structures.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that fuel, water, prices and receivables survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

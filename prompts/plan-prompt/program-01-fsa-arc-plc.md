@@ -41,7 +41,7 @@ Walk every one of these FSA program-specific stages and decide whether the descr
 
 1. **Identity and terms.** The program is `arc_plc` (ARC/PLC, a price/revenue support payment on base acres). Verify the published eligibility and timing constants (AGI ceiling 90,000,000¢, payment limit 12,500,000¢, base-acre factor 85%) are state-derived and exposed by `get_programs`.
 
-2. **Eligibility and enrolment.** Verify `fsaEligibility` (called from `tools/registry/programs.ts`, despite stale docs), the AGI ceiling 90,000,000¢ and payment limit 12,500,000¢ gate enrolment, and that a rejected enrolment posts nothing.
+2. **Eligibility and enrolment.** Verify `fsaEligibility` (called from `src/farmbench/tools/registry/programs.ts`, despite stale docs), the AGI ceiling 90,000,000¢ and payment limit 12,500,000¢ gate enrolment, and that a rejected enrolment posts nothing.
 
 3. **Acreage, deadlines and records.** Verify the enrolment day 30, acreage-report day 137, payment day 215 and `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` are enforced through real tools, with a specific non-destructive missed-deadline path.
 

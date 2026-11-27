@@ -8,10 +8,10 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/community.md` — Neighbour catalog, `neighbour-foodbank` kind food_bank, standing bands, donation and trade tools.
-- `lat.md/crop-quality.md`, `lat.md/storage-logistics.md` — Unsellable but sound lots, grade failures, residue and traceability holds.
+- `lat.md/community-welfare.md#Community standing` — Neighbour catalog, `neighbour-foodbank` kind food_bank, standing bands, donation and trade tools.
+- `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crop-operations.md#Hauling and storage` — Unsellable but sound lots, grade failures, residue and traceability holds.
 - `lat.md/finance.md`, `lat.md/marketing-channels.md` — The cash/non-cash boundary between donation and sale channels.
-- `lat.md/reputation.md` — Counterparty keys, standing effects of donations.
+- `lat.md/community-welfare.md#Counterparty reputation` — Counterparty keys, standing effects of donations.
 - `lat.md/events-markets.md` — Donation events and standing changes.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — `trade_with_neighbour`, `donate`, schemas, fallbacks and rejection codes.
 

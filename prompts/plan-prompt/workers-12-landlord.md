@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/reputation.md`, `lat.md/negotiation.md` — Counterparties, relationship weight, concession schedule, reservation spread and expiry.
+- `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/enterprise-economics.md#Options and negotiation` — Counterparties, relationship weight, concession schedule, reservation spread and expiry.
 - `lat.md/land-water.md` — Leased land, field boundaries, conservation restrictions and set-asides.
 - `lat.md/finance.md` — Fixed cash rent, flexible rent, crop-share and grazing leases, rent settlement and NAV.
 - `lat.md/events-markets.md` — Lease offers, renewal deadlines and landlord-triggered events.
-- `lat.md/community.md` — Neighbour and counterparty catalogs; check whether a named landlord entry exists.
+- `lat.md/community-welfare.md#Community standing` — Neighbour and counterparty catalogs; check whether a named landlord entry exists.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Negotiation and rent-renegotiation tools, schemas, fallbacks and deadlines.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, negotiation rounds, lease terms and the public tool surface are supposed to work, and what a complete, workable landlord relationship is supposed to be able to do.

@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/storage-logistics.md` — root-store creation, weight units, occupancy, overflow, cure and clamp timing, storability and decay.
-- `lat.md/crop-quality.md` — stored quality decay and grade for perishable roots rather than grain.
+- `lat.md/crop-operations.md#Hauling and storage` — root-store creation, weight units, occupancy, overflow, cure and clamp timing, storability and decay.
+- `lat.md/crops.md#Crop quality and rotation memory` — stored quality decay and grade for perishable roots rather than grain.
 - `lat.md/crops.md` — potato and sugar-beet storage requirements, cure, frost sensitivity and field-to-store timing.
 - `lat.md/weather.md` — frost, cold snaps, warm spells, humidity and storm exposure that drive root loss.
-- `lat.md/infrastructure.md`, `lat.md/scenario.md` — structure condition, storm damage, flood protection and failure.
+- `lat.md/land-water.md#Farm utilities` — structure condition, storm damage, flood protection and failure.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — building and loading work orders, owner hours and capacity.
 - `lat.md/marketing-channels.md`, `lat.md/finance.md` — fresh and stored root buyers, grade, receivables, resale and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed storage tools, schemas, fallbacks and work-order variants.
@@ -43,7 +43,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these root-store-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, catalog and acquisition.** The store is created by `build_root_storage` or `storage.ts` as `ROOT-STORAGE-n` or `ROOT-STORE-n`, not by buying a catalog machine. Verify each creation path produces one unique, stable ID, that `tools/registry/storage.ts#storageToolEntries` exposes both the build and the load actions in the storage domain with provider-visible schemas, and that the build debits real cash and owner hours. Check that repeated builds cannot mint duplicate IDs or free capacity, that the two prefixes are not competing aliases for the same store, and that inventory and occupancy start from persisted truth.
+1. **Identity, catalog and acquisition.** The store is created by `build_root_storage` or `storage.ts` as `ROOT-STORAGE-n` or `ROOT-STORE-n`, not by buying a catalog machine. Verify each creation path produces one unique, stable ID, that `src/farmbench/tools/registry/storage.ts#storageToolEntries` exposes both the build and the load actions in the storage domain with provider-visible schemas, and that the build debits real cash and owner hours. Check that repeated builds cannot mint duplicate IDs or free capacity, that the two prefixes are not competing aliases for the same store, and that inventory and occupancy start from persisted truth.
 
 2. **Capability and compatibility.** A root cellar holds tubers and roots, not grain: it uses cwt/t/short_ton weight units and `rootQuantityCwt`/`rootOccupancyCwt`, while `storageOverflowBu` is a bushel-denominated overflow signal. Verify the unit conversions are integer-safe and consistent, that a potato or sugar-beet lot is accepted while a grain lot is refused by a live gate rather than silently converted, and that the store's capacity is a persisted value read by the fill path. Check that `storageCapacityAvailable` cannot be bypassed by a caller-supplied weight and that the structure's crop scope is observable.
 
@@ -73,15 +73,15 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `tools/registry/storage.ts#storageToolEntries` — that `build_root_storage`/`ROOT-STORAGE-n`/`ROOT-STORE-n` creation is provider-visible with a matching schema and that cwt/t/short_ton, `rootQuantityCwt`, `rootOccupancyCwt` and `storageOverflowBu` are real persisted fields.
-- `engine/storage-logistics.ts#storageCapacityAvailable`, `engine/storage-logistics.ts#advanceWetHoldingClocks` — that root capacity and holding clocks are enforced by live callers and cannot be bypassed by a caller-supplied quantity.
-- `engine/crop-quality.ts#advanceStoredCropQuality`, `engine/crop-quality.ts#grainGradeAfterStorageDays` — that cure/hold temperature, humidity and days degrade stored root quality and grade on the persisted lot.
-- `engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that failed stores spoil faster, storm damage reaches condition, and frost/flood protection is reachable.
-- `engine/drying.ts#safeStorageMoisture`, `engine/drying.ts#aerationEquilibriumMoisturePct` — that any moisture/temperature equilibrium logic used for roots is source-truth and not a callers' label.
-- `tools/registry/machinery-repair.ts#repairStructureToolEntries` — that the repair path reaches the root store with correct schema and clears damage only at full condition.
-- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that cellar resale/auction pay condition-driven truth once and remove the asset from inventory.
-- `engine/scenario.ts#STRUCTURES`, `engine/state/storage-state.ts#StructureState` — that the cellar has a distinct structure state and ID space from grain bins and silos.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that the store, its cwt lots and its receivable survive the next tick and the year boundary.
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries` — that `build_root_storage`/`ROOT-STORAGE-n`/`ROOT-STORE-n` creation is provider-visible with a matching schema and that cwt/t/short_ton, `rootQuantityCwt`, `rootOccupancyCwt` and `storageOverflowBu` are real persisted fields.
+- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` — that root capacity and holding clocks are enforced by live callers and cannot be bypassed by a caller-supplied quantity.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` — that cure/hold temperature, humidity and days degrade stored root quality and grade on the persisted lot.
+- `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that failed stores spoil faster, storm damage reaches condition, and frost/flood protection is reachable.
+- `src/farmbench/engine/drying.ts#safeStorageMoisture`, `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` — that any moisture/temperature equilibrium logic used for roots is source-truth and not a callers' label.
+- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` — that the repair path reaches the root store with correct schema and clears damage only at full condition.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — that cellar resale/auction pay condition-driven truth once and remove the asset from inventory.
+- `src/farmbench/engine/scenario.ts#STRUCTURES`, `src/farmbench/engine/state/storage-state.ts#StructureState` — that the cellar has a distinct structure state and ID space from grain bins and silos.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the store, its cwt lots and its receivable survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

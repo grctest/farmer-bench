@@ -64,7 +64,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents`, `#CONTRACT_FALLBACK_FACTOR`, `src/farmbench/engine/market-channels.ts` — that delivery and default are priced from state. 
+- `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents`, `#CONTRACT_FALLBACK_FACTOR`, `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` — that delivery and default are priced from state. 
 - `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `#indemnityCents`, `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit`, `#shouldExerciseOption`, `#settleOptionPosition`, `src/farmbench/engine/negotiation.ts#createNegotiationSession` — that the instrument's math is live and bounded.
 - `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `#FUTURES_INITIAL_MARGIN_RATE`, `src/farmbench/engine/market-system.ts#futuresSettlementEntries` — that forward and futures positions settle from market truth.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#reputationPriceMultiplier`, `#recordDefaultReputation`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts` — that standing and tools are exposed once with complete schemas.

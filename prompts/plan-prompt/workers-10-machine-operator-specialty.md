@@ -10,11 +10,11 @@ Focus especially on:
 
 - `lat.md/machinery-labor.md` — WorkerState, specialties, operator qualification, hiring, standing duties, capacity and contractor fallback.
 - `lat.md/scheduler.md` — Work orders, `SPECIALTY_FOR_OPERATION`, `operatorQualifiedForOperation`, machine binding and Night passes.
-- `lat.md/equipment.md` — Engine hours, 100 h service intervals, condition bands, grounding, cold start, lay-up, fuel reserve, combine settings and header crop scope.
+- `lat.md/machinery-labor.md#Machinery wear` — Engine hours, 100 h service intervals, condition bands, grounding, cold start, lay-up, fuel reserve, combine settings and header crop scope.
 - `lat.md/crop-operations.md` — Till, plant, fertilize, harvest, haul, roll, mulch, stone-pick, bale, forage, irrigate and construct work orders.
-- `lat.md/crops.md`, `lat.md/harvest.md` — Crop-specific header fit and harvest losses from machine settings.
+- `lat.md/crops.md#Yield and harvest` — Crop-specific header fit and harvest losses from machine settings.
 - `lat.md/weather.md` — Cold, mud and trafficability that ground a machine or close a field.
-- `lat.md/community.md`, `lat.md/reputation.md` — Custom-hire and neighbour relationships where capacity is outsourced.
+- `lat.md/community-welfare.md#Community standing`, `lat.md/community-welfare.md#Counterparty reputation` — Custom-hire and neighbour relationships where capacity is outsourced.
 - `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Payroll, contractor cost, exposed tools, schemas, fallbacks and work-order variants.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, machine binding and the public tool surface are supposed to work, and what a complete, safe machine-operator workday is supposed to be able to do.

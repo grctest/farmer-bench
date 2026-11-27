@@ -9,10 +9,10 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 Focus especially on:
 
 - `lat.md/information-programs.md` — advice sources, accuracy/bias, freshness, conflicts and owner-hours.
-- `lat.md/machinery-labor.md`, `lat.md/equipment.md` (if present) — machine tiers, lead times, condition, hours and calibration kits.
-- `lat.md/sales-and-auctions.md` (if present), `lat.md/events-markets.md` — auction, relist and repair quotes.
+- `lat.md/machinery-labor.md#Machinery wear` — machine tiers, lead times, condition, hours and calibration kits.
+- `lat.md/machinery-labor.md#Acquisition and auctions`, `lat.md/events-markets.md` — auction, relist and repair quotes.
 - `lat.md/finance.md`, `lat.md/finance-night.md` — equipment-loan pricing and settlement.
-- `lat.md/providers.md`, `lat.md/negotiation.md` — counterparty kind and the declared seller conflict.
+- `lat.md/providers.md`, `lat.md/enterprise-economics.md#Options and negotiation` — counterparty kind and the declared seller conflict.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — advice and quote tools, schemas, availability and fallbacks.
 - `lat.md/scheduler.md`, `lat.md/scoring.md` — lead-time queues and what scoring counts.
 
@@ -75,7 +75,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 Specifically verify:
 
 - `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `src/farmbench/engine/info-network.ts#get_advice`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` — that the dealer source has the stated accuracy, bias, fee, lag, owner-hours and seller conflict and is reachable exactly once.
-- `src/farmbench/engine/quote.ts#equipmentDealerQuote`, `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation`, `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS` — that quotes, repair quotes, auction/relist fees and the 800 bps / 365-day loan are computed from state and not caller-supplied. **Do not delete the first citation:** neither `src/farmbench/engine/quote.ts` nor an `equipmentDealerQuote` symbol currently exists; the implemented pieces are the two symbols listed beside it. Record the missing single quote-authority module as a finding and emphasise that `engine/quote.ts#equipmentDealerQuote` should exist as the caller-proof entry point that unifies new/used recommendation, repair quote, auction fee and equipment-loan pricing, rather than treating its absence as a complete feature.
+- `src/farmbench/engine/quote.ts#equipmentDealerQuote`, `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation`, `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS` — that quotes, repair quotes, auction/relist fees and the 800 bps / 365-day loan are computed from state and not caller-supplied. **Do not delete the first citation:** neither `src/farmbench/engine/quote.ts` nor an `equipmentDealerQuote` symbol currently exists; the implemented pieces are the two symbols listed beside it. Record the missing single quote-authority module as a finding and emphasise that `src/farmbench/engine/quote.ts#equipmentDealerQuote` should exist as the caller-proof entry point that unifies new/used recommendation, repair quote, auction fee and equipment-loan pricing, rather than treating its absence as a complete feature.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/negotiation.ts#counterpartyKind`, `src/farmbench/tools/registry.ts#exportToolSchemas` — that the dealer counterparty and its seller conflict are visible and that the advice/quote schemas admit all required actions.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry` — that lead-time queues and settlement are observable and advance on a tick.
 - `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that machine assets and loan liabilities survive a tick and the year boundary without invariant breach.

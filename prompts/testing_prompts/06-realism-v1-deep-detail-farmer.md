@@ -33,7 +33,7 @@ Adopt the perspective of an agent running a full season with `--ruleset realism_
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended. Specifically inspect:
 
 - `src/farmbench/engine/run-config.ts` (`parseRulesetId`, `STANDARD_SPATIAL`, `REALISM_SPATIAL`, `resolveLivestockDetail`), `src/farmbench/engine/tick.ts` (`CANONICAL_SYSTEM_ORDER`, `runTick` divergence guard), `src/farmbench/engine/systems.ts`.
-- `src/farmbench/engine/spatial/grid.ts`, `grid-tick.ts`, `engine/spatial/layers.ts`, `engine/zone-fanout.ts`, `engine/realism/zone-nav.ts`, `engine/realism/zone-observation.ts`, `engine/zone-observability.ts`.
+- `src/farmbench/engine/spatial/grid.ts`, `grid-tick.ts`, `src/farmbench/engine/spatial/layers.ts`, `src/farmbench/engine/zone-fanout.ts`, `src/farmbench/engine/realism/zone-nav.ts`, `src/farmbench/engine/realism/zone-observation.ts`, `src/farmbench/engine/zone-observability.ts`.
 - `src/farmbench/engine/scheduler/work-orders.ts` (coverage masks, `WORK_ORDER_MASK_CELL_CAP`, `WORK_ORDER_MASK_RUN_CAP`, `assertCoverageInvariants`), `src/farmbench/engine/scheduler/zone-commit.ts` (`zoneFactor`, `applyProportionalFieldEffect`).
 - `src/farmbench/engine/livestock-cohorts.ts` (`ensureIndividuals`, `advanceAnimalsSeir`, `pedigreeInbreedingPct`, `expressEpd`, caps), `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail`, `src/farmbench/engine/state/invariants-livestock.ts`.
 - `src/farmbench/persistence/grid-snapshots.ts`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/registry/observability.ts` (`get_zone_detail`, `get_grid_status`).

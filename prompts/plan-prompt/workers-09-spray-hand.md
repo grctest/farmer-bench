@@ -14,7 +14,7 @@ Focus especially on:
 - `lat.md/crops.md` — Spray windows, flowering and pollinator sensitivity, disease and weed pressure.
 - `lat.md/land-water.md` — Buffer strips, water bodies and drift-sensitive neighbouring ground.
 - `lat.md/weather.md` — Wind, humidity, leaf wetness and rain that open or close a spray window.
-- `lat.md/community.md`, `lat.md/reputation.md` — Neighbour standing, drift complaints and counterparty trust.
+- `lat.md/community-welfare.md#Community standing`, `lat.md/community-welfare.md#Counterparty reputation` — Neighbour standing, drift complaints and counterparty trust.
 - `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Payroll ledger, exposed tools, schemas, fallbacks and work-order variants.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, certification gates and the public tool surface are supposed to work, and what a complete, compliant spray-hand workday is supposed to be able to do.

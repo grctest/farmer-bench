@@ -9,7 +9,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 Focus especially on:
 
 - `lat.md/providers.md` — specialist identities, fee schedule, reply lags, accuracy/bias and conflicts of interest.
-- `lat.md/machinery-labor.md`, `lat.md/workers.md` — wage rates, working conditions and labour capacity.
+- `lat.md/machinery-labor.md#Labor` — wage rates, working conditions and labour capacity.
 - `lat.md/finance.md`, `lat.md/finance-night.md` — fee settlement, ledger and NAV effects of professional advice.
 - `lat.md/information-programs.md` — advice accuracy/bias, freshness and how advice quality is scored.
 - `lat.md/season-workflows.md`, `lat.md/scheduler.md` — the 1-day delayed reply and phase clock.

@@ -11,14 +11,14 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — machine catalog, power tiers, engine hours, wear and service intervals.
 - `lat.md/catalog-domains.md`, `lat.md/catalog.md`, `lat.md/catalog-loaders.md` — `row_crop_tractor_300` load, `EQUIPMENT_OPERATIONS` and `validateMachine`.
 - `lat.md/simulation.md`, `lat.md/scheduler.md` — work orders, `transport_machine` binding, attach and header switches, starting-fleet composition.
-- `lat.md/machinery.md` — horsepower tiers, 26 L/h fuel burn, 500 L tank, breakdown and grounding.
+- `lat.md/machinery-labor.md#Machinery wear` — horsepower tiers, 26 L/h fuel burn, 500 L tank, breakdown and grounding.
 - `lat.md/weather.md`, `lat.md/land-water.md` — trafficability, mud water fraction, frost and cold-season wear multiplication.
 - `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md` — purchase, lease, maintenance, resale, NAV and scoring.
-- `lat.md/equipment-acquisition.md`, `lat.md/auctions.md` — buy/sell, used condition at mint, auction commission and lien release.
-- `lat.md/fuel.md`, `lat.md/storage-logistics.md` — diesel pricing, bulk discounts, yard tank and refuelling.
+- `lat.md/machinery-labor.md#Acquisition and auctions` — buy/sell, used condition at mint, auction commission and lien release.
+- `lat.md/machinery-labor.md#Fuel and logistics`, `lat.md/crop-operations.md#Hauling and storage` — diesel pricing, bulk discounts, yard tank and refuelling.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed machine tools, schemas and aliases.
 - `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md` — machine state, out-of-service and persistence.
-- `lat.md/observe.md`, `lat.md/tick.md` — status disclosure and nightly settlement.
+- `lat.md/tools.md#Observations`, `lat.md/simulation.md#Tick ordering` — status disclosure and nightly settlement.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete 300-hp row-crop-tractor operating year is supposed to be able to do.
 
@@ -76,14 +76,14 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `catalog/equipment.ts#parseEquipmentCatalog`, `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `catalog/equipment.ts#validateMachine` — that `row_crop_tractor_300` loads once, exposes `transport_machine` and is a valid T3/300-hp tractor absent from the starting fleet.
-- `engine/machinery.ts#applyMachineWear`, `engine/machinery.ts#weatherWearMultiplier`, `engine/machinery.ts#breakdownHazard`, `engine/machinery.ts#machineGrounded`, `engine/machinery.ts#GROUNDED_CONDITION`, `engine/machinery.ts#machineFuelBurnL`, `engine/machinery.ts#machineHoursUntilService`, `engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, fuel, service and breakdown use the exact mechanics.
-- `engine/equipment-acquisition.ts#buyMachine`, `engine/equipment-acquisition.ts#leaseMachineCostCents`, `engine/equipment-acquisition.ts#sellMachine` — that the three prices, 21-day lead and used mint condition are enforced by the handler.
-- `engine/machinery.ts#repairDowntimeDays`, `engine/machinery.ts#repairQuoteCents`, `engine/machinery.ts#repairNetNavCents`, `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#realisticResaleValueCents`, `engine/machinery.ts#auctionRealisedGrossCents`, `engine/machinery.ts#auctionSettlement` — that repair and sale economics are persisted and caller-proof.
-- `engine/machinery.ts#checkMachineConfigure`, `engine/machinery.ts#coldStartFailureRisk`, `engine/machinery.ts#machineColdExposureLossPct`, `engine/calibration.ts#planterSeedErrorPct`, `engine/calibration.ts#overlapWastePct`, `engine/calibration.ts#unevenEmergencePenaltyPct` — that configuration, cold starts and paired-implement calibration gates are live.
-- `engine/machinery-system.ts#createMachinerySystem`, `engine/machinery-system.ts#applyMachineLayUp`, `engine/machinery-system.ts#runScheduledMaintenance`, `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` — that lay-up and scheduled service run at Night.
-- `engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `tools/registry/machinery-logistics.ts#refuelToolEntry`, `tools/registry/machinery.ts#machineryToolEntries`, `tools/registry/machinery-repair.ts#repairToolEntries` — that refuel, status and repair tools are exposed once with complete schemas.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that tractor state, costs and NAV survive the tick and year boundary.
+- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `src/farmbench/catalog/equipment.ts#validateMachine` — that `row_crop_tractor_300` loads once, exposes `transport_machine` and is a valid T3/300-hp tractor absent from the starting fleet.
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#machineGrounded`, `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION`, `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, fuel, service and breakdown use the exact mechanics.
+- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`, `src/farmbench/engine/equipment-acquisition.ts#sellMachine` — that the three prices, 21-day lead and used mint condition are enforced by the handler.
+- `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/engine/machinery.ts#repairNetNavCents`, `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `src/farmbench/engine/machinery.ts#auctionSettlement` — that repair and sale economics are persisted and caller-proof.
+- `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`, `src/farmbench/engine/calibration.ts#planterSeedErrorPct`, `src/farmbench/engine/calibration.ts#overlapWastePct`, `src/farmbench/engine/calibration.ts#unevenEmergencePenaltyPct` — that configuration, cold starts and paired-implement calibration gates are live.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`, `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` — that lay-up and scheduled service run at Night.
+- `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` — that refuel, status and repair tools are exposed once with complete schemas.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that tractor state, costs and NAV survive the tick and year boundary.
 
 ## 5. Scope guardrails
 

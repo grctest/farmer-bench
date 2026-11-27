@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/marketing-channels.md`, `lat.md/elevators.md` — `spot_elevator`, handling cents, operating hours, slot contention and booking queues.
-- `lat.md/crop-quality.md`, `lat.md/harvest.md` — Dockage, moisture shrink, grade haircuts and `buyerDispositionForMoisture`.
+- `lat.md/marketing-channels.md#Elevator and freight` — `spot_elevator`, handling cents, operating hours, slot contention and booking queues.
+- `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crops.md#Yield and harvest` — Dockage, moisture shrink, grade haircuts and `buyerDispositionForMoisture`.
 - `lat.md/finance.md` — Settlement tickets, receivables, payment and NAV.
-- `lat.md/reputation.md`, `lat.md/negotiation.md` — Buyer counterparty key, relationship weight and contract terms.
-- `lat.md/community.md`, `lat.md/events-markets.md` — NPC farm competition for slots and buyer events.
+- `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/enterprise-economics.md#Options and negotiation` — Buyer counterparty key, relationship weight and contract terms.
+- `lat.md/community-welfare.md#Community standing`, `lat.md/events-markets.md` — NPC farm competition for slots and buyer events.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — `get_elevator_slots`, scheduling and sale tools, schemas, fallbacks and deadlines.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, elevator slots, grading and settlement and the public tool surface are supposed to work, and what a complete, workable elevator sale is supposed to be able to do.

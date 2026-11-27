@@ -8,11 +8,11 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/consultation.md`, `lat.md/experts.md` — specialist catalog, topic scope, brief quality, reliability stream, suggestion set and reply lag.
-- `lat.md/animals.md`, `lat.md/livestock-health.md` — disease, quarantine, health score and the `call_vet` procedure.
-- `lat.md/livestock-nutrition.ts` documentation, `lat.md/feed.md` — diagnostics, rations and copper-safety advice where they intersect herd health.
-- `lat.md/care.md`, `lat.md/scheduler.md`, `lat.md/simulation.md` — care tasks, `VET_SCRIPT_REQUIRED`, work orders and Night activation.
-- `lat.md/reputation.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — `COUNTERPARTY.vet`, `professional_fees`, cash settlement and NAV.
+- `lat.md/information-programs.md#Professional consultations` — specialist catalog, topic scope, brief quality, reliability stream, suggestion set and reply lag.
+- `lat.md/livestock.md`, `lat.md/livestock-systems.md#Disease and health` — disease, quarantine, health score and the `call_vet` procedure.
+- `lat.md/livestock-systems.md#Nutrition and growth` — diagnostics, rations and copper-safety advice where they intersect herd health.
+- `lat.md/community-welfare.md#Animal care`, `lat.md/scheduler.md`, `lat.md/simulation.md` — care tasks, `VET_SCRIPT_REQUIRED`, work orders and Night activation.
+- `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/finance.md`, `lat.md/finance-night.md` — `COUNTERPARTY.vet`, `professional_fees`, cash settlement and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `request_consultation`, `call_vet`, procedures, schemas and fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete veterinarian consultation-and-procedure cycle is supposed to be able to do.
@@ -75,7 +75,7 @@ Specifically verify:
 
 - `src/farmbench/engine/consultation.ts#SPECIALISTS`, `src/farmbench/engine/consultation.ts#SPECIALIST_TOPICS`, `src/farmbench/engine/consultation.ts#requestConsultation`, `src/farmbench/engine/consultation.ts#advanceConsultationNight`, `src/farmbench/engine/consultation.ts#MAX_CONSULTS_PER_SPECIALIST` — that the vet's 25000¢/2d/.90/.04/health profile, brief gate and reply scheduling are live.
 - `src/farmbench/tools/registry/consultation.ts#consultationToolEntries`, `src/farmbench/tools/registry.ts#exportToolSchemas` — that the consult tool is exposed once with a complete schema and a provider-visible action set.
-- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`, `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#callVetLivestock` — that vet standing persists and +10 health, disease/quarantine clearing and healthy-herd refusal are real. **Do not delete the first citation:** `src/farmbench/engine/livestock/call-vet.ts` does not currently exist; the implemented handler is the module-private `callVetLivestock` in `tools/livestock/registry-livestock-husbandry.ts` (wired as `call_vet`). Record the missing dedicated `engine/livestock/call-vet.ts` as a finding and emphasise that a named, exported vet-engine module with the 8000¢ fee, standing check and `clearHerdDisease` effect should exist, rather than treating the absent file as if the feature were complete.
+- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`, `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#callVetLivestock` — that vet standing persists and +10 health, disease/quarantine clearing and healthy-herd refusal are real. **Do not delete the first citation:** `src/farmbench/engine/livestock/call-vet.ts` does not currently exist; the implemented handler is the module-private `callVetLivestock` in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (wired as `call_vet`). Record the missing dedicated `src/farmbench/engine/livestock/call-vet.ts` as a finding and emphasise that a named, exported vet-engine module with the 8000¢ fee, standing check and `clearHerdDisease` effect should exist, rather than treating the absent file as if the feature were complete.
 - `src/farmbench/engine/care.ts#CARE_TASK_SPECS`, `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk` — that routine care and mineral-safety advice are real callers where the vet's advice points to them.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the consult, reply, procedure, fees and standing survive the next tick and the year boundary.
 

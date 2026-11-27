@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/scheduler.md`, `lat.md/simulation.md` — work orders, `WO-CONTRACTOR-HARVEST`, resource binding, the maturity gate and Night activation.
 - `lat.md/crop-operations.md`, `lat.md/crops.md` — harvest readiness (`cropStand.stage === 'mature'`), header matching, combine settings, grain quality and moisture.
 - `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — the 8-week market quotes, `contractor_expense`, cash settlement and NAV.
-- `lat.md/reputation.md`, `lat.md/community-welfare.md` — counterparty standing, +2 honouring / −3 cancellation and external-labour permission.
+- `lat.md/community-welfare.md#Counterparty reputation`,  — counterparty standing, +2 honouring / −3 cancellation and external-labour permission.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, schemas and fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete custom-hire harvest cycle is supposed to be able to do.

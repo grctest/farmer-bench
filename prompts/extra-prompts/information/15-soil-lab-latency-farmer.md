@@ -34,9 +34,9 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/soil-test.ts#soilTestTurnaroundDays` — trace its live caller chain; is the turnaround draw bounded and seed-addressed?
 - `src/farmbench/engine/soil-test.ts#addSoilTestBusinessDays` — trace its live caller; is availability computed in business days?
-- `src/farmbench/engine/soil-test.ts#soilTestResultAvailable` — trace its live caller in `tools/registry/observe.ts` (`get_soil_report`); does it gate every credit consumer?
+- `src/farmbench/engine/soil-test.ts#soilTestResultAvailable` — trace its live caller in `src/farmbench/tools/registry/observe.ts` (`get_soil_report`); does it gate every credit consumer?
 - `src/farmbench/engine/soil-test.ts#interpolateSoilTestIdw` — find its live callers; do sampling-condition uncertainties feed the raster and reading?
-- `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit` — its live callers are in `tools/registry/observe.ts`; is the credit applied to an N decision or only displayed?
+- `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit` — its live callers are in `src/farmbench/tools/registry/observe.ts`; is the credit applied to an N decision or only displayed?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - `get_soil_report` and `get_soil_status` must surface a pending/available status and a nitrate credit only after `soilTestResultAvailable`; at `--seed 1`, differing `scout_field_visit` sampling conditions must visibly change the reported reading.
 

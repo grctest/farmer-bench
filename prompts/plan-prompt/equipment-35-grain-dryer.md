@@ -8,13 +8,13 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/drying.md` — dryer state, capacity, fuel per point, batch hours/gallons/cost, safe moisture, aeration equilibrium, heat damage and Mycotoxin risk.
-- `lat.md/storage-logistics.md` — wet holding clocks, bin entry, mixing spread and spoilage before and after drying.
-- `lat.md/crop-quality.md` — grade after drying and grade after storage, and how moisture reaches the sale price.
+- `lat.md/crop-operations.md#Hauling and storage` — dryer state, capacity, fuel per point, batch hours/gallons/cost, safe moisture, aeration equilibrium, heat damage and Mycotoxin risk.
+- `lat.md/crop-operations.md#Hauling and storage` — wet holding clocks, bin entry, mixing spread and spoilage before and after drying.
+- `lat.md/crops.md#Crop quality and rotation memory` — grade after drying and grade after storage, and how moisture reaches the sale price.
 - `lat.md/finance.md`, `lat.md/events-markets.md` — dryer fuel and commercial drying fees, ledger posting, market moisture discounts and buyer gates.
 - `lat.md/machinery-labor.md`, `lat.md/scheduler.md` — dryer capacity as a work order, operator hours and automation assets.
 - `lat.md/weather.md` — ambient temperature and humidity that change drying difficulty and equilibrium moisture.
-- `lat.md/infrastructure.md` — the dryer as a fixed asset, condition, storm damage and resale.
+- `lat.md/land-water.md#Farm utilities` — the dryer as a fixed asset, condition, storm damage and resale.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed drying tools, schemas, fallbacks and work-order variants.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete wet-harvest-to-safe-storage drying year with one dryer is supposed to be able to do.
@@ -45,7 +45,7 @@ Walk every one of these dryer-specific stages and decide whether the described r
 
 1. **Identity, catalog and acquisition.** The dryer is a fixed asset whose `DryerState` carries `capacityBuPerHour` and `fuelLitresPerBu`; the provisional values are 500 bu/h and 0.02 gal/bu/point, with a calibrated band of 0.018–0.022. Verify the asset resolves to one stable ID, that the `grain_dryer_controller` automation asset is a distinct, reachable automation option rather than a shadow registration, and that acquisition or build debits cash and owner hours once. Check that the provisional versus calibrated distinction is visible to the agent and that a caller cannot set capacity or fuel to an arbitrary favourable value.
 
-2. **Capability and compatibility.** The dryer accepts wet grain lots, not roots or livestock products, and must hand dried grain back to a bin or a buyer. Verify the dryer gate only accepts lots with a moisture above `safeStorageMoisture`, that it refuses an already-dry lot or a different crop type with a specific code, and that `storageCapacityAvailable` and `binEntryAllowed` gate the destination. Check that the `grain_dryer_controller` can only automate a batch the state actually supports and that `tools/registry/storage.ts#storageToolEntries` exposes compatible storage handoff.
+2. **Capability and compatibility.** The dryer accepts wet grain lots, not roots or livestock products, and must hand dried grain back to a bin or a buyer. Verify the dryer gate only accepts lots with a moisture above `safeStorageMoisture`, that it refuses an already-dry lot or a different crop type with a specific code, and that `storageCapacityAvailable` and `binEntryAllowed` gate the destination. Check that the `grain_dryer_controller` can only automate a batch the state actually supports and that `src/farmbench/tools/registry/storage.ts#storageToolEntries` exposes compatible storage handoff.
 
 3. **Best and worst conditions.** Best drying is a moderate ambient temperature and humidity, a clean lot within the mixing spread, and a slow heat application below 60 °C to the safe moisture band; worst is a wet, warm lot held too long before drying, an overheated batch, or damp humid weather that raises equilibrium moisture. Verify `estimateDrying`, `safeStorageMoisture`, `aerationEquilibriumMoisturePct` and `heatDamageShare` consume real weather and lot state, that `advanceWetHoldingClocks` punishes delay, and that `buildObservation` publishes incoming moisture, ambient conditions and the next enabling batch tool before the lot spoils.
 
@@ -55,7 +55,7 @@ Walk every one of these dryer-specific stages and decide whether the described r
 
 6. **Wear, service and breakdown.** The dryer wears with running hours and can fail mid-batch. Verify a condition and hazard path applies to dryer operation, that a failed dryer removes drying capacity and leaves the wet lot on its holding clock, and that `buildObservation` alerts before a failure. Check that service and burner/parts replacement are reachable work orders with cost and time and that a broken dryer cannot continue to claim dried grain.
 
-7. **Repair and parts.** Restore a failed dryer through a real repair. Verify `tools/registry/machinery-repair.ts#repairToolEntries` (and its structure-only slice `repairStructureToolEntries`) exposes the dryer with a matching schema, that repair restores condition and clears the fault for a real price and delay, and that parts and labour post to the ledger once. Note that the `buy_automation` schema carries only `action`/`assetKind`/`kind`/`linkedId`, with no dryer-specific `dryerId`/`capacityBuPerHour`/`fuelLitresPerBu` key to rely on. Check the availability predicate and that a second repair claim in the same tick cannot mint condition or erase a fault twice.
+7. **Repair and parts.** Restore a failed dryer through a real repair. Verify `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` (and its structure-only slice `repairStructureToolEntries`) exposes the dryer with a matching schema, that repair restores condition and clears the fault for a real price and delay, and that parts and labour post to the ledger once. Note that the `buy_automation` schema carries only `action`/`assetKind`/`kind`/`linkedId`, with no dryer-specific `dryerId`/`capacityBuPerHour`/`fuelLitresPerBu` key to rely on. Check the availability predicate and that a second repair claim in the same tick cannot mint condition or erase a fault twice.
 
 8. **Winter, cold and storm exposure.** Cold and storms change drying and damage the asset. Verify ambient temperature and humidity reach `aerationEquilibriumMoisturePct` and `estimateDrying`, that `applyStructureWeatherDamage` and `protectAssetsFromFlood` reach the dryer and its site through live callers, and that a freeze or storm is observable with a recoverable path. Check that a winter batch is not silently assumed to behave like a summer batch and that an exposed, unprotected dryer loses condition or functionality.
 
@@ -73,15 +73,15 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `engine/drying.ts#estimateDrying`, `engine/drying.ts#safeStorageMoisture`, `engine/drying.ts#aerationEquilibriumMoisturePct` — that the 500 bu/h provisional capacity, the safe-moisture target and ambient equilibrium are consumed by live batch planning rather than documented only.
-- `engine/drying.ts#heatDamageShare`, `engine/drying.ts#mycotoxinRiskIndex`, `engine/drying.ts#binEntryAllowed` — that heat damage appears only above 60 °C, the sample-grade mycotoxin threshold is live, and bin entry refuses an unsafe lot.
-- `engine/storage-logistics.ts#advanceWetHoldingClocks`, `engine/storage-logistics.ts#storageCapacityAvailable`, `engine/storage-logistics.ts#binPrepSpoilageMultiplier` — that wet grain ages, capacity gates the dried destination, and prep state survives drying.
-- `engine/crop-quality.ts#advanceStoredCropQuality`, `engine/crop-quality.ts#grainGradeAfterStorageDays` — that the dried lot's persisted moisture and days set its grade and therefore its sale price.
-- `tools/registry/storage.ts#storageToolEntries`, `tools/registry/machinery-repair.ts#repairToolEntries`, `tools/input-schema-fallbacks.json#buy_automation` — that drying, storage handoff and dryer repair are exposed with correct provider-visible schemas, and that `buy_automation` has no dryer-specific key beyond the generic `assetKind`/`linkedId` fields.
-- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that dryer resale/auction pay condition-driven truth once and remove the asset from inventory.
-- `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach the dryer site through live callers.
-- `engine/scenario.ts#STRUCTURES`, `engine/state/storage-state.ts#StructureState` — that the dryer and its controller automation have distinct, persisted state rather than a catalog-only description.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that the dryer, its batches, its fuel ledger entries and its receivable survive the next tick and the year boundary.
+- `src/farmbench/engine/drying.ts#estimateDrying`, `src/farmbench/engine/drying.ts#safeStorageMoisture`, `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` — that the 500 bu/h provisional capacity, the safe-moisture target and ambient equilibrium are consumed by live batch planning rather than documented only.
+- `src/farmbench/engine/drying.ts#heatDamageShare`, `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/drying.ts#binEntryAllowed` — that heat damage appears only above 60 °C, the sample-grade mycotoxin threshold is live, and bin entry refuses an unsafe lot.
+- `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` — that wet grain ages, capacity gates the dried destination, and prep state survives drying.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` — that the dried lot's persisted moisture and days set its grade and therefore its sale price.
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/tools/input-schema-fallbacks.json#buy_automation` — that drying, storage handoff and dryer repair are exposed with correct provider-visible schemas, and that `buy_automation` has no dryer-specific key beyond the generic `assetKind`/`linkedId` fields.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — that dryer resale/auction pay condition-driven truth once and remove the asset from inventory.
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach the dryer site through live callers.
+- `src/farmbench/engine/scenario.ts#STRUCTURES`, `src/farmbench/engine/state/storage-state.ts#StructureState` — that the dryer and its controller automation have distinct, persisted state rather than a catalog-only description.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the dryer, its batches, its fuel ledger entries and its receivable survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

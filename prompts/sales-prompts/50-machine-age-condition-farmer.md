@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/machinery.ts#machineAgeYears`, `#fullConditionValueCents`, `USED_MACHINE_CONDITION`, `AUCTION_AGE_DEPRECIATION_PER_YEAR` — find live callers for each.
 - `src/farmbench/engine/scoring.ts#collectRawSums` — does the machinery bucket use condition-scaled value or stale book value?
-- `src/farmbench/engine/validity.ts` — are age/condition valuation helpers gated by validity checks that could make them advisory-only?
+- `src/farmbench/validity/gates.ts#evaluateValidityGates` — are age/condition valuation helpers gated by validity checks that could make them advisory-only?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/scheduler.md` — lead times, work orders, queues, activation paths and the Night tick that executes queued work.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — alfalfa and cover-mix cutting windows, early-cut premium, rain on curing hay and field history.
 - `lat.md/weather.md` — daily rainfall, humidity, windrows, drying weather and the daily wear multiplier.
-- `lat.md/harvest.md`, `lat.md/storage-logistics.md` — forage harvest quality, inventory, bale/brine storage and capacity.
+- `lat.md/crops.md#Yield and harvest`, `lat.md/crop-operations.md#Hauling and storage` — forage harvest quality, inventory, bale/brine storage and capacity.
 - `lat.md/land-water.md` — soil texture, trafficability and field capacity at cutting.
 - `lat.md/finance.md`, `lat.md/events-markets.md` — cash, credit, receivables, NAV, depreciation and auctions.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed tool surface, schemas, fallbacks and work-order variants.

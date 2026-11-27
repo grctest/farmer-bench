@@ -42,7 +42,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these insurance-adjuster-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, service ID and discovery.** Verify there is **no named adjuster person** and that behavior is entirely code-driven in `engine/insurance-engine.ts`; check `insuranceToolEntries` and `exportToolSchemas` expose `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial` and the non-crop enroll/renew/claim tools each exactly once. Flag the missing named person as a discovery gap rather than treating a policy record as a provider identity.
+1. **Identity, service ID and discovery.** Verify there is **no named adjuster person** and that behavior is entirely code-driven in `src/farmbench/engine/insurance-engine.ts`; check `insuranceToolEntries` and `exportToolSchemas` expose `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial` and the non-crop enroll/renew/claim tools each exactly once. Flag the missing named person as a discovery gap rather than treating a policy record as a provider identity.
 
 2. **What it actually does versus what it only records.** Determine whether filing a claim actually releases an indemnity or only appends a claim record. Verify `reportCropLossNotice`, `insuranceAppealDecision` and the adjuster hold consume persisted loss and policy state, that the hold resolves to a payable outcome, and that no path leaves a premium paid with a claim silently unprocessed.
 

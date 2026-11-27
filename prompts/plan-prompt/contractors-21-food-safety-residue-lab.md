@@ -10,7 +10,7 @@ Focus especially on:
 
 - `lat.md/livestock.md`, `lat.md/livestock-systems.md` — herd treatments, withdrawal clocks and milk discard.
 - `lat.md/compliance-trade.md`, `lat.md/provenance-integrity.md` — residue tests, lot lineage and traceability gates.
-- `lat.md/apiary.md` (if present), `lat.md/marketing-channels.md` — `apiarySaleBlocked` and sale eligibility.
+- `lat.md/livestock.md#Apiary`, `lat.md/marketing-channels.md` — `apiarySaleBlocked` and sale eligibility.
 - `lat.md/finance.md`, `lat.md/finance-night.md` — test costs, fines and settlement.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — residue-test tools, schemas, availability and fallbacks.
 - `lat.md/scheduler.md`, `lat.md/scoring.md` — withdrawal clocks and what scoring counts.

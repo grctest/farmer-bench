@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/crops.md`, `lat.md/engine-support.md` — Soil texture, field capacity, zones and spatial readers.
 - `lat.md/scoring.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — Land NAV, mortgages, rent settlement and Night posting.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — Exposed land, lease and auction tools.
-- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/simulation.md` — State, observations and settlement.
+- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md` — State, observations and settlement.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete river bottom 80 entity is supposed to be able to do.
 

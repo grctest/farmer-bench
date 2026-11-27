@@ -10,7 +10,7 @@ Focus especially on:
 
 - `lat.md/machinery-labor.md` — the custom-hire catalog, 40-crew-day pool, peak week 16, rate ceiling and the fallback to an owned sprayer.
 - `lat.md/scheduler.md`, `lat.md/simulation.md` — work orders, enabling tools, `ENABLING_TOOL_REQUIRED`, resource binding and Night activation.
-- `lat.md/crop-operations.md`, `lat.md/crop-protection.md` — `spray_field`, label/PHI/REI, calibration, drift, humidity and leaf-wetness gates.
+- `lat.md/crop-operations.md`, `lat.md/compliance-trade.md#Application label checks` — `spray_field`, label/PHI/REI, calibration, drift, humidity and leaf-wetness gates.
 - `lat.md/compliance-trade.md`, `lat.md/community-welfare.md` — applicator certification, PPE, pollinator/toxic-to-bees windows and neighbour notification.
 - `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — quotes, `contractor_expense`, cash settlement and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, `spray_field`, schemas and fallbacks.

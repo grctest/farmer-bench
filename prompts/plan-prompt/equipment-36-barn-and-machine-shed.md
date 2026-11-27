@@ -8,7 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/infrastructure.md`, `lat.md/scenario.md` — structure assets, square footage, condition, storm damage, flood exposure and failure.
+- `lat.md/land-water.md#Farm utilities` — structure assets, square footage, condition, storm damage, flood exposure and failure.
 - `lat.md/livestock.md`, `lat.md/nutrient-herd-detail.md` — animal housing capacity, stocking caps and the consequence of losing barn capacity.
 - `lat.md/machinery-labor.md` — equipment lay-up, winter protection and machine condition while stored.
 - `lat.md/weather.md` — storm, wind, hail, rain and flood events that damage structures and expose machinery.
@@ -55,7 +55,7 @@ Walk every one of these structure-specific stages and decide whether the describ
 
 6. **Wear, service and breakdown.** Both structures age. Verify condition decays from use and weather, that `applyMachineWear` applies to machinery in use while a stored machine's condition is governed by its shelter, and that a structure reaching failure changes the services it provides. Check that `breakdownHazard` and `machineGrounded` still operate for equipment drawn out of a failed shed, that service actions are reachable with cost and time, and that a failed structure is observable with a specific code.
 
-7. **Repair and parts.** `repair_structure` must restore condition and clear `stormDamagePct` only when condition reaches full. Verify `tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the barn and shed with matching provider-visible schemas, that partial repairs reduce damage proportionally rather than granting a free full reset, and that parts and labour post to the ledger once. Check the availability predicate: a storm-broken barn must be able to reach repair, the repair must be observable, and a second claim in the same tick cannot mint condition or clear damage twice.
+7. **Repair and parts.** `repair_structure` must restore condition and clear `stormDamagePct` only when condition reaches full. Verify `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes the barn and shed with matching provider-visible schemas, that partial repairs reduce damage proportionally rather than granting a free full reset, and that parts and labour post to the ledger once. Check the availability predicate: a storm-broken barn must be able to reach repair, the repair must be observable, and a second claim in the same tick cannot mint condition or clear damage twice.
 
 8. **Winter, cold and storm exposure.** Winter is the defining test of a machine shed, and storms/floods the defining test of a barn. Verify a storm raises `stormDamagePct` up to the 40% cap and a flood applies the 15% exposure through live callers, that `protectAssetsFromFlood` is a reachable mitigation, and that covered winter lay-up reduces machine condition loss compared with outside storage. Check that the event is observable and that the agent has a recoverable path (protect, repair, relocate machinery) before capacity or machines are lost.
 
@@ -73,14 +73,14 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `engine/scenario.ts#STRUCTURES`, `engine/state/storage-state.ts#StructureState` — that `barn` (2000 sq_ft, condition 70, 2500000¢) and `machine_shed` (3000 sq_ft, condition 70, 2000000¢) resolve as distinct persisted assets.
-- `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm damage is capped at 40%, flood exposure at 15%, and protection is a reachable mitigation with live callers.
-- `tools/registry/machinery-repair.ts#repairStructureToolEntries` — that `repair_structure` is provider-visible with a matching schema and clears `stormDamagePct` only at full condition.
-- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that barn and shed resale/auction pay condition-driven truth once and remove the assets from inventory.
-- `engine/machinery.ts#applyMachineWear`, `engine/machinery.ts#breakdownHazard`, `engine/machinery.ts#machineGrounded` — that equipment in lay-up and drawn out of the shed follows real condition and availability rules.
-- `catalog/equipment.ts#parseEquipmentCatalog` — that the implements a shed can store resolve to real catalog entries rather than caller-invented IDs.
-- `engine/infrastructure-assets.ts#failedStorageSpoilageFactor` — that a failed structure's consequence reaches stored contents where applicable, and that the barn's 20-head capacity loss is consumed by the livestock gate.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that the structures, their capacity and stored machines, and their receivables survive the next tick and the year boundary.
+- `src/farmbench/engine/scenario.ts#STRUCTURES`, `src/farmbench/engine/state/storage-state.ts#StructureState` — that `barn` (2000 sq_ft, condition 70, 2500000¢) and `machine_shed` (3000 sq_ft, condition 70, 2000000¢) resolve as distinct persisted assets.
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm damage is capped at 40%, flood exposure at 15%, and protection is a reachable mitigation with live callers.
+- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` — that `repair_structure` is provider-visible with a matching schema and clears `stormDamagePct` only at full condition.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — that barn and shed resale/auction pay condition-driven truth once and remove the assets from inventory.
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#machineGrounded` — that equipment in lay-up and drawn out of the shed follows real condition and availability rules.
+- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` — that the implements a shed can store resolve to real catalog entries rather than caller-invented IDs.
+- `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` — that a failed structure's consequence reaches stored contents where applicable, and that the barn's 20-head capacity loss is consumed by the livestock gate.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the structures, their capacity and stored machines, and their receivables survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

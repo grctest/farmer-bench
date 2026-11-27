@@ -8,9 +8,9 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
-- `lat.md/storage-logistics.md` — bin prep, spoilage multipliers, mixing spread, wet holding, shrink, silo heating and capacity.
-- `lat.md/crop-quality.md`, `lat.md/drying.md` — stored quality decay, grade after storage days, safe moisture, aeration equilibrium and mycotoxin risk.
-- `lat.md/infrastructure.md`, `lat.md/scenario.md` — structure assets, condition, due-day inspections, storm damage, flood protection and failure.
+- `lat.md/crop-operations.md#Hauling and storage` — bin prep, spoilage multipliers, mixing spread, wet holding, shrink, silo heating and capacity.
+- `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crop-operations.md#Hauling and storage` — stored quality decay, grade after storage days, safe moisture, aeration equilibrium and mycotoxin risk.
+- `lat.md/land-water.md#Farm utilities` — structure assets, condition, due-day inspections, storm damage, flood protection and failure.
 - `lat.md/catalog.md`, `lat.md/catalog-loaders.md` — structure catalog loading, IDs and display names for bin and silo.
 - `lat.md/weather.md` — temperature, humidity, rain, storm and flood events that drive heating and damage.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — bin-prep chores, owner hours and work-order binding.
@@ -73,15 +73,15 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `catalog/grain-handling.ts#loadGrainHandlingCatalog`, `engine/scenario.ts#STRUCTURES`, `engine/state/storage-state.ts#StructureState` — that the hopper bin resolves at 1000 bu, condition 70 and 800000¢ resale and that `grain_bin` and `silo` are distinct assets with due days 160 and 210.
-- `engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS`, `engine/storage-logistics.ts#advanceWetHoldingClocks` — that the 180-day prep, 0.6/0.45/1.0 multipliers and wet-holding clocks are consumed at Night from persisted state.
-- `engine/storage-logistics.ts#binMixingSpoilageShare`, `engine/storage-logistics.ts#siloHeatingRisk`, `engine/storage-logistics.ts#grainQualityDecayBu`, `engine/storage-logistics.ts#storageCapacityAvailable` — that mixing spread, heating, shrink and capacity change real bushels and refuse bad operations.
-- `engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that a failed bin adds a .25 spoilage step, storm damage reaches condition, and flood protection is reachable.
-- `engine/drying.ts#safeStorageMoisture`, `engine/drying.ts#aerationEquilibriumMoisturePct`, `engine/drying.ts#mycotoxinRiskIndex`, `engine/drying.ts#binEntryAllowed` — that safe moisture, aeration, the sample-grade mycotoxin threshold and the O2/crusted/harness/observer entry gates are live.
-- `engine/crop-quality.ts#advanceStoredCropQuality`, `engine/crop-quality.ts#grainGradeAfterStorageDays` — that days in store degrade the grade persisted on the lot and thus its sale value.
-- `tools/registry/storage.ts#storageToolEntries`, `tools/registry/machinery-repair.ts#repairStructureToolEntries` — that storage and repair tools are exposed with correct schemas and that repair clears storm damage only at full condition.
-- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that bin and silo resale/auction pay condition-driven truth once and remove the asset from inventory.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that the structures, their lots and their receivables survive the next tick and the year boundary.
+- `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog`, `src/farmbench/engine/scenario.ts#STRUCTURES`, `src/farmbench/engine/state/storage-state.ts#StructureState` — that the hopper bin resolves at 1000 bu, condition 70 and 800000¢ resale and that `grain_bin` and `silo` are distinct assets with due days 160 and 210.
+- `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `src/farmbench/engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` — that the 180-day prep, 0.6/0.45/1.0 multipliers and wet-holding clocks are consumed at Night from persisted state.
+- `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare`, `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk`, `src/farmbench/engine/storage-logistics.ts#grainQualityDecayBu`, `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` — that mixing spread, heating, shrink and capacity change real bushels and refuse bad operations.
+- `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that a failed bin adds a .25 spoilage step, storm damage reaches condition, and flood protection is reachable.
+- `src/farmbench/engine/drying.ts#safeStorageMoisture`, `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`, `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/drying.ts#binEntryAllowed` — that safe moisture, aeration, the sample-grade mycotoxin threshold and the O2/crusted/harness/observer entry gates are live.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` — that days in store degrade the grade persisted on the lot and thus its sale value.
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` — that storage and repair tools are exposed with correct schemas and that repair clears storm damage only at full condition.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — that bin and silo resale/auction pay condition-driven truth once and remove the asset from inventory.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the structures, their lots and their receivables survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/tools/registry-types.ts` (`TOOL_ARG_ALIASES`, `normalizeToolArgKeys`, `isToolAvailableInPhase`, `toolStatusForCode`), `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY`, `exportToolSchemas`, `providerVisibleTools`, `toolAcceptsDryRun`, `DRY_RUN_DOMAINS`).
 - `src/farmbench/tools/tool-codes.ts` (`CANONICAL_TOOL_ERROR_CODES`, `canonicalToolCode`, `classifyToolError`, `BOUNDARY_RESULT_CODES`, `LEGACY_TOOL_CODE_ALIASES`), `src/farmbench/runner/dispatcher.ts` (`ToolEnvelope`, `ToolFailureData`, `isFailedEnvelope`, `isSuccessfulEnvelope`, `invokeToolCore`).
 - `src/farmbench/tools/registry/` and `src/farmbench/tools/livestock/` — enumerate tool names and handler argument surfaces, flagging mismatches.
-- `src/farmbench/api-manifest.json`, `src/farmbench/public/ops-runner.ts`, `src/farmbench/engine/error-model`/`core/errors.ts`.
+- `src/farmbench/api-manifest.json`, `src/farmbench/public/ops-runner.ts`, `src/farmbench/engine/error-model`/`src/farmbench/core/errors.ts`.
 
 ## 5. Scope guardrails
 

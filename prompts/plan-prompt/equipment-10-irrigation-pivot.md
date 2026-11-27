@@ -12,12 +12,12 @@ Focus especially on:
 - `lat.md/catalog-domains.md`, `lat.md/catalog.md`, `lat.md/catalog-loaders.md` — `irrigation_pivot` load, `EQUIPMENT_OPERATIONS`, `validateMachine` and used/lease unavailability.
 - `lat.md/land-water.md` — soil texture, field capacity, wilting point, drainage and irrigation timing.
 - `lat.md/weather.md`, `lat.md/crop-operations.md` — ET deficit, rainfall, GDD and water-stress yield response.
-- `lat.md/structures.md`, `lat.md/storage-logistics.md` — fixed-asset installation, condition and winterisation.
+- `lat.md/land-water.md#Farm utilities`, `lat.md/crop-operations.md#Hauling and storage` — fixed-asset installation, condition and winterisation.
 - `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md` — purchase, maintenance, resale, NAV and scoring.
-- `lat.md/equipment-acquisition.md`, `lat.md/auctions.md` — buy/sell, `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE`, auction commission and lien release.
-- `lat.md/fuel.md` — diesel pricing, bulk discounts and the yard tank where a pump burns fuel.
+- `lat.md/machinery-labor.md#Acquisition and auctions` — buy/sell, `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE`, auction commission and lien release.
+- `lat.md/machinery-labor.md#Fuel and logistics` — diesel pricing, bulk discounts and the yard tank where a pump burns fuel.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed machine, irrigation and winterisation tools.
-- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/observe.md`, `lat.md/tick.md` — state, observations and settlement.
+- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/tools.md#Observations`, `lat.md/simulation.md#Tick ordering` — state, observations and settlement.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete irrigation-pivot season is supposed to be able to do.
 
@@ -75,14 +75,14 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `catalog/equipment.ts#parseEquipmentCatalog`, `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `catalog/equipment.ts#validateMachine` — that `irrigation_pivot` loads once, exposes `irrigate_run` and `winterise_irrigation` and is a valid T2 irrigation asset.
-- `engine/equipment-acquisition.ts#buyMachine`, `engine/equipment-acquisition.ts#leaseMachineCostCents`, `engine/equipment-acquisition.ts#sellMachine` — that the 12,000,000¢ price, 28-day lead, `USED_UNAVAILABLE` and `LEASE_UNAVAILABLE` rejections are enforced by the handler rather than cosmetic.
-- `engine/machinery.ts#applyMachineWear`, `engine/machinery.ts#weatherWearMultiplier`, `engine/machinery.ts#breakdownHazard`, `engine/machinery.ts#machineGrounded`, `engine/machinery.ts#GROUNDED_CONDITION`, `engine/machinery.ts#machineFuelBurnL`, `engine/machinery.ts#machineHoursUntilService`, `engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, fuel, service and breakdown use the exact mechanics.
-- `engine/machinery.ts#checkMachineConfigure`, `engine/machinery.ts#coldStartFailureRisk`, `engine/machinery.ts#machineColdExposureLossPct`, `engine/calibration.ts#CALIBRATION_KINDS`, `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` — that field binding, cold starts, exposure and calibration are live.
-- `engine/machinery.ts#repairDowntimeDays`, `engine/machinery.ts#repairQuoteCents`, `engine/machinery.ts#repairNetNavCents`, `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#realisticResaleValueCents`, `engine/machinery.ts#auctionRealisedGrossCents`, `engine/machinery.ts#auctionSettlement` — that repair and sale economics are persisted and caller-proof.
-- `engine/machinery-system.ts#createMachinerySystem`, `engine/machinery-system.ts#applyMachineLayUp`, `engine/machinery-system.ts#runScheduledMaintenance`, `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` — that winterisation lay-up and scheduled service run at Night and a missed deadline bursts pipes.
-- `engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `tools/registry/machinery-logistics.ts#refuelToolEntry`, `tools/registry/machinery.ts#machineryToolEntries`, `tools/registry/machinery-repair.ts#repairToolEntries` — that refuel, status and repair tools are exposed once with complete schemas.
-- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that pivot state, field water effect and NAV survive the tick and year boundary.
+- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `src/farmbench/catalog/equipment.ts#validateMachine` — that `irrigation_pivot` loads once, exposes `irrigate_run` and `winterise_irrigation` and is a valid T2 irrigation asset.
+- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`, `src/farmbench/engine/equipment-acquisition.ts#sellMachine` — that the 12,000,000¢ price, 28-day lead, `USED_UNAVAILABLE` and `LEASE_UNAVAILABLE` rejections are enforced by the handler rather than cosmetic.
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#machineGrounded`, `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION`, `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` — that wear, grounding, fuel, service and breakdown use the exact mechanics.
+- `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`, `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` — that field binding, cold starts, exposure and calibration are live.
+- `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/engine/machinery.ts#repairNetNavCents`, `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `src/farmbench/engine/machinery.ts#auctionSettlement` — that repair and sale economics are persisted and caller-proof.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`, `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` — that winterisation lay-up and scheduled service run at Night and a missed deadline bursts pipes.
+- `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`, `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` — that refuel, status and repair tools are exposed once with complete schemas.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that pivot state, field water effect and NAV survive the tick and year boundary.
 
 ## 5. Scope guardrails
 

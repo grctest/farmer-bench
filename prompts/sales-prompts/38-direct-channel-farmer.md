@@ -26,7 +26,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 4. **Labour** — is `directLabourCostCents` deducted as a real cost of packing and delivery?
 5. **Standing** — does `directStandingDelta` change observable standing and therefore the next premium?
 6. **Certification gates** — does a missing certification block the channel through the dispatcher, citing the enabling tool?
-7. **Catalog and tools** — does `catalog/data/markets/markets.json` load channel definitions that `marketChannelsToolEntries` exposes?
+7. **Catalog and tools** — does `src/farmbench/catalog/data/markets/markets.json` load channel definitions that `marketChannelsToolEntries` exposes?
 8. **Settlement and evidence** — does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
 ## 4. Verify reality against intent in the codebase
@@ -38,7 +38,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/direct-channels.ts#directCapacityRemaining` — is the daily cap enforced on the live sale path?
 - `src/farmbench/engine/direct-channels.ts#directLabourCostCents` — is the labour cost posted against cash?
 - `src/farmbench/engine/direct-channels.ts#directStandingDelta` — is the change observable and fed back into premium?
-- `catalog/data/markets/markets.json` — are the channel records present and actually loaded into the catalog?
+- `src/farmbench/catalog/data/markets/markets.json` — are the channel records present and actually loaded into the catalog?
 - `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` — are the channel tools exposed and routed?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.

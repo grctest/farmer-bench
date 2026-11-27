@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/scoring.md`, `lat.md/finance-night.md` — Structure write-downs, failed-storage spoilage and Night posting.
 - `lat.md/environmental-systems.md` — Infrastructure damage and storm outage integration.
 - `lat.md/machinery-labor.md`, `lat.md/tool-catalog.md` — `construct` work, infrastructure and security tools.
-- `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/simulation.md` — State, observation and tick ordering.
+- `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md` — State, observation and tick ordering.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete fence entity is supposed to be able to do.
 
@@ -46,7 +46,7 @@ Walk every one of these infrastructure asset-specific stages and decide whether 
 
 3. **Night failure and notices.** Verify `advanceInfrastructureNight` (called from `automation.ts`) applies the risk `min(0.9, ((100−condition)/100)×0.2 + overdueDays×0.002)` to uninspected overdue assets and emits `INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_INSPECTION_DUE` notices. A silent failure or a notice with no state change is a finding.
 
-4. **Field blocking and work gating.** Verify `infrastructureBlocksField`, `failedInfrastructureKinds`/`failedInfrastructureCount` and their live consumers (`housing.ts`, `tools/registry/field-work.ts`) block work when a failed fence has a matching `fieldId` or no field scope, and that the rejection is specific and clears when the asset is repaired.
+4. **Field blocking and work gating.** Verify `infrastructureBlocksField`, `failedInfrastructureKinds`/`failedInfrastructureCount` and their live consumers (`housing.ts`, `src/farmbench/tools/registry/field-work.ts`) block work when a failed fence has a matching `fieldId` or no field scope, and that the rejection is specific and clears when the asset is repaired.
 
 5. **Build, repair and condition restoration.** Verify `repairInfrastructureAsset` sets condition to 100 and `failed:false`, `clearLinkedStorageFailure` does the same for a linked asset, `CONSTRUCT_CONDITION_GAIN_PCT = 10` and `applyStructureConstruction` (idempotent on `lastConstructWorkOrderId`) restore condition from a real `construct` work order, and that a failed job does not grant condition for free.
 
